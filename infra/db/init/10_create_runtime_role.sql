@@ -1,14 +1,14 @@
-\getenv app_db_password APP_DB_PASSWORD
-\getenv postgres_db POSTGRES_DB
+-- Fresh-volume entrypoint hook.
+--
+-- The PostgreSQL official image runs this directory only when it initialises
+-- an empty data directory. The actual role provisioning lives in a separate,
+-- idempotent script so it can also be run manually on an existing volume:
+--
+--   docker compose exec -T db sh -c \
+--     'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+--        -f /provision/10_provision_roles.sql'
+--
+-- Compose mounts ./infra/db/provision at /provision (read-only).
 
-CREATE ROLE opspilot_app
-    LOGIN
-    NOSUPERUSER
-    NOCREATEDB
-    NOCREATEROLE
-    NOINHERIT
-    NOREPLICATION
-    NOBYPASSRLS
-    PASSWORD :'app_db_password';
-
-GRANT CONNECT ON DATABASE :"postgres_db" TO opspilot_app;
+\set ON_ERROR_STOP on
+\i /provision/10_provision_roles.sql

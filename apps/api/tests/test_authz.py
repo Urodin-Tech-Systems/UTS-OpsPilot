@@ -1,0 +1,129 @@
+"""Unit tests for permission checks and trusted tenant-context establishment."""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from opspilot_api.authz import (
+    TenantAuthorizationError,
+    authorize_organisation,
+    permissions_for_role,
+)
+from opspilot_api.main import create_app
+
+
+class FakeResult:
+    def __init__(self, row):
+        self._row = row
+
+    def mappings(self):
+        return self
+
+    def first(self):
+        return self._row
+
+
+class RecordingSession:
+    def __init__(self, row):
+        self._row = row
+        self.calls: list[tuple[str, dict | None]] = []
+
+    def execute(self, statement, parameters=None):
+        self.calls.append((str(statement), parameters))
+        return FakeResult(self._row)
+
+
+def membership_row(**overrides) -> dict:
+    values = {
+        "membership_id": uuid4(),
+        "role": "member",
+        "membership_status": "active",
+        "organisation_id": uuid4(),
+        "organisation_status": "active",
+    }
+    values.update(overrides)
+    return values
+
+
+def test_authorized_operation_sets_user_then_tenant_context() -> None:
+    account_id = uuid4()
+    row = membership_row()
+    session = RecordingSession(row)
+
+    context = authorize_organisation(
+        session,
+        account_id=account_id,
+        organisation_id=row["organisation_id"],
+        permission="organisation.read",
+    )
+
+    assert context.account_id == account_id
+    assert context.organisation_id == row["organisation_id"]
+    assert context.role == "member"
+
+    statements = [statement for statement, _ in session.calls]
+    assert "app.user_id" in statements[0]
+    assert "app.tenant_id" in statements[-1]
+    assert session.calls[0][1] == {"account_id": str(account_id)}
+    assert session.calls[-1][1] == {"tenant_id": str(row["organisation_id"])}
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"membership_status": "invited"},
+        {"membership_status": "suspended"},
+        {"organisation_status": "suspended"},
+        {"role": "viewer"},
+        {"role": "unknown"},
+    ],
+)
+def test_failed_checks_never_establish_tenant_context(overrides: dict) -> None:
+    session = RecordingSession(membership_row(**overrides))
+
+    with pytest.raises(TenantAuthorizationError):
+        authorize_organisation(
+            session,
+            account_id=uuid4(),
+            organisation_id=uuid4(),
+            permission="members.manage",
+        )
+
+    assert all("app.tenant_id" not in statement for statement, _ in session.calls)
+
+
+def test_missing_membership_never_establishes_tenant_context() -> None:
+    session = RecordingSession(None)
+
+    with pytest.raises(TenantAuthorizationError):
+        authorize_organisation(
+            session,
+            account_id=uuid4(),
+            organisation_id=uuid4(),
+            permission="organisation.read",
+        )
+
+    assert all("app.tenant_id" not in statement for statement, _ in session.calls)
+
+
+def test_owner_has_privileged_permissions_and_viewer_does_not() -> None:
+    assert "members.manage" in permissions_for_role("owner")
+    assert "members.manage" in permissions_for_role("admin")
+    assert "members.manage" not in permissions_for_role("member")
+    assert "members.manage" not in permissions_for_role("viewer")
+    assert permissions_for_role("unknown") == frozenset()
+
+
+def test_tenant_authorization_errors_map_to_forbidden() -> None:
+    app = create_app()
+
+    @app.get("/_test/tenant-forbidden")
+    def _forbidden():
+        raise TenantAuthorizationError("membership_missing")
+
+    response = TestClient(app).get("/_test/tenant-forbidden")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Forbidden"}

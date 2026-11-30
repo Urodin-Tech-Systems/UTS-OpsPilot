@@ -1,0 +1,776 @@
+"""FastAPI authentication, session, CSRF, and authorization contract tests.
+
+The identity provider, auth store, and tenant store are controlled test doubles
+so the HTTP boundary can be exercised without Docker or a real provider. The
+real PostgreSQL functions and migration 0004 are covered separately by the
+opt-in disposable-database suite in ``tests/test_identity_database.py``.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from opspilot_api.auth_store import (
+    OidcTransactionCreated,
+    OidcTransactionRecord,
+    ResolvedIdentity,
+    SessionRecord,
+)
+from opspilot_api.config import Settings, get_settings
+from opspilot_api.dependencies import get_auth_store, get_oidc_provider, get_tenant_store
+from opspilot_api.main import app
+from opspilot_api.oidc import (
+    OidcDiscoveryError,
+    OidcTokenError,
+    OidcValidationError,
+    ProviderMetadata,
+    VerifiedIdentity,
+)
+from opspilot_api.security import (
+    compute_pkce_challenge,
+    decode_session_token,
+    derive_csrf_token,
+    hash_session_token,
+)
+from opspilot_api.tenant_store import OrganisationMembership
+
+ISSUER = "http://localhost:9000"
+CLIENT_ID = "opspilot-test-client"
+CLIENT_SECRET = "opspilot-test-secret"
+ORIGIN = "http://localhost:3000"
+CALLBACK = f"{ORIGIN}/api/v1/auth/oidc/callback"
+COOKIE = "opspilot_session"
+
+
+def make_settings(**overrides) -> Settings:
+    values = {
+        "app_env": "development",
+        "oidc_issuer": ISSUER,
+        "oidc_client_id": CLIENT_ID,
+        "oidc_client_secret": CLIENT_SECRET,
+        "oidc_callback_url": CALLBACK,
+        "oidc_state_secret": "state-secret-at-least-32-bytes-long",
+        "session_csrf_secret": "csrf-secret-at-least-32-bytes-long",
+        "auth_database_url": "postgresql+psycopg://auth:test@localhost/opspilot",
+        "public_web_origin": ORIGIN,
+        "session_cookie_secure": False,
+        "session_cookie_name": COOKIE,
+        "oidc_post_login_path": "/",
+        "_env_file": None,
+    }
+    values.update(overrides)
+    return Settings(**values)
+
+
+class FakeAuthStore:
+    def __init__(self) -> None:
+        self.transactions: dict[bytes, OidcTransactionRecord] = {}
+        self.sessions: dict[bytes, SessionRecord] = {}
+        self.revoked: set[bytes] = set()
+        self.identities: dict[tuple[str, str], ResolvedIdentity] = {}
+        self.failures: list[tuple[UUID, str]] = []
+        self.fail_session_creation = False
+
+    def create_oidc_transaction(
+        self,
+        *,
+        state_digest: bytes,
+        nonce: str,
+        code_verifier_ciphertext: bytes,
+        return_path: str,
+        request_id: UUID,
+    ) -> OidcTransactionCreated:
+        self.transactions[state_digest] = OidcTransactionRecord(
+            nonce=nonce,
+            code_verifier_ciphertext=code_verifier_ciphertext,
+            return_path=return_path,
+            request_id=request_id,
+        )
+        return OidcTransactionCreated(
+            transaction_id=uuid4(),
+            expires_at=datetime.now(UTC) + timedelta(minutes=10),
+        )
+
+    def consume_oidc_transaction(self, state_digest: bytes) -> OidcTransactionRecord | None:
+        return self.transactions.pop(state_digest, None)
+
+    def resolve_identity(self, issuer: str, subject: str) -> ResolvedIdentity | None:
+        return self.identities.get((issuer, subject))
+
+    def create_session(
+        self,
+        *,
+        issuer: str,
+        subject: str,
+        session_digest: bytes,
+        request_id: UUID,
+    ) -> SessionRecord | None:
+        if self.fail_session_creation:
+            return None
+        resolved = self.resolve_identity(issuer, subject)
+        if resolved is None:
+            return None
+        now = datetime.now(UTC)
+        record = SessionRecord(
+            session_id=uuid4(),
+            account_id=resolved.account_id,
+            idle_expires_at=now + timedelta(minutes=30),
+            absolute_expires_at=now + timedelta(hours=12),
+        )
+        self.sessions[session_digest] = record
+        return record
+
+    def validate_session(self, session_digest: bytes) -> SessionRecord | None:
+        if session_digest in self.revoked:
+            return None
+        record = self.sessions.get(session_digest)
+        if record is None:
+            return None
+        now = datetime.now(UTC)
+        if record.idle_expires_at <= now or record.absolute_expires_at <= now:
+            return None
+        return record
+
+    def rotate_session(self, *, old_digest, new_digest, request_id):
+        record = self.validate_session(old_digest)
+        if record is None:
+            return None
+        self.revoked.add(old_digest)
+        self.sessions[new_digest] = record
+        return record
+
+    def revoke_session(
+        self,
+        *,
+        session_digest: bytes,
+        request_id: UUID,
+        reason_code: str,
+    ) -> bool:
+        if session_digest in self.sessions and session_digest not in self.revoked:
+            self.revoked.add(session_digest)
+            return True
+        return False
+
+    def record_login_failure(self, *, request_id: UUID, reason_code: str) -> None:
+        self.failures.append((request_id, reason_code))
+
+
+class FakeProvider:
+    def __init__(self) -> None:
+        self.identity = VerifiedIdentity(issuer=ISSUER, subject="synthetic-subject-1")
+        self.fail_discovery = False
+        self.fail_token = False
+        self.fail_validation = False
+        self.last_verifier: str | None = None
+        self.last_nonce: str | None = None
+
+    async def discover(self) -> ProviderMetadata:
+        if self.fail_discovery:
+            raise OidcDiscoveryError("unavailable")
+        return ProviderMetadata(
+            issuer=ISSUER,
+            authorization_endpoint=f"{ISSUER}/authorize",
+            token_endpoint=f"{ISSUER}/token",
+            jwks_uri=f"{ISSUER}/jwks",
+            id_token_signing_alg_values_supported=("RS256",),
+        )
+
+    def build_authorization_url(self, metadata, transaction) -> str:
+        return (
+            f"{metadata.authorization_endpoint}?state={transaction.state}"
+            f"&nonce={transaction.nonce}"
+            f"&code_challenge={transaction.code_challenge}"
+            "&code_challenge_method=S256"
+        )
+
+    async def exchange_code(self, metadata, code, code_verifier) -> str:
+        if self.fail_token:
+            raise OidcTokenError("rejected")
+        self.last_verifier = code_verifier
+        return "synthetic-id-token"
+
+    async def validate_id_token(self, metadata, id_token, expected_nonce):
+        if self.fail_validation:
+            raise OidcValidationError("invalid")
+        self.last_nonce = expected_nonce
+        return self.identity
+
+
+class FakeTenantStore:
+    def __init__(self) -> None:
+        self.by_account: dict[UUID, list[OrganisationMembership]] = {}
+        self.requested_accounts: list[UUID] = []
+
+    def list_active_organisations(self, account_id: UUID) -> list[OrganisationMembership]:
+        self.requested_accounts.append(account_id)
+        return self.by_account.get(account_id, [])
+
+
+@dataclass
+class AuthContext:
+    client: TestClient
+    settings: Settings
+    store: FakeAuthStore
+    provider: FakeProvider
+    tenant: FakeTenantStore
+
+
+def _install(settings: Settings, *, base_url: str = ORIGIN) -> AuthContext:
+    store = FakeAuthStore()
+    provider = FakeProvider()
+    tenant = FakeTenantStore()
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_auth_store] = lambda: store
+    app.dependency_overrides[get_oidc_provider] = lambda: provider
+    app.dependency_overrides[get_tenant_store] = lambda: tenant
+    app.state.oidc_provider = provider
+    return AuthContext(
+        client=TestClient(app, base_url=base_url),
+        settings=settings,
+        store=store,
+        provider=provider,
+        tenant=tenant,
+    )
+
+
+@pytest.fixture
+def auth_context():
+    context = _install(make_settings())
+    try:
+        yield context
+    finally:
+        app.dependency_overrides.clear()
+        app.state.oidc_provider = None
+
+
+@pytest.fixture
+def production_context():
+    settings = make_settings(
+        app_env="production",
+        oidc_issuer="https://issuer.example.test",
+        oidc_callback_url="https://app.example.test/api/v1/auth/oidc/callback",
+        public_web_origin="https://app.example.test",
+        session_cookie_secure=True,
+        session_cookie_name="__Host-opspilot_session",
+    )
+    context = _install(settings, base_url="https://app.example.test")
+    try:
+        yield context
+    finally:
+        app.dependency_overrides.clear()
+        app.state.oidc_provider = None
+
+
+def _start_login(context: AuthContext) -> tuple[str, str]:
+    response = context.client.get("/api/v1/auth/oidc/start", follow_redirects=False)
+    assert response.status_code == 302, response.text
+    location = response.headers["location"]
+    state = parse_qs(urlsplit(location).query)["state"][0]
+    return state, location
+
+
+def _login(context: AuthContext, account_id: UUID | None = None) -> UUID:
+    account = account_id or uuid4()
+    context.store.identities[(ISSUER, "synthetic-subject-1")] = ResolvedIdentity(
+        account_id=account, account_status="active"
+    )
+    state, _ = _start_login(context)
+    response = context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "synthetic-code", "state": state},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303, response.text
+    assert response.headers["location"] == "/"
+    return account
+
+
+def _cookie_header(response) -> str:
+    values = response.headers.get_list("set-cookie")
+    assert values, "expected a Set-Cookie header"
+    return values[0]
+
+
+def test_login_start_persists_transaction_and_redirects_to_issuer(
+    auth_context: AuthContext,
+) -> None:
+    state, location = _start_login(auth_context)
+
+    assert location.startswith(f"{ISSUER}/authorize?")
+    query = parse_qs(urlsplit(location).query)
+    assert query["state"] == [state]
+    assert query["code_challenge_method"] == ["S256"]
+
+    from opspilot_api.security import state_digest
+
+    record = auth_context.store.transactions[state_digest(state)]
+    assert record.nonce == query["nonce"][0]
+    assert record.return_path == "/"
+    assert record.code_verifier_ciphertext
+    assert record.request_id
+    assert compute_pkce_challenge("not-the-verifier") != query["code_challenge"][0]
+
+
+def test_full_login_session_profile_and_logout(auth_context: AuthContext) -> None:
+    account_id = uuid4()
+    auth_context.store.identities[(ISSUER, "synthetic-subject-1")] = ResolvedIdentity(
+        account_id=account_id, account_status="active"
+    )
+    state, _ = _start_login(auth_context)
+
+    callback = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "synthetic-code", "state": state},
+        follow_redirects=False,
+    )
+
+    assert callback.status_code == 303
+    assert callback.headers["location"] == "/"
+    cookie = _cookie_header(callback)
+    assert "HttpOnly" in cookie
+    assert "Path=/" in cookie
+    assert "SameSite=lax" in cookie
+    assert "Domain=" not in cookie
+    assert "Secure" not in cookie
+    assert "Max-Age=" in cookie
+
+    raw_token = auth_context.client.cookies.get(COOKIE)
+    assert raw_token is not None
+    token_bytes = decode_session_token(raw_token)
+    assert token_bytes is not None
+    digest = hash_session_token(token_bytes)
+    assert digest in auth_context.store.sessions
+    assert auth_context.store.sessions[digest].account_id == account_id
+
+    session = auth_context.client.get("/api/v1/auth/session")
+    assert session.status_code == 200
+    assert session.headers["cache-control"] == "no-store"
+    payload = session.json()
+    assert payload["authenticated"] is True
+    assert payload["account_id"] == str(account_id)
+    assert payload["csrf_token"] == derive_csrf_token(
+        auth_context.settings.session_csrf_secret, token_bytes
+    )
+    assert raw_token not in session.text
+    assert digest.hex() not in session.text
+
+    profile = auth_context.client.get("/api/v1/me")
+    assert profile.status_code == 200
+    assert profile.headers["cache-control"] == "no-store"
+    assert profile.json()["account_id"] == str(account_id)
+
+    organisation_id = uuid4()
+    auth_context.tenant.by_account[account_id] = [
+        OrganisationMembership(
+            organisation_id=organisation_id,
+            membership_id=uuid4(),
+            name="Synthetic Organisation",
+            slug="synthetic-organisation",
+            role="member",
+        )
+    ]
+    organisations = auth_context.client.get("/api/v1/me/organisations")
+    assert organisations.status_code == 200
+    assert organisations.headers["cache-control"] == "no-store"
+    assert organisations.json()["items"] == [
+        {
+            "id": str(organisation_id),
+            "name": "Synthetic Organisation",
+            "slug": "synthetic-organisation",
+            "role": "member",
+        }
+    ]
+
+    logout = auth_context.client.post(
+        "/api/v1/auth/logout",
+        headers={
+            "Origin": ORIGIN,
+            "X-CSRF-Token": payload["csrf_token"],
+        },
+    )
+    assert logout.status_code == 200
+    assert logout.headers["cache-control"] == "no-store"
+    assert logout.json() == {"status": "signed_out"}
+    assert "Max-Age=0" in _cookie_header(logout)
+    assert digest in auth_context.store.revoked
+
+    assert auth_context.client.get("/api/v1/me").status_code == 401
+
+    repeated = auth_context.client.post(
+        "/api/v1/auth/logout",
+        headers={"Origin": ORIGIN},
+    )
+    assert repeated.status_code == 200
+    assert repeated.json() == {"status": "signed_out"}
+
+
+def test_session_endpoint_is_safe_when_unauthenticated(
+    auth_context: AuthContext,
+) -> None:
+    response = auth_context.client.get("/api/v1/auth/session")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    payload = response.json()
+    assert payload["authenticated"] is False
+    assert payload["account_id"] is None
+    assert payload["csrf_token"] is None
+    assert auth_context.client.get("/api/v1/me").status_code == 401
+    assert auth_context.client.get("/api/v1/me/organisations").status_code == 401
+
+
+def test_invalid_or_malformed_cookie_is_not_authenticated(
+    auth_context: AuthContext,
+) -> None:
+    auth_context.client.cookies.set(COOKIE, "not-a-valid-token")
+    assert (
+        auth_context.client.get("/api/v1/auth/session").json()["authenticated"]
+        is False
+    )
+
+    from opspilot_api.security import encode_session_token
+
+    auth_context.client.cookies.set(COOKIE, encode_session_token(b"x" * 32))
+    assert auth_context.client.get("/api/v1/me").status_code == 401
+
+
+def test_expired_and_revoked_sessions_are_rejected(auth_context: AuthContext) -> None:
+    _login(auth_context)
+    raw_token = auth_context.client.cookies.get(COOKIE)
+    assert raw_token is not None
+    digest = hash_session_token(decode_session_token(raw_token))
+
+    auth_context.store.sessions[digest] = replace(
+        auth_context.store.sessions[digest],
+        idle_expires_at=datetime.now(UTC) - timedelta(seconds=1),
+    )
+    assert (
+        auth_context.client.get("/api/v1/auth/session").json()["authenticated"]
+        is False
+    )
+
+    auth_context.store.sessions[digest] = replace(
+        auth_context.store.sessions[digest],
+        idle_expires_at=datetime.now(UTC) + timedelta(minutes=30),
+        absolute_expires_at=datetime.now(UTC) - timedelta(seconds=1),
+    )
+    assert auth_context.client.get("/api/v1/me").status_code == 401
+
+    auth_context.store.sessions[digest] = replace(
+        auth_context.store.sessions[digest],
+        absolute_expires_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    auth_context.store.revoked.add(digest)
+    assert auth_context.client.get("/api/v1/me").status_code == 401
+
+
+def test_csrf_and_origin_are_enforced_for_unsafe_requests(
+    auth_context: AuthContext,
+) -> None:
+    _login(auth_context)
+    session = auth_context.client.get("/api/v1/auth/session").json()
+    csrf = session["csrf_token"]
+
+    missing = auth_context.client.post(
+        "/api/v1/auth/logout", headers={"Origin": ORIGIN}
+    )
+    assert missing.status_code == 403
+    assert missing.json()["detail"]["code"] == "CSRF_REJECTED"
+
+    invalid = auth_context.client.post(
+        "/api/v1/auth/logout",
+        headers={"Origin": ORIGIN, "X-CSRF-Token": "wrong"},
+    )
+    assert invalid.status_code == 403
+
+    missing_origin = auth_context.client.post(
+        "/api/v1/auth/logout", headers={"X-CSRF-Token": csrf}
+    )
+    assert missing_origin.status_code == 403
+
+    wrong_origin = auth_context.client.post(
+        "/api/v1/auth/logout",
+        headers={"Origin": "https://evil.example", "X-CSRF-Token": csrf},
+    )
+    assert wrong_origin.status_code == 403
+
+    still_authenticated = auth_context.client.get("/api/v1/auth/session")
+    assert still_authenticated.json()["authenticated"] is True
+
+    accepted = auth_context.client.post(
+        "/api/v1/auth/logout",
+        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf},
+    )
+    assert accepted.status_code == 200
+
+
+def test_callback_rejects_invalid_replayed_and_expired_state(
+    auth_context: AuthContext,
+) -> None:
+    auth_context.store.identities[(ISSUER, "synthetic-subject-1")] = ResolvedIdentity(
+        account_id=uuid4(), account_status="active"
+    )
+
+    unknown = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": "never-issued"},
+        follow_redirects=False,
+    )
+    assert unknown.status_code == 303
+    assert "auth_error=1" in unknown.headers["location"]
+    assert not unknown.headers.get_list("set-cookie")
+
+    state, _ = _start_login(auth_context)
+    first = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": state},
+        follow_redirects=False,
+    )
+    assert first.status_code == 303
+    assert first.headers["location"] == "/"
+
+    replay = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": state},
+        follow_redirects=False,
+    )
+    assert replay.status_code == 303
+    assert "auth_error=1" in replay.headers["location"]
+    assert not replay.headers.get_list("set-cookie")
+
+    state, _ = _start_login(auth_context)
+    from opspilot_api.security import state_digest
+
+    auth_context.store.transactions.pop(state_digest(state))
+    expired = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": state},
+        follow_redirects=False,
+    )
+    assert "auth_error=1" in expired.headers["location"]
+
+
+def test_callback_rejects_provider_error_and_validation_failures(
+    auth_context: AuthContext,
+) -> None:
+    provider_error = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"error": "access_denied", "state": "anything"},
+        follow_redirects=False,
+    )
+    assert "auth_error=1" in provider_error.headers["location"]
+
+    state, _ = _start_login(auth_context)
+    auth_context.provider.fail_token = True
+    token_failure = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": state},
+        follow_redirects=False,
+    )
+    assert "auth_error=1" in token_failure.headers["location"]
+    assert auth_context.store.failures
+
+    state, _ = _start_login(auth_context)
+    auth_context.provider.fail_token = False
+    auth_context.provider.fail_validation = True
+    validation_failure = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": state},
+        follow_redirects=False,
+    )
+    assert "auth_error=1" in validation_failure.headers["location"]
+    assert not validation_failure.headers.get_list("set-cookie")
+
+
+def test_unknown_and_inactive_identities_fail_closed(
+    auth_context: AuthContext,
+) -> None:
+    state, _ = _start_login(auth_context)
+    unknown = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": state},
+        follow_redirects=False,
+    )
+    assert "auth_error=1" in unknown.headers["location"]
+    assert not unknown.headers.get_list("set-cookie")
+    assert auth_context.store.failures
+
+    auth_context.store.identities[(ISSUER, "synthetic-subject-1")] = ResolvedIdentity(
+        account_id=uuid4(), account_status="active"
+    )
+    state, _ = _start_login(auth_context)
+    auth_context.store.fail_session_creation = True
+    inactive = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": state},
+        follow_redirects=False,
+    )
+    assert "auth_error=1" in inactive.headers["location"]
+    assert not inactive.headers.get_list("set-cookie")
+
+
+def test_identity_is_resolved_only_from_verified_issuer_and_subject(
+    auth_context: AuthContext,
+) -> None:
+    account_id = uuid4()
+    auth_context.store.identities[(ISSUER, "synthetic-subject-1")] = ResolvedIdentity(
+        account_id=account_id, account_status="active"
+    )
+    state, _ = _start_login(auth_context)
+    auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": state},
+        follow_redirects=False,
+    )
+
+    assert auth_context.provider.last_nonce is not None
+    assert auth_context.provider.last_verifier is not None
+    assert auth_context.store.sessions
+    assert {record.account_id for record in auth_context.store.sessions.values()} == {
+        account_id
+    }
+
+
+def test_account_and_tenant_selectors_cannot_override_verified_context(
+    auth_context: AuthContext,
+) -> None:
+    account_a = _login(auth_context)
+    organisation_a = uuid4()
+    organisation_b = uuid4()
+    auth_context.tenant.by_account[account_a] = [
+        OrganisationMembership(
+            organisation_id=organisation_a,
+            membership_id=uuid4(),
+            name="A",
+            slug="a",
+            role="owner",
+        )
+    ]
+    auth_context.tenant.by_account[uuid4()] = [
+        OrganisationMembership(
+            organisation_id=organisation_b,
+            membership_id=uuid4(),
+            name="B",
+            slug="b",
+            role="owner",
+        )
+    ]
+
+    response = auth_context.client.get(
+        "/api/v1/me/organisations?account_id=" + str(uuid4()) + "&tenant_id=" + str(uuid4()),
+        headers={
+            "X-Account-Id": str(uuid4()),
+            "X-Tenant-Id": str(uuid4()),
+        },
+    )
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == [str(organisation_a)]
+    assert auth_context.tenant.requested_accounts == [account_a]
+
+
+def test_another_accounts_data_is_inaccessible(auth_context: AuthContext) -> None:
+    account_a = _login(auth_context)
+    account_b = uuid4()
+    auth_context.tenant.by_account[account_a] = [
+        OrganisationMembership(
+            organisation_id=uuid4(),
+            membership_id=uuid4(),
+            name="A only",
+            slug="a-only",
+            role="member",
+        )
+    ]
+    auth_context.tenant.by_account[account_b] = [
+        OrganisationMembership(
+            organisation_id=uuid4(),
+            membership_id=uuid4(),
+            name="B only",
+            slug="b-only",
+            role="member",
+        )
+    ]
+
+    profile_a = auth_context.client.get("/api/v1/me").json()
+    assert profile_a["account_id"] == str(account_a)
+
+    client_b = TestClient(app, base_url=ORIGIN)
+    original_identity = auth_context.provider.identity
+    auth_context.provider.identity = VerifiedIdentity(
+        issuer=ISSUER, subject="synthetic-subject-1"
+    )
+    auth_context.store.identities[(ISSUER, "synthetic-subject-1")] = ResolvedIdentity(
+        account_id=account_b, account_status="active"
+    )
+    state, _ = _start_login(auth_context)
+    callback = client_b.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": state},
+        follow_redirects=False,
+    )
+    assert callback.status_code == 303
+    auth_context.provider.identity = original_identity
+
+    organisations_b = client_b.get("/api/v1/me/organisations").json()["items"]
+    assert [item["slug"] for item in organisations_b] == ["b-only"]
+    assert all(item["slug"] != "a-only" for item in organisations_b)
+
+
+def test_production_cookie_flags_are_secure_and_host_prefixed(
+    production_context: AuthContext,
+) -> None:
+    account_id = uuid4()
+    production_context.store.identities[(ISSUER, "synthetic-subject-1")] = (
+        ResolvedIdentity(account_id=account_id, account_status="active")
+    )
+    state, _ = _start_login(production_context)
+    response = production_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "code", "state": state},
+        follow_redirects=False,
+    )
+
+    cookie = _cookie_header(response)
+    assert "__Host-opspilot_session=" in cookie
+    assert "Secure" in cookie
+    assert "HttpOnly" in cookie
+    assert "SameSite=lax" in cookie
+    assert "Path=/" in cookie
+    assert "Domain=" not in cookie
+
+
+def test_oidc_start_fails_closed_when_discovery_is_unavailable(
+    auth_context: AuthContext,
+) -> None:
+    auth_context.provider.fail_discovery = True
+    response = auth_context.client.get(
+        "/api/v1/auth/oidc/start", follow_redirects=False
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "AUTH_UNAVAILABLE"
+
+
+def test_no_secrets_are_returned_by_auth_responses(auth_context: AuthContext) -> None:
+    account_id = _login(auth_context)
+    raw_token = auth_context.client.cookies.get(COOKIE)
+    assert raw_token is not None
+    digest = hash_session_token(decode_session_token(raw_token)).hex()
+
+    responses = [
+        auth_context.client.get("/api/v1/auth/session"),
+        auth_context.client.get("/api/v1/me"),
+    ]
+    for response in responses:
+        assert raw_token not in response.text
+        assert digest not in response.text
+        payload = json.loads(response.text)
+        assert "session_token" not in payload
+        assert "session_digest" not in payload
+        assert "id_token" not in payload
+        assert "code_verifier" not in payload
+    assert account_id is not None

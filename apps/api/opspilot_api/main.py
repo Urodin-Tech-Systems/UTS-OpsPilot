@@ -3,11 +3,16 @@
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
+from .auth import router as auth_router
+from .authz import TenantAuthorizationError
 from .config import get_settings
 from .health import router as health_router
 from .logging_config import configure_logging
+from .me import router as me_router
+from .oidc import OidcConfigurationError, OidcProvider
 
 
 @asynccontextmanager
@@ -18,6 +23,7 @@ async def lifespan(_: FastAPI):
         "application_started",
         app_name=settings.app_name,
         environment=settings.app_env,
+        oidc_login_enabled=settings.oidc_enabled,
     )
     yield
     structlog.get_logger().info("application_stopped")
@@ -31,7 +37,22 @@ def create_app() -> FastAPI:
         debug=settings.app_debug,
         lifespan=lifespan,
     )
+    @application.exception_handler(TenantAuthorizationError)
+    async def _tenant_authorization_error(
+        _request: Request, _exc: TenantAuthorizationError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=403, content={"detail": "Forbidden"})
+
     application.include_router(health_router, prefix=settings.api_v1_prefix)
+    application.include_router(auth_router, prefix=settings.api_v1_prefix)
+    application.include_router(me_router, prefix=settings.api_v1_prefix)
+
+    application.state.oidc_provider = None
+    if settings.oidc_enabled:
+        try:
+            application.state.oidc_provider = OidcProvider(settings)
+        except OidcConfigurationError:
+            application.state.oidc_provider = None
     return application
 
 

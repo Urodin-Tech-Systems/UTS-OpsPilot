@@ -1,0 +1,262 @@
+"""OIDC login, session, and logout endpoints."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from uuid import uuid4
+
+import structlog
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
+
+from .auth_store import AuthStore
+from .config import Settings
+from .dependencies import (
+    AuthStoreDep,
+    OidcProviderDep,
+    OptionalPrincipalDep,
+    SettingsDep,
+    require_csrf,
+    validate_origin,
+)
+from .oidc import OidcError
+from .security import (
+    clear_session_cookie,
+    decrypt_code_verifier,
+    encode_session_token,
+    encrypt_code_verifier,
+    generate_oidc_transaction,
+    generate_session_token,
+    hash_session_token,
+    safe_return_path,
+    set_session_cookie,
+    state_digest,
+)
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+logger = structlog.get_logger(__name__)
+
+
+class SessionResponse(BaseModel):
+    authenticated: bool
+    account_id: str | None = None
+    csrf_token: str | None = None
+    expires_at: datetime | None = None
+    idle_expires_at: datetime | None = None
+
+
+class LogoutResponse(BaseModel):
+    status: Literal["signed_out"]
+
+
+def _failure_redirect(settings: Settings) -> RedirectResponse:
+    path = safe_return_path(settings.oidc_post_login_path, "/")
+    parts = urlsplit(path)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query["auth_error"] = "1"
+    location = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+    return RedirectResponse(
+        location,
+        status_code=status.HTTP_303_SEE_OTHER,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _record_failure(store: AuthStore, request_id, reason_code: str) -> None:
+    try:
+        store.record_login_failure(request_id=request_id, reason_code=reason_code)
+    except SQLAlchemyError:
+        logger.warning("login_failure_audit_failed", reason_code=reason_code)
+
+
+@router.get("/oidc/start")
+async def oidc_start(
+    settings: SettingsDep,
+    provider: OidcProviderDep,
+    store: AuthStoreDep,
+) -> RedirectResponse:
+    """Create a one-time login transaction and redirect to the trusted issuer."""
+    try:
+        metadata = await provider.discover()
+    except OidcError:
+        logger.warning("oidc_discovery_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_UNAVAILABLE"},
+        ) from None
+
+    transaction = generate_oidc_transaction()
+    return_path = safe_return_path(None, settings.oidc_post_login_path)
+    request_id = uuid4()
+
+    try:
+        created = store.create_oidc_transaction(
+            state_digest=state_digest(transaction.state),
+            nonce=transaction.nonce,
+            code_verifier_ciphertext=encrypt_code_verifier(
+                settings.oidc_state_secret, transaction.code_verifier
+            ),
+            return_path=return_path,
+            request_id=request_id,
+        )
+    except SQLAlchemyError:
+        logger.warning("oidc_transaction_store_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_UNAVAILABLE"},
+        ) from None
+
+    if created is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_UNAVAILABLE"},
+        )
+
+    return RedirectResponse(
+        provider.build_authorization_url(metadata, transaction),
+        status_code=status.HTTP_302_FOUND,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/oidc/callback")
+async def oidc_callback(
+    settings: SettingsDep,
+    provider: OidcProviderDep,
+    store: AuthStoreDep,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+) -> RedirectResponse:
+    """Consume the login transaction, validate the response, and start a session."""
+    if error is not None or not code or not state:
+        logger.info("oidc_callback_rejected", reason="missing_or_error")
+        return _failure_redirect(settings)
+
+    try:
+        record = store.consume_oidc_transaction(state_digest(state))
+    except SQLAlchemyError:
+        logger.warning("oidc_transaction_consume_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_UNAVAILABLE"},
+        ) from None
+
+    if record is None:
+        logger.info("oidc_callback_rejected", reason="invalid_or_replayed_state")
+        return _failure_redirect(settings)
+
+    try:
+        code_verifier = decrypt_code_verifier(
+            settings.oidc_state_secret, record.code_verifier_ciphertext
+        )
+    except ValueError:
+        _record_failure(store, record.request_id, "oidc_transaction_invalid")
+        return _failure_redirect(settings)
+
+    try:
+        metadata = await provider.discover()
+        id_token = await provider.exchange_code(metadata, code, code_verifier)
+        identity = await provider.validate_id_token(metadata, id_token, record.nonce)
+    except OidcError:
+        logger.info("oidc_callback_rejected", reason="token_validation_failed")
+        _record_failure(store, record.request_id, "oidc_validation_failed")
+        return _failure_redirect(settings)
+
+    try:
+        resolved = store.resolve_identity(identity.issuer, identity.subject)
+    except SQLAlchemyError:
+        logger.warning("identity_resolution_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_UNAVAILABLE"},
+        ) from None
+
+    if resolved is None:
+        logger.info("oidc_callback_rejected", reason="identity_not_provisioned")
+        _record_failure(store, record.request_id, "identity_not_provisioned")
+        return _failure_redirect(settings)
+
+    session_token = generate_session_token()
+    try:
+        session = store.create_session(
+            issuer=identity.issuer,
+            subject=identity.subject,
+            session_digest=hash_session_token(session_token),
+            request_id=record.request_id,
+        )
+    except SQLAlchemyError:
+        logger.warning("session_creation_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_UNAVAILABLE"},
+        ) from None
+
+    if session is None:
+        logger.info("oidc_callback_rejected", reason="session_not_created")
+        return _failure_redirect(settings)
+
+    response = RedirectResponse(
+        safe_return_path(record.return_path, settings.oidc_post_login_path),
+        status_code=status.HTTP_303_SEE_OTHER,
+        headers={"Cache-Control": "no-store"},
+    )
+    set_session_cookie(
+        response,
+        settings,
+        encode_session_token(session_token),
+        session.absolute_expires_at,
+    )
+    return response
+
+
+@router.get("/session", response_model=SessionResponse)
+def current_session(principal: OptionalPrincipalDep, response: Response) -> SessionResponse:
+    """Report session state and return the CSRF token for unsafe requests."""
+    response.headers["Cache-Control"] = "no-store"
+    if principal is None:
+        return SessionResponse(authenticated=False)
+    return SessionResponse(
+        authenticated=True,
+        account_id=str(principal.account_id),
+        csrf_token=principal.csrf_token,
+        expires_at=principal.absolute_expires_at,
+        idle_expires_at=principal.idle_expires_at,
+    )
+
+
+@router.post("/logout", response_model=LogoutResponse)
+def logout(
+    request: Request,
+    settings: SettingsDep,
+    principal: OptionalPrincipalDep,
+    store: AuthStoreDep,
+) -> JSONResponse:
+    """Revoke the current session and clear the cookie. Repeated calls are safe."""
+    validate_origin(request, settings)
+
+    if principal is not None:
+        require_csrf(request, principal, settings)
+        try:
+            store.revoke_session(
+                session_digest=hash_session_token(principal.session_token),
+                request_id=uuid4(),
+                reason_code="user_logout",
+            )
+        except SQLAlchemyError:
+            logger.warning("session_revocation_failed")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={"code": "AUTH_UNAVAILABLE"},
+            ) from None
+
+    response = JSONResponse({"status": "signed_out"}, headers={"Cache-Control": "no-store"})
+    clear_session_cookie(response, settings)
+    return response
+
+
+__all__ = ["router"]

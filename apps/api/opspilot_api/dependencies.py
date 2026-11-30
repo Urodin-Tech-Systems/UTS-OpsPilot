@@ -1,0 +1,162 @@
+"""FastAPI dependencies for authentication, CSRF, and tenant stores."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+import structlog
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.exc import SQLAlchemyError
+
+from .auth_store import AuthStore
+from .config import Settings, get_settings
+from .db import get_auth_session_factory, get_session_factory
+from .oidc import OidcConfigurationError, OidcProvider
+from .security import (
+    decode_session_token,
+    derive_csrf_token,
+    hash_session_token,
+    is_trusted_origin,
+    verify_csrf_token,
+)
+from .tenant_store import TenantStore
+
+logger = structlog.get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class SessionPrincipal:
+    """Verified server-side session data for the current request."""
+
+    account_id: UUID
+    session_id: UUID
+    idle_expires_at: datetime
+    absolute_expires_at: datetime
+    session_token: bytes
+    csrf_token: str
+
+
+def get_auth_store() -> AuthStore:
+    return AuthStore(get_auth_session_factory())
+
+
+def get_tenant_store() -> TenantStore:
+    return TenantStore(get_session_factory())
+
+
+def get_oidc_provider(request: Request) -> OidcProvider:
+    provider = getattr(request.app.state, "oidc_provider", None)
+    if provider is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_NOT_CONFIGURED"},
+        )
+    return provider
+
+
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+AuthStoreDep = Annotated[AuthStore, Depends(get_auth_store)]
+TenantStoreDep = Annotated[TenantStore, Depends(get_tenant_store)]
+OidcProviderDep = Annotated[OidcProvider, Depends(get_oidc_provider)]
+
+
+def get_optional_principal(
+    request: Request,
+    settings: SettingsDep,
+    auth_store: AuthStoreDep,
+) -> SessionPrincipal | None:
+    """Validate the session cookie against PostgreSQL; return None if absent/invalid."""
+    cookie_value = request.cookies.get(settings.resolved_session_cookie_name)
+    session_token = decode_session_token(cookie_value)
+    if session_token is None:
+        return None
+
+    try:
+        record = auth_store.validate_session(hash_session_token(session_token))
+    except SQLAlchemyError:
+        logger.warning("session_store_unavailable")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_UNAVAILABLE"},
+        ) from None
+    if record is None:
+        return None
+
+    secret = settings.session_csrf_secret
+    if secret is None:
+        logger.warning("csrf_secret_missing_for_live_session")
+        return None
+
+    return SessionPrincipal(
+        account_id=record.account_id,
+        session_id=record.session_id,
+        idle_expires_at=record.idle_expires_at,
+        absolute_expires_at=record.absolute_expires_at,
+        session_token=session_token,
+        csrf_token=derive_csrf_token(secret, session_token),
+    )
+
+
+OptionalPrincipalDep = Annotated[SessionPrincipal | None, Depends(get_optional_principal)]
+
+
+def require_principal(principal: OptionalPrincipalDep) -> SessionPrincipal:
+    if principal is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "UNAUTHENTICATED"},
+        )
+    return principal
+
+
+RequiredPrincipalDep = Annotated[SessionPrincipal, Depends(require_principal)]
+
+
+def validate_origin(request: Request, settings: Settings) -> None:
+    """Reject unsafe requests whose Origin is missing or not trusted."""
+    if not is_trusted_origin(request.headers.get("origin"), settings.trusted_origin_set):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "CSRF_REJECTED"},
+        )
+
+
+def require_csrf(
+    request: Request,
+    principal: SessionPrincipal,
+    settings: Settings,
+) -> None:
+    """Validate Origin and the session-bound CSRF token for unsafe methods."""
+    validate_origin(request, settings)
+    if settings.session_csrf_secret is None or not verify_csrf_token(
+        settings.session_csrf_secret,
+        principal.session_token,
+        request.headers.get("x-csrf-token"),
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "CSRF_REJECTED"},
+        )
+
+
+__all__ = [
+    "AuthStore",
+    "AuthStoreDep",
+    "OidcConfigurationError",
+    "OidcProviderDep",
+    "OptionalPrincipalDep",
+    "RequiredPrincipalDep",
+    "SessionPrincipal",
+    "SettingsDep",
+    "TenantStoreDep",
+    "get_auth_store",
+    "get_oidc_provider",
+    "get_optional_principal",
+    "get_tenant_store",
+    "require_csrf",
+    "require_principal",
+    "validate_origin",
+]

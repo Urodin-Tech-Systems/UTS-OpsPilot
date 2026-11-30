@@ -1,0 +1,99 @@
+# SEC-001: Tenant GUC residual risk
+
+- **Status:** Accepted residual risk for Release 0.2A non-production implementation. The Managing Director explicitly accepted the documented risk; tighter database-layer binding will be revisited only if enterprise compliance requires it.
+- **Date:** 2026-11-27
+- **Acceptance date:** 2026-11-29
+- **Scope:** PostgreSQL row level security (RLS) tenant context in migrations `0001`, `0002`, and `0003`.
+- **Related:** [ADR-002](../architecture/ADR-002-verified-tenant-context-and-rbac.md), [ADR-005](../architecture/ADR-005-identity-provider-and-session-boundary.md), [Identity and access architecture](../architecture/identity-access-architecture.md), [Release 0.2A architecture closure](../architecture/RELEASE-0.2A-ARCHITECTURE-CLOSURE.md).
+
+## Risk statement
+
+PostgreSQL custom GUCs are caller-settable. Any caller that can execute SQL as
+the tenant runtime role `opspilot_app` can set:
+
+- `app.tenant_id`
+- `app.user_id`
+
+through `SET`, `SET LOCAL`, or `set_config()`. The tenant RLS policies in
+migrations `0001` and `0003` read these values with `current_setting(...)` and
+trust them. The values are therefore **not authentication proof** and are not a
+cryptographic tenant boundary.
+
+## Demonstrated scope
+
+A caller with SQL execution under `opspilot_app` can forge a tenant GUC and
+access the corresponding tenant-scoped records that the role is granted:
+
+- Set `app.tenant_id` to any organisation UUID and read or write
+  `organisations`, `organisation_members`, and `audit_events` rows for that
+  organisation, subject to the role's existing column and command grants.
+- Set `app.user_id` to any account UUID and read `organisation_members` rows
+  whose `account_id` matches that value through the self-membership `SELECT`
+  predicate added by migration `0003`.
+- Read active `organisations` metadata for an organisation where the forged
+  `app.user_id` matches an active membership through the
+  `organisations_select` membership-exists predicate.
+
+This is demonstrated by the integration tests that set these GUCs directly as
+`opspilot_app` and observe policy-scoped access, for example
+`tests/test_identity_database.py::test_self_membership_read_is_discovery_only`
+and the tenant RLS suite in `tests/test_database_rls.py`. Those tests prove
+policy behavior under a supplied context; they do not prove authenticated
+tenant isolation and must not be cited as such.
+
+## Explicitly out of scope for this risk
+
+A caller with only `opspilot_app` SQL execution cannot:
+
+- read or write `auth.accounts`, `auth.external_identities`,
+  `auth.web_sessions`, or `auth.global_audit_events` directly;
+- execute the `auth.*` functions;
+- create, validate, rotate, or revoke a session;
+- establish a verified external identity or a platform authority.
+
+Those boundaries are separate grants and function ownership controls. A
+compromised FastAPI process or a caller holding the auth credential would have
+additional capabilities; this document does not claim otherwise.
+
+## Required control statement
+
+GUC values are not authentication. FastAPI must derive tenant context only after
+all of the following, in order:
+
+1. a verified identity or a validated opaque session;
+2. an active local account;
+3. an active organisation membership loaded from the database;
+4. a server-side authorization/permission check for the requested operation.
+
+FastAPI must set `app.user_id` only from the validated account and
+`app.tenant_id` only from the validated membership row. It must never set either
+value directly from a request field, header, cookie payload, or provider claim.
+The request transaction must be closed before returning the connection, and
+commit/rollback must clear transaction-local context.
+
+RLS remains defence in depth: it catches missing predicates and accidental
+cross-tenant queries. It does not contain arbitrary SQL execution under the
+runtime credential and does not replace authentication, authorization,
+parameterized SQL, least privilege, or safe query construction.
+
+## Decision status
+
+- The Managing Director **accepted** this documented residual risk for Release
+  0.2A on 2026-11-29.
+- The acceptance applies to the non-production implementation. It does not
+  authorize deployment, production activation, or Release 0.2 acceptance.
+- The acceptance does not redesign the RLS architecture and does not weaken any
+  existing policy or grant.
+- Database-layer binding will be revisited only if enterprise compliance
+  requires a stronger guarantee. Any such change must be a separate reviewed
+  migration and threat-model update.
+
+## Related evidence
+
+- `infra/db/migrations/0001_organisation_members.sql` — initial tenant policies.
+- `infra/db/migrations/0003_identity_session_foundation.sql` — command-specific
+  policies and the self-membership `SELECT` predicate.
+- `tests/test_identity_database.py` — runtime-role policy behavior and
+  self-membership discovery tests.
+- `tests/test_database_rls.py` — tenant RLS integration tests (opt-in, requires
+  `DATABASE_URL`).

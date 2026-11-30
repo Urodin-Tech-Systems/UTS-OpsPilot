@@ -22,14 +22,43 @@ def get_engine() -> Engine:
     )
 
 
+@lru_cache
+def get_auth_engine() -> Engine:
+    """Create the restricted auth engine lazily.
+
+    This pool must use the ``opspilot_auth_login`` credential. It can execute
+    only the public ``auth.*`` functions and cannot read auth tables directly.
+    """
+    settings = get_settings()
+    if not settings.auth_database_url:
+        raise RuntimeError("AUTH_DATABASE_URL is required for authentication operations")
+    return create_engine(
+        settings.auth_database_url,
+        pool_pre_ping=True,
+        pool_size=5,
+        max_overflow=10,
+    )
+
+
 def get_session_factory() -> sessionmaker[Session]:
-    """Provide a typed session factory for future domain repositories."""
+    """Provide a typed tenant session factory for domain repositories."""
     return sessionmaker(bind=get_engine(), autoflush=False, expire_on_commit=False)
 
 
+def get_auth_session_factory() -> sessionmaker[Session]:
+    """Provide a typed auth session factory for identity/session operations."""
+    return sessionmaker(bind=get_auth_engine(), autoflush=False, expire_on_commit=False)
+
+
 def get_db_session() -> Generator[Session, None, None]:
-    """Yield a transaction-scoped session for FastAPI dependency injection."""
+    """Yield a transaction-scoped tenant session for FastAPI dependency injection."""
     with get_session_factory()() as session:
+        yield session
+
+
+def get_auth_db_session() -> Generator[Session, None, None]:
+    """Yield a transaction-scoped auth session for FastAPI dependency injection."""
+    with get_auth_session_factory()() as session:
         yield session
 
 
@@ -42,6 +71,20 @@ def set_tenant_context(session: Session, tenant_id: UUID) -> None:
     session.execute(
         text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
         {"tenant_id": str(tenant_id)},
+    )
+
+
+def set_authenticated_user_context(session: Session, account_id: UUID) -> None:
+    """Set transaction-local account context from a server-validated session only.
+
+    Callers must pass the account identifier returned by the auth session store,
+    never a request field. PostgreSQL custom settings remain caller-settable by
+    arbitrary SQL under the runtime role; this is an application boundary, not
+    protection against SQL injection or process compromise.
+    """
+    session.execute(
+        text("SELECT set_config('app.user_id', :account_id, true)"),
+        {"account_id": str(account_id)},
     )
 
 

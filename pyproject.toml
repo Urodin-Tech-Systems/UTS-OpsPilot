@@ -8,7 +8,9 @@ version = "0.1.0"
 description = "FastAPI backend for UTS OpsPilot"
 requires-python = ">=3.11"
 dependencies = [
+    "cryptography>=42,<51",
     "fastapi>=0.115,<1",
+    "joserfc>=1.8,<2",
     "pydantic-settings>=2.6,<3",
     "sqlalchemy>=2.0,<3",
     "psycopg[binary]>=3.2,<4",
@@ -28,7 +30,7 @@ dev = [
 packages = ["apps/api/opspilot_api"]
 
 [tool.pytest.ini_options]
-testpaths = ["apps/api/tests"]
+testpaths = ["apps/api/tests", "tests"]
 addopts = "-ra"
 pythonpath = ["apps/api"]
 

@@ -1,9 +1,17 @@
 """Environment-backed application configuration."""
 
 from functools import lru_cache
+from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_LOCAL_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _is_local_hostname(hostname: str | None) -> bool:
+    return hostname is not None and hostname.lower() in _LOCAL_HOSTNAMES
 
 
 class Settings(BaseSettings):
@@ -24,7 +32,209 @@ class Settings(BaseSettings):
         default="postgresql+psycopg://localhost/opspilot",
         repr=False,
     )
+    auth_database_url: str | None = Field(default=None, repr=False)
     log_level: str = "INFO"
+
+    oidc_issuer: str | None = None
+    oidc_client_id: str | None = None
+    oidc_client_secret: str | None = Field(default=None, repr=False)
+    oidc_callback_url: str | None = None
+    oidc_discovery_url: str | None = None
+    oidc_scopes: str = "openid profile email"
+    oidc_post_login_path: str = "/"
+    oidc_token_auth_method: Literal[
+        "client_secret_basic", "client_secret_post"
+    ] = "client_secret_basic"
+    oidc_http_timeout_seconds: float = 10.0
+    oidc_jwks_cache_seconds: int = 300
+    oidc_state_secret: str | None = Field(default=None, repr=False)
+
+    session_csrf_secret: str | None = Field(default=None, repr=False)
+    session_cookie_name: str | None = None
+    session_cookie_secure: bool = True
+    session_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    public_web_origin: str = "http://localhost:3000"
+    trusted_origins: str | None = None
+
+    @model_validator(mode="after")
+    def validate_auth_configuration(self) -> "Settings":
+        """Reject partial or unsafe OIDC/cookie configuration; allow auth to stay disabled."""
+        oidc_values = (
+            self.oidc_issuer,
+            self.oidc_client_id,
+            self.oidc_client_secret,
+            self.oidc_callback_url,
+        )
+        if any(oidc_values) and not all(oidc_values):
+            raise ValueError(
+                "OIDC issuer, client ID, secret, and callback URL must be set together"
+            )
+
+        development = self.app_env == "development"
+
+        if self.oidc_issuer:
+            self._validate_issuer(self.oidc_issuer, development)
+            self._validate_callback_url(self.oidc_callback_url or "", development)
+
+        if self.oidc_discovery_url:
+            discovery = urlsplit(self.oidc_discovery_url)
+            self._validate_absolute_url(
+                discovery,
+                "OIDC_DISCOVERY_URL",
+                development,
+                allow_path=True,
+            )
+
+        for field_name, secret in (
+            ("OIDC_STATE_SECRET", self.oidc_state_secret),
+            ("SESSION_CSRF_SECRET", self.session_csrf_secret),
+        ):
+            if secret is not None and len(secret.encode("utf-8")) < 32:
+                raise ValueError(f"{field_name} must contain at least 32 bytes")
+
+        if self.oidc_enabled and not all(
+            (self.auth_database_url, self.oidc_state_secret, self.session_csrf_secret)
+        ):
+            raise ValueError(
+                "OIDC requires AUTH_DATABASE_URL, OIDC_STATE_SECRET, and SESSION_CSRF_SECRET"
+            )
+
+        scopes = self.oidc_scope_list
+        if "openid" not in scopes:
+            raise ValueError("OIDC_SCOPES must include the 'openid' scope")
+        if any(not scope or any(ch.isspace() for ch in scope) for scope in scopes):
+            raise ValueError("OIDC_SCOPES must be a space-separated list of scope tokens")
+
+        self._validate_local_path(self.oidc_post_login_path, "OIDC_POST_LOGIN_PATH")
+
+        origin = urlsplit(self.public_web_origin)
+        self._validate_absolute_url(origin, "PUBLIC_WEB_ORIGIN", development, allow_path=False)
+        if origin.path not in ("", "/") or origin.query or origin.fragment:
+            raise ValueError("PUBLIC_WEB_ORIGIN must be an origin without path, query, or fragment")
+
+        for trusted in self.trusted_origin_set:
+            parsed = urlsplit(trusted)
+            self._validate_absolute_url(
+                parsed, "TRUSTED_ORIGINS entry", development, allow_path=False
+            )
+            if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+                raise ValueError(
+                    "TRUSTED_ORIGINS entries must be origins without path, query, or fragment"
+                )
+
+        cookie_name = self.resolved_session_cookie_name
+        if any(ch in cookie_name for ch in " \t\r\n;,=") or not cookie_name:
+            raise ValueError("SESSION_COOKIE_NAME contains invalid characters")
+        if self.session_cookie_samesite == "none" and not self.session_cookie_secure:
+            raise ValueError("SESSION_COOKIE_SAMESITE=none requires SESSION_COOKIE_SECURE=true")
+
+        if not development:
+            if not self.session_cookie_secure:
+                raise ValueError("SESSION_COOKIE_SECURE must be true outside development")
+            if not cookie_name.startswith("__Host-"):
+                raise ValueError(
+                    "SESSION_COOKIE_NAME must use the __Host- prefix outside development"
+                )
+
+        return self
+
+    @staticmethod
+    def _validate_absolute_url(
+        parsed,
+        field_name: str,
+        development: bool,
+        *,
+        allow_path: bool,
+    ) -> None:
+        local_http = (
+            development
+            and parsed.scheme == "http"
+            and _is_local_hostname(parsed.hostname)
+        )
+        if parsed.scheme != "https" and not local_http:
+            raise ValueError(f"{field_name} must use HTTPS outside local development")
+        if not parsed.netloc:
+            raise ValueError(f"{field_name} must be an absolute URL")
+        if parsed.query or parsed.fragment:
+            raise ValueError(f"{field_name} must not contain a query or fragment")
+        if not allow_path and parsed.path not in ("", "/"):
+            raise ValueError(f"{field_name} must not contain a path")
+
+    @classmethod
+    def _validate_issuer(cls, issuer_url: str, development: bool) -> None:
+        issuer = urlsplit(issuer_url)
+        cls._validate_absolute_url(issuer, "OIDC_ISSUER", development, allow_path=True)
+        if issuer.path.endswith("/"):
+            raise ValueError("OIDC_ISSUER must not end with a slash")
+
+    @classmethod
+    def _validate_callback_url(cls, callback_url: str, development: bool) -> None:
+        callback = urlsplit(callback_url)
+        cls._validate_absolute_url(
+            callback, "OIDC_CALLBACK_URL", development, allow_path=True
+        )
+
+    @staticmethod
+    def _validate_local_path(value: str, field_name: str) -> None:
+        if (
+            not value
+            or not value.startswith("/")
+            or value.startswith("//")
+            or "\\" in value
+            or any(ord(ch) < 0x20 for ch in value)
+            or urlsplit(value).scheme
+            or urlsplit(value).netloc
+        ):
+            raise ValueError(f"{field_name} must be a local absolute path")
+
+    @property
+    def oidc_enabled(self) -> bool:
+        """Whether all identity-provider settings needed for login are configured."""
+        return all(
+            (
+                self.oidc_issuer,
+                self.oidc_client_id,
+                self.oidc_client_secret,
+                self.oidc_callback_url,
+            )
+        )
+
+    @property
+    def oidc_scope_list(self) -> tuple[str, ...]:
+        """Return configured OIDC scopes as an ordered, de-duplicated tuple."""
+        seen: dict[str, None] = {}
+        for scope in self.oidc_scopes.split():
+            seen.setdefault(scope, None)
+        return tuple(seen)
+
+    @property
+    def resolved_discovery_url(self) -> str | None:
+        """Return the explicit discovery URL or derive it from the issuer."""
+        if self.oidc_discovery_url:
+            return self.oidc_discovery_url
+        if self.oidc_issuer:
+            return f"{self.oidc_issuer}/.well-known/openid-configuration"
+        return None
+
+    @property
+    def resolved_session_cookie_name(self) -> str:
+        """Return the configured cookie name or a safe environment default."""
+        if self.session_cookie_name:
+            return self.session_cookie_name
+        if self.app_env == "development":
+            return "opspilot_session"
+        return "__Host-opspilot_session"
+
+    @property
+    def trusted_origin_set(self) -> frozenset[str]:
+        """Return the exact browser origins allowed to submit unsafe requests."""
+        configured = {
+            value.strip().rstrip("/")
+            for value in (self.trusted_origins or "").split(",")
+            if value.strip()
+        }
+        configured.add(self.public_web_origin.rstrip("/"))
+        return frozenset(configured)
 
     @field_validator("api_v1_prefix")
     @classmethod
@@ -47,4 +257,3 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return the process-wide settings instance."""
     return Settings()
-

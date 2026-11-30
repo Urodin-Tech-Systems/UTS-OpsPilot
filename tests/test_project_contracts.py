@@ -10,7 +10,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "infra/db/migrations/0001_organisation_members.sql"
+IDENTITY_MIGRATION = ROOT / "infra/db/migrations/0003_identity_session_foundation.sql"
+OIDC_TRANSACTION_MIGRATION = (
+    ROOT / "infra/db/migrations/0004_oidc_transaction_store.sql"
+)
+PROVISION = ROOT / "infra/db/provision/10_provision_roles.sql"
 COMPOSE = ROOT / "compose.yaml"
+WEB_PROXY = ROOT / "apps/web/src/app/api/v1/[...path]/route.ts"
 
 
 def _table_block(sql: str, table: str) -> str:
@@ -71,6 +77,126 @@ def test_compose_database_is_loopback_bound_and_migration_mount_is_read_only() -
     compose = COMPOSE.read_text(encoding="utf-8")
     assert re.search(r'"127\.0\.0\.1:\$\{POSTGRES_PORT:-5432\}:5432"', compose)
     assert re.search(r"\./infra/db/migrations:/migrations:ro", compose)
+    assert re.search(r"\./infra/db/provision:/provision:ro", compose)
+    assert re.search(r"\./infra/db/init:/docker-entrypoint-initdb\.d:ro", compose)
+
+
+def test_fresh_volume_wrapper_delegates_to_idempotent_provisioning() -> None:
+    wrapper = (ROOT / "infra/db/init/10_create_runtime_role.sql").read_text(
+        encoding="utf-8"
+    )
+    assert "\\i /provision/10_provision_roles.sql" in wrapper
+
+
+def test_identity_migration_refuses_unapproved_or_partial_state() -> None:
+    sql = IDENTITY_MIGRATION.read_text(encoding="utf-8")
+    assert "0003_identity_control_plane" in sql
+    assert "0001 and 0002 must be applied before 0003" in sql
+    assert "Schema auth already exists" in sql
+
+
+def test_identity_migration_does_not_create_cluster_roles() -> None:
+    sql = IDENTITY_MIGRATION.read_text(encoding="utf-8")
+    assert not re.search(r"\bCREATE\s+ROLE\b", sql, re.I)
+    assert not re.search(r"\bALTER\s+ROLE\b", sql, re.I)
+    assert "infra/db/provision/10_provision_roles.sql" in sql
+
+
+def test_provisioning_script_creates_separated_nologin_owners() -> None:
+    sql = PROVISION.read_text(encoding="utf-8")
+    for role in (
+        "opspilot_app",
+        "opspilot_auth",
+        "opspilot_auth_login",
+        "opspilot_identity_resolver_owner",
+        "opspilot_session_fn_owner",
+        "opspilot_audit_fn_owner",
+        "opspilot_migrator",
+    ):
+        assert role in sql
+    assert re.search(r"opspilot_auth_login[^;]*INHERIT", sql, re.I)
+    assert re.search(
+        r"opspilot_identity_resolver_owner[^;]*NOLOGIN[^;]*NOINHERIT", sql, re.I
+    )
+    assert re.search(r"GRANT opspilot_auth TO opspilot_auth_login", sql, re.I)
+
+
+def test_identity_resolver_avoids_limit_one() -> None:
+    sql = IDENTITY_MIGRATION.read_text(encoding="utf-8")
+    match = re.search(
+        r"CREATE FUNCTION auth\.resolve_verified_identity.*?\$resolve\$;",
+        sql,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    assert match, "identity resolver function is missing"
+    resolver = match.group(0)
+    assert not re.search(r"\bLIMIT\s+1\b", resolver, re.I)
+    assert re.search(r"HAVING\s+count\(\*\)\s*=\s*1", resolver, re.I)
+    assert re.search(r"a\.status\s*=\s*'active'", resolver, re.I)
+
+
+def test_identity_sessions_store_digests_and_derive_expiry_in_database() -> None:
+    sql = IDENTITY_MIGRATION.read_text(encoding="utf-8")
+    assert re.search(
+        r"session_digest\s+bytea\s+NOT NULL", sql, re.I
+    )
+    assert re.search(r"octet_length\(session_digest\)\s*=\s*32", sql, re.I)
+    assert re.search(r"v_idle_expires_at\s*:=\s*now\(\)\s*\+\s*interval\s*'30 minutes'", sql, re.I)
+    assert re.search(
+        r"v_absolute_expires_at\s*:=\s*now\(\)\s*\+\s*interval\s*'12 hours'",
+        sql,
+        re.I,
+    )
+    assert not re.search(r"\b(session_token|raw_token|token_hash)\b", sql, re.I)
+
+
+def test_identity_tables_enable_and_force_row_level_security() -> None:
+    sql = IDENTITY_MIGRATION.read_text(encoding="utf-8")
+    for table in (
+        "auth.accounts",
+        "auth.external_identities",
+        "auth.web_sessions",
+        "auth.global_audit_events",
+    ):
+        assert re.search(
+            rf"ALTER TABLE\s+{re.escape(table)}\s+ENABLE ROW LEVEL SECURITY",
+            sql,
+            re.I,
+        )
+        assert re.search(
+            rf"ALTER TABLE\s+{re.escape(table)}\s+FORCE ROW LEVEL SECURITY",
+            sql,
+            re.I,
+        )
+
+
+def test_tenant_runtime_cannot_link_accounts_and_self_read_is_not_write() -> None:
+    sql = IDENTITY_MIGRATION.read_text(encoding="utf-8")
+    assert re.search(
+        r"REVOKE INSERT, UPDATE ON organisation_members FROM opspilot_app", sql, re.I
+    )
+    assert re.search(
+        r"GRANT INSERT\s*\([^)]*\)\s*ON organisation_members TO opspilot_app",
+        sql,
+        re.I,
+    )
+    assert not re.search(
+        r"GRANT INSERT\s*\([^)]*account_id[^)]*\)\s*ON organisation_members",
+        sql,
+        re.I,
+    )
+    assert re.search(
+        r"account_id\s*=\s*nullif\(current_setting\('app\.user_id',\s*true\),\s*''\)::uuid",
+        sql,
+        re.I,
+    )
+    for command in ("select", "insert", "update", "delete"):
+        assert re.search(
+            rf"CREATE POLICY organisation_members_{command} ON organisation_members"
+            rf"\s+FOR {command.upper()}",
+            sql,
+            re.I,
+        )
 
 
 def test_compose_database_has_readiness_healthcheck() -> None:
@@ -78,3 +204,53 @@ def test_compose_database_has_readiness_healthcheck() -> None:
     assert re.search(r"healthcheck:\s*\n\s+test:\s*\[\s*\"CMD-SHELL\"", compose)
     assert "pg_isready" in compose
     assert re.search(r"\bretries:\s*[1-9]\d*", compose)
+
+def test_oidc_transaction_migration_is_single_use_and_least_privilege() -> None:
+    sql = OIDC_TRANSACTION_MIGRATION.read_text(encoding="utf-8")
+    assert re.search(r"CREATE TABLE\s+auth\.oidc_transactions", sql, re.I)
+    assert re.search(r"state_digest\s+bytea\s+NOT NULL", sql, re.I)
+    assert re.search(r"code_verifier_ciphertext\s+bytea\s+NOT NULL", sql, re.I)
+    assert re.search(r"octet_length\(state_digest\)\s*=\s*32", sql, re.I)
+    assert re.search(r"consumed_at\s+timestamptz", sql, re.I)
+    assert re.search(r"t\.consumed_at\s+IS\s+NULL", sql, re.I)
+    assert re.search(r"t\.expires_at\s*>\s*now\(\)", sql, re.I)
+    assert re.search(
+        r"ALTER TABLE\s+auth\.oidc_transactions\s+ENABLE ROW LEVEL SECURITY",
+        sql,
+        re.I,
+    )
+    assert re.search(
+        r"ALTER TABLE\s+auth\.oidc_transactions\s+FORCE ROW LEVEL SECURITY",
+        sql,
+        re.I,
+    )
+    assert not re.search(r"\bCREATE\s+ROLE\b", sql, re.I)
+    assert not re.search(r"\bALTER\s+ROLE\b", sql, re.I)
+    assert re.search(
+        r"GRANT EXECUTE ON FUNCTION auth\.create_oidc_transaction\([^)]*\)\s+TO opspilot_auth",
+        sql,
+        re.I,
+    )
+    assert re.search(
+        r"GRANT EXECUTE ON FUNCTION auth\.consume_oidc_transaction\([^)]*\)\s+TO opspilot_auth",
+        sql,
+        re.I,
+    )
+    assert not re.search(
+        r"GRANT[^;]*ON\s+auth\.oidc_transactions\s+TO\s+opspilot_app", sql, re.I
+    )
+
+
+def test_web_proxy_allows_profile_and_trusted_oidc_redirects() -> None:
+    proxy = WEB_PROXY.read_text(encoding="utf-8")
+    for route in (
+        "auth/oidc/start",
+        "auth/oidc/callback",
+        "auth/session",
+        "auth/logout",
+        "me",
+        "me/organisations",
+    ):
+        assert f'"{route}"' in proxy
+    assert 'route !== "auth/oidc/start"' in proxy
+    assert "OPSPILOT_OIDC_ISSUER" in proxy

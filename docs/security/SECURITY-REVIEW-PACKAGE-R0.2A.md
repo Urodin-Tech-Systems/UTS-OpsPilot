@@ -1,0 +1,132 @@
+# Release 0.2A security-review package
+
+**Status:** Prepared for independent review. This package is **not** a security
+approval, not a QA approval, and not a release acceptance. Release 0.2A remains
+**NOT READY** until an independent reviewer records a verdict and the Managing
+Director retains final release authority.
+
+**Date:** 2026-11-30
+**Scope:** the uncommitted identity/session slice in the worktree
+**Base:** `02c5cb8` (Release 0.1)
+
+## 1. What to review
+
+| Area | Files |
+|---|---|
+| OIDC discovery, JWKS, ID-token validation | `apps/api/opspilot_api/oidc.py` |
+| Login/callback/session/logout routes | `apps/api/opspilot_api/auth.py` |
+| Session, CSRF, cookie, PKCE helpers | `apps/api/opspilot_api/security.py` |
+| DB-backed auth functions | `apps/api/opspilot_api/auth_store.py` |
+| Principal/CSRF/Origin dependencies | `apps/api/opspilot_api/dependencies.py` |
+| Permission and tenant-context boundary | `apps/api/opspilot_api/authz.py` |
+| Profile and organisation discovery | `apps/api/opspilot_api/me.py`, `tenant_store.py` |
+| Configuration validation | `apps/api/opspilot_api/config.py` |
+| Session/auth engines | `apps/api/opspilot_api/db.py` |
+| DB schema, roles, RLS | `infra/db/migrations/0003_identity_session_foundation.sql`, `0004_oidc_transaction_store.sql`, `infra/db/provision/10_provision_roles.sql` |
+| Same-origin proxy | `apps/web/src/app/api/v1/[...path]/route.ts` |
+| Tests | `apps/api/tests/test_oidc.py`, `test_auth_api.py`, `test_authz.py`, `tests/test_identity_database.py`, `tests/test_database_rls.py` |
+
+The superseded draft `0003_identity_control_plane.sql` is archived at
+`docs/architecture/archive/0003_identity_control_plane.unapproved.sql` and must
+not be executed. Do not review it as the current migration.
+
+## 2. Trust boundaries
+
+- Browser is untrusted. The Next.js proxy is **not** a security boundary; it
+  forwards only an explicit allowlist and never injects identity headers.
+- FastAPI validates the OIDC ID token and owns all session/CSRF/authorization
+  decisions. Direct calls to the API receive the same checks.
+- The auth DB pool uses `opspilot_auth_login`, which can execute reviewed
+  `auth.*` `SECURITY DEFINER` functions but cannot read auth tables directly.
+- The tenant DB pool uses `opspilot_app`, a non-superuser, non-`BYPASSRLS` role.
+- Tenant context (`app.tenant_id`, `app.user_id`) is set transaction-locally only
+  after session validation, identity resolution, active membership, and a
+  permission check. It is **not** authentication; SQL under the tenant role can
+  still set custom GUCs. This residual is recorded in `SEC-001` and accepted by
+  the MD for Release 0.2A non-production implementation.
+
+## 3. Implemented controls
+
+- OIDC Authorization Code + PKCE S256 with single-use, database-backed state.
+- State stored as a SHA-256 digest; PKCE verifier stored AES-GCM encrypted;
+  nonce, safe return path, and request ID persisted; 10-minute DB-derived expiry.
+- ID-token validation: configured issuer, audience/authorized party, signature
+  against discovered JWKS, expiry/not-before, nonce, and asymmetric algorithms
+  only. JWKS refresh on unknown `kid`; no arbitrary discovery/JWKS fetch.
+- Opaque 256-bit session token in an `HttpOnly`, `Secure` (outside local HTTP),
+  `SameSite=Lax`, `Path=/`, host-only cookie. Only a SHA-256 digest is stored.
+- 30-minute idle and 12-hour absolute expiry, both derived by the database.
+- Rotation and revocation functions use row locks; rotation is single-use.
+- CSRF token derived from the session secret and bound to the session; unsafe
+  methods require a matching token and an exact trusted `Origin`.
+- Login failures are generic; no email linking, no just-in-time accounts, no
+  public provisioning.
+- Authenticated JSON responses set `Cache-Control: no-store`; redirects already
+  set no-store.
+- Auth tables enable and force RLS; dedicated `NOLOGIN` function owners hold the
+  policies and column grants; audit writes fail closed.
+
+## 4. Executed evidence
+
+Commands were run from the repository root on 2026-11-30:
+
+| Command | Result |
+|---|---|
+| `uv run pytest apps/api/tests tests -q` | **78 passed, 34 skipped** (opt-in DB suites) |
+| `uv run ruff check apps/api tests` | passed |
+| `$env:RUN_IDENTITY_DATABASE_INTEGRATION="1"; uv run pytest tests/test_identity_database.py -q` | **29 passed** against disposable PostgreSQL 16 Alpine |
+| `$env:RUN_DATABASE_INTEGRATION="1"; uv run pytest tests/test_database_rls.py -q` | **5 passed** against a disposable provisioned PostgreSQL 16 Alpine container |
+| `npm run lint`, `npm run typecheck`, `npm run build` in `apps/web` | passed |
+
+The identity DB suite covers migrations `0001`-`0004`, one-time OIDC transaction
+consumption/expiry, session validation/expiry/rotation/concurrent rotation/
+revocation, duplicate-identity fail-closed behavior, and runtime-role denial.
+The RLS suite covers missing/empty/malformed context, self-membership discovery,
+cross-tenant denial, and transaction-local GUC cleanup. Disposable containers
+were removed; no persistent database was modified.
+
+## 5. Known limitations and open questions for the reviewer
+
+1. **Session rotation is not wired to an API route.** `AuthStore.rotate_session`
+   exists and is DB-tested, but no `/auth/renew` route exposes it. Determine
+   whether this is acceptable for 0.2A or required before acceptance.
+2. **OIDC state is not additionally bound to a browser cookie.** Single-use
+   state and code delivery only to the app callback mitigate login CSRF; assess
+   whether a pre-session browser-bound state cookie is required.
+3. **Discovery does not assert `code_challenge_methods_supported` contains
+   S256.** Review whether to fail closed when the provider omits/does not
+   advertise S256.
+4. **Custom GUC tenant context remains caller-settable by arbitrary SQL** under
+   `opspilot_app`. Accepted as a documented residual for 0.2A; not a substitute
+   for authentication. See `SEC-001`.
+5. **No browser E2E evidence.** Proxy/UI are covered by lint, typecheck, contract
+   tests, and server-side proxy logic only.
+6. **`SESSION_COOKIE_SECURE=true` is the fail-safe default**, so local HTTP
+   browser login requires explicitly setting it to `false`. Production
+   configuration rejects `false` and non-`__Host-` cookie names.
+7. **No real identity provider is configured.** All OIDC evidence uses a
+   controlled in-process issuer with generated keys and `httpx.MockTransport`.
+
+## 6. Suggested review questions
+
+- Can any unauthenticated request reach a protected route or set tenant context?
+- Can a caller select an account, organisation, role, or permission?
+- Are state, nonce, PKCE, issuer, audience, signature, algorithm, expiry, and key
+  rotation validated with fail-closed behavior?
+- Can a stolen or replayed session/hash, expired session, revoked session, or
+  logged-out cookie be used on the next request?
+- Are CSRF and Origin checks applied to every unsafe method, including logout?
+- Can the runtime roles read auth tables, assume function owners, or provision
+  accounts/identities?
+- Are secrets, raw tokens, session digests, codes, or full claims absent from
+  responses, logs, and audit detail?
+- Does the Next.js proxy forward only the allowed paths and avoid identity
+  injection?
+
+## 7. Explicit non-claims
+
+This package does not claim: security approval, QA approval, release readiness,
+production suitability, provider selection, browser verification, or
+independently verified database isolation. Those remain separate authorities and
+gates. Record the review verdict, date, reviewer, and any findings in the
+project review record rather than editing this package to imply approval.
