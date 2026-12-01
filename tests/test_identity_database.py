@@ -31,9 +31,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS_DIR = ROOT / "infra/db/migrations"
 PROVISION_DIR = ROOT / "infra/db/provision"
-RECONCILIATION_SCRIPT = (
-    ROOT / "infra/db/operations/reconcile_legacy_memberships.sql"
-)
+RECONCILIATION_SCRIPT = ROOT / "infra/db/operations/reconcile_legacy_memberships.sql"
 MIGRATION_FILES = (
     "0001_organisation_members.sql",
     "0002_runtime_role_privileges.sql",
@@ -142,9 +140,7 @@ def _run_sql(
     )
     result = subprocess.run(args, input=sql, capture_output=True, text=True)
     if check and result.returncode != 0:
-        raise AssertionError(
-            f"psql failed with {result.returncode}: {result.stderr.strip()}"
-        )
+        raise AssertionError(f"psql failed with {result.returncode}: {result.stderr.strip()}")
     return result
 
 
@@ -190,11 +186,7 @@ def _psql(
 
 def _rows(container: str, user: str, sql: str) -> list[list[str]]:
     result = _psql(container, user, sql)
-    return [
-        line.split("|")
-        for line in result.stdout.splitlines()
-        if line.strip()
-    ]
+    return [line.split("|") for line in result.stdout.splitlines() if line.strip()]
 
 
 def _scalar(container: str, user: str, sql: str) -> str | None:
@@ -343,8 +335,7 @@ def _seed_legacy_tenant(
     subject = _scalar(
         container,
         "postgres",
-        "SELECT identity_subject FROM organisation_members "
-        f"WHERE id = {_uuid_literal(member_id)};",
+        f"SELECT identity_subject FROM organisation_members WHERE id = {_uuid_literal(member_id)};",
     )
     assert subject is not None
     return organisation_id, member_id, subject
@@ -501,11 +492,7 @@ def _run_reconciliation(
 def _reconciliation_report_rows(
     result: subprocess.CompletedProcess[str],
 ) -> list[list[str]]:
-    return [
-        line.split("|")
-        for line in result.stdout.splitlines()
-        if line.strip()
-    ]
+    return [line.split("|") for line in result.stdout.splitlines() if line.strip()]
 
 
 def test_provisioned_roles_have_expected_attributes(
@@ -559,9 +546,7 @@ def test_provisioned_roles_have_expected_attributes(
         "JOIN pg_roles AS granted ON granted.oid = m.roleid "
         "WHERE member.rolname LIKE 'opspilot%' OR granted.rolname LIKE 'opspilot%';",
     )
-    assert {tuple(row) for row in memberships} == {
-        ("opspilot_auth_login", "opspilot_auth")
-    }
+    assert {tuple(row) for row in memberships} == {("opspilot_auth_login", "opspilot_auth")}
 
 
 def test_provisioning_is_idempotent_and_rotates_passwords(
@@ -584,9 +569,7 @@ def test_provisioning_is_idempotent_and_rotates_passwords(
         "JOIN pg_roles AS granted ON granted.oid = m.roleid "
         "WHERE member.rolname LIKE 'opspilot%' OR granted.rolname LIKE 'opspilot%';",
     )
-    assert {tuple(row) for row in memberships} == {
-        ("opspilot_auth_login", "opspilot_auth")
-    }
+    assert {tuple(row) for row in memberships} == {("opspilot_auth_login", "opspilot_auth")}
 
 
 def test_runtime_roles_cannot_assume_owner_or_migrator_roles(
@@ -615,11 +598,14 @@ def test_runtime_roles_cannot_assume_owner_or_migrator_roles(
         "SET ROLE opspilot_auth;",
         "42501",
     )
-    assert _psql(
-        database.container,
-        "opspilot_auth_login",
-        "SET ROLE opspilot_auth;",
-    ).returncode == 0
+    assert (
+        _psql(
+            database.container,
+            "opspilot_auth_login",
+            "SET ROLE opspilot_auth;",
+        ).returncode
+        == 0
+    )
 
 
 def test_runtime_roles_have_no_direct_auth_table_access(
@@ -654,8 +640,7 @@ def test_tenant_runtime_cannot_execute_auth_functions(
     _expect_sqlstate(
         database.container,
         "opspilot_app",
-        "SELECT auth.record_login_failure("
-        f"{_uuid_literal(uuid.uuid4())}, 'bad_credentials');",
+        f"SELECT auth.record_login_failure({_uuid_literal(uuid.uuid4())}, 'bad_credentials');",
         "42501",
     )
 
@@ -663,12 +648,14 @@ def test_tenant_runtime_cannot_execute_auth_functions(
 def test_auth_runtime_executes_public_boundary_only(
     database: DisposableDatabase,
 ) -> None:
-    assert _rows(
-        database.container,
-        "opspilot_auth_login",
-        "SELECT * FROM auth.resolve_verified_identity("
-        "'unknown-issuer', 'unknown-subject');",
-    ) == []
+    assert (
+        _rows(
+            database.container,
+            "opspilot_auth_login",
+            "SELECT * FROM auth.resolve_verified_identity('unknown-issuer', 'unknown-subject');",
+        )
+        == []
+    )
     _expect_sqlstate(
         database.container,
         "opspilot_auth_login",
@@ -692,15 +679,16 @@ def test_resolver_returns_only_active_identity(
     assert rows == [[str(account_id), "active"]]
 
     disabled_id = _create_account(database.container, status="disabled")
-    disabled_issuer, disabled_subject = _link_identity(
-        database.container, disabled_id
+    disabled_issuer, disabled_subject = _link_identity(database.container, disabled_id)
+    assert (
+        _rows(
+            database.container,
+            "opspilot_auth_login",
+            "SELECT * FROM auth.resolve_verified_identity("
+            f"{_q(disabled_issuer)}, {_q(disabled_subject)});",
+        )
+        == []
     )
-    assert _rows(
-        database.container,
-        "opspilot_auth_login",
-        "SELECT * FROM auth.resolve_verified_identity("
-        f"{_q(disabled_issuer)}, {_q(disabled_subject)});",
-    ) == []
 
 
 def test_create_session_derives_expiry_and_records_success(
@@ -759,8 +747,7 @@ def test_validate_session_extends_live_sessions_and_rejects_expired(
     live = _rows(
         database.container,
         "opspilot_auth_login",
-        f"SELECT session_id, account_id FROM auth.validate_session("
-        f"{_bytea_literal(digest)});",
+        f"SELECT session_id, account_id FROM auth.validate_session({_bytea_literal(digest)});",
     )
     assert len(live) == 1
     assert live[0][1] == str(account_id)
@@ -771,11 +758,14 @@ def test_validate_session_extends_live_sessions_and_rejects_expired(
         "UPDATE auth.web_sessions SET idle_expires_at = now() - interval '1 second' "
         f"WHERE session_digest = {_bytea_literal(digest)};",
     )
-    assert _rows(
-        database.container,
-        "opspilot_auth_login",
-        f"SELECT * FROM auth.validate_session({_bytea_literal(digest)});",
-    ) == []
+    assert (
+        _rows(
+            database.container,
+            "opspilot_auth_login",
+            f"SELECT * FROM auth.validate_session({_bytea_literal(digest)});",
+        )
+        == []
+    )
 
     revoked_digest, _, _ = _create_session(database.container, issuer, subject)
     _psql(
@@ -784,11 +774,14 @@ def test_validate_session_extends_live_sessions_and_rejects_expired(
         "UPDATE auth.web_sessions SET revoked_at = now() "
         f"WHERE session_digest = {_bytea_literal(revoked_digest)};",
     )
-    assert _rows(
-        database.container,
-        "opspilot_auth_login",
-        f"SELECT * FROM auth.validate_session({_bytea_literal(revoked_digest)});",
-    ) == []
+    assert (
+        _rows(
+            database.container,
+            "opspilot_auth_login",
+            f"SELECT * FROM auth.validate_session({_bytea_literal(revoked_digest)});",
+        )
+        == []
+    )
 
 
 def test_rotate_session_links_old_digest_and_rejects_reuse(
@@ -820,18 +813,24 @@ def test_rotate_session_links_old_digest_and_rejects_reuse(
     assert old_rows[0][0] == "t"
     assert old_rows[0][1] == new_digest.hex()
 
-    assert _rows(
-        database.container,
-        "opspilot_auth_login",
-        f"SELECT * FROM auth.validate_session({_bytea_literal(old_digest)});",
-    ) == []
-    assert len(
+    assert (
         _rows(
             database.container,
             "opspilot_auth_login",
-            f"SELECT * FROM auth.validate_session({_bytea_literal(new_digest)});",
+            f"SELECT * FROM auth.validate_session({_bytea_literal(old_digest)});",
         )
-    ) == 1
+        == []
+    )
+    assert (
+        len(
+            _rows(
+                database.container,
+                "opspilot_auth_login",
+                f"SELECT * FROM auth.validate_session({_bytea_literal(new_digest)});",
+            )
+        )
+        == 1
+    )
 
     preserved_absolute_expiry = _scalar(
         database.container,
@@ -842,13 +841,16 @@ def test_rotate_session_links_old_digest_and_rejects_reuse(
     )
     assert preserved_absolute_expiry == "1"
 
-    assert _rows(
-        database.container,
-        "opspilot_auth_login",
-        "SELECT * FROM auth.rotate_session("
-        f"{_bytea_literal(old_digest)}, {_bytea_literal(secrets.token_bytes(32))}, "
-        f"{_uuid_literal(uuid.uuid4())});",
-    ) == []
+    assert (
+        _rows(
+            database.container,
+            "opspilot_auth_login",
+            "SELECT * FROM auth.rotate_session("
+            f"{_bytea_literal(old_digest)}, {_bytea_literal(secrets.token_bytes(32))}, "
+            f"{_uuid_literal(uuid.uuid4())});",
+        )
+        == []
+    )
 
     audit = _rows(
         database.container,
@@ -899,8 +901,7 @@ def test_record_login_failure_writes_global_audit(
     _psql(
         database.container,
         "opspilot_auth_login",
-        "SELECT auth.record_login_failure("
-        f"{_uuid_literal(request_id)}, 'bad_credentials');",
+        f"SELECT auth.record_login_failure({_uuid_literal(request_id)}, 'bad_credentials');",
     )
     rows = _rows(
         database.container,
@@ -1025,8 +1026,7 @@ def test_cross_tenant_writes_are_denied(
             database.container,
             "opspilot_app",
             {"app.tenant_id": str(tenant_a)},
-            "UPDATE organisations SET name = 'cross-tenant' "
-            f"WHERE id = {_uuid_literal(tenant_b)};",
+            f"UPDATE organisations SET name = 'cross-tenant' WHERE id = {_uuid_literal(tenant_b)};",
         )
         == 0
     )
@@ -1053,9 +1053,7 @@ def test_cross_tenant_writes_are_denied(
 
 
 def test_identity_migration_is_one_shot(database: DisposableDatabase) -> None:
-    sql = (MIGRATIONS_DIR / "0003_identity_session_foundation.sql").read_text(
-        encoding="utf-8"
-    )
+    sql = (MIGRATIONS_DIR / "0003_identity_session_foundation.sql").read_text(encoding="utf-8")
     result = _run_sql(database.container, sql, check=False)
     assert result.returncode != 0
     assert "0003_identity_session_foundation is already recorded" in result.stderr
@@ -1169,7 +1167,7 @@ def test_populated_release_0_1_database_upgrades_safely(
             f"{_uuid_literal(actor_member_id)}, {_q(action)}, "
             f"{_q(entity_type)}, {_uuid_literal(entity_id)}, "
             f"{_q(f'legacy-request-{uuid.uuid4().hex}')}, "
-            "'{\"source\":\"release-0.1\"}'::jsonb);\n"
+            '\'{"source":"release-0.1"}\'::jsonb);\n'
         )
     _psql(container, "postgres", seed)
 
@@ -1205,36 +1203,44 @@ def test_populated_release_0_1_database_upgrades_safely(
     assert len(member_snapshot) == len(member_specs)
     assert len(audit_snapshot) == len(audit_specs)
 
-    migration_sql = (
-        MIGRATIONS_DIR / "0003_identity_session_foundation.sql"
-    ).read_text(encoding="utf-8")
+    migration_sql = (MIGRATIONS_DIR / "0003_identity_session_foundation.sql").read_text(
+        encoding="utf-8"
+    )
     _run_sql(container, migration_sql)
 
-    assert _rows(
-        container,
-        "postgres",
-        "SELECT id, slug, name, status FROM organisations ORDER BY id;",
-    ) == organisation_snapshot
-    assert _rows(
-        container,
-        "postgres",
-        "SELECT id, organisation_id, identity_subject, email, display_name, "
-        "role, status, created_at::text, updated_at::text "
-        "FROM organisation_members ORDER BY id;",
-    ) == member_snapshot
-    assert _rows(
-        container,
-        "postgres",
-        "SELECT id, organisation_id, actor_member_id, action, entity_type, "
-        "entity_id, request_id, details::text, occurred_at::text "
-        "FROM audit_events ORDER BY id;",
-    ) == audit_snapshot
+    assert (
+        _rows(
+            container,
+            "postgres",
+            "SELECT id, slug, name, status FROM organisations ORDER BY id;",
+        )
+        == organisation_snapshot
+    )
+    assert (
+        _rows(
+            container,
+            "postgres",
+            "SELECT id, organisation_id, identity_subject, email, display_name, "
+            "role, status, created_at::text, updated_at::text "
+            "FROM organisation_members ORDER BY id;",
+        )
+        == member_snapshot
+    )
+    assert (
+        _rows(
+            container,
+            "postgres",
+            "SELECT id, organisation_id, actor_member_id, action, entity_type, "
+            "entity_id, request_id, details::text, occurred_at::text "
+            "FROM audit_events ORDER BY id;",
+        )
+        == audit_snapshot
+    )
     assert (
         _scalar(
             container,
             "postgres",
-            "SELECT count(*) FROM organisation_members "
-            "WHERE account_id IS NOT NULL;",
+            "SELECT count(*) FROM organisation_members WHERE account_id IS NOT NULL;",
         )
         == "0"
     )
@@ -1344,9 +1350,7 @@ def test_populated_release_0_1_database_upgrades_safely(
             "SELECT id FROM organisation_members ORDER BY id;",
         )
     ] == expected_members
-    expected_audits = sorted(
-        str(spec[0]) for spec in audit_specs if spec[1] == organisation_ids[0]
-    )
+    expected_audits = sorted(str(spec[0]) for spec in audit_specs if spec[1] == organisation_ids[0])
     assert [
         row[0]
         for row in _with_context(
@@ -1357,17 +1361,19 @@ def test_populated_release_0_1_database_upgrades_safely(
         )
     ] == expected_audits
 
-    assert _rows(
-        container,
-        "opspilot_auth_login",
-        "SELECT * FROM auth.resolve_verified_identity('none', 'none');",
-    ) == []
+    assert (
+        _rows(
+            container,
+            "opspilot_auth_login",
+            "SELECT * FROM auth.resolve_verified_identity('none', 'none');",
+        )
+        == []
+    )
     probe_request = uuid.uuid4()
     _psql(
         container,
         "opspilot_auth_login",
-        "SELECT auth.record_login_failure("
-        f"{_uuid_literal(probe_request)}, 'upgrade_probe');",
+        f"SELECT auth.record_login_failure({_uuid_literal(probe_request)}, 'upgrade_probe');",
     )
     assert (
         _scalar(
@@ -1381,10 +1387,7 @@ def test_populated_release_0_1_database_upgrades_safely(
 
     second_apply = _run_sql(container, migration_sql, check=False)
     assert second_apply.returncode != 0
-    assert (
-        "0003_identity_session_foundation is already recorded"
-        in second_apply.stderr
-    )
+    assert "0003_identity_session_foundation is already recorded" in second_apply.stderr
     assert (
         _scalar(
             container,
@@ -1394,18 +1397,24 @@ def test_populated_release_0_1_database_upgrades_safely(
         )
         == "1"
     )
-    assert _rows(
-        container,
-        "postgres",
-        "SELECT id, slug, name, status FROM organisations ORDER BY id;",
-    ) == organisation_snapshot
-    assert _rows(
-        container,
-        "postgres",
-        "SELECT id, organisation_id, identity_subject, email, display_name, "
-        "role, status, created_at::text, updated_at::text "
-        "FROM organisation_members ORDER BY id;",
-    ) == member_snapshot
+    assert (
+        _rows(
+            container,
+            "postgres",
+            "SELECT id, slug, name, status FROM organisations ORDER BY id;",
+        )
+        == organisation_snapshot
+    )
+    assert (
+        _rows(
+            container,
+            "postgres",
+            "SELECT id, organisation_id, identity_subject, email, display_name, "
+            "role, status, created_at::text, updated_at::text "
+            "FROM organisation_members ORDER BY id;",
+        )
+        == member_snapshot
+    )
 
 
 def _audit_rows_containing(container: str, table: str, value: str) -> int:
@@ -1461,8 +1470,7 @@ def test_session_secrets_are_absent_from_persisted_audit_records(
     _psql(
         container,
         "opspilot_auth_login",
-        "SELECT auth.record_login_failure("
-        f"{_uuid_literal(failure_request)}, 'bad_credentials');",
+        f"SELECT auth.record_login_failure({_uuid_literal(failure_request)}, 'bad_credentials');",
     )
     _rows(
         container,
@@ -1510,9 +1518,7 @@ def test_session_secrets_are_absent_from_persisted_audit_records(
         base64.b64encode(rotated_digest).decode("ascii"),
     )
     for secret in synthetic_secrets:
-        assert _audit_rows_containing(
-            container, "auth.global_audit_events", secret
-        ) == 0
+        assert _audit_rows_containing(container, "auth.global_audit_events", secret) == 0
         assert _audit_rows_containing(container, "audit_events", secret) == 0
 
 
@@ -1634,9 +1640,7 @@ def test_reconciliation_dry_run_apply_and_idempotence(
     container = database.container
     organisation_id, member_id, subject = _seed_legacy_tenant(container)
     account_id = _create_account(container)
-    mapping = [
-        (organisation_id, subject, account_id, "CHG-SYNTHETIC-RECON-001")
-    ]
+    mapping = [(organisation_id, subject, account_id, "CHG-SYNTHETIC-RECON-001")]
     before_member = _rows(
         container,
         "postgres",
@@ -1645,14 +1649,10 @@ def test_reconciliation_dry_run_apply_and_idempotence(
         "FROM organisation_members "
         f"WHERE id = {_uuid_literal(member_id)};",
     )
-    before_audit_count = int(
-        _scalar(container, "postgres", "SELECT count(*) FROM audit_events;")
-    )
+    before_audit_count = int(_scalar(container, "postgres", "SELECT count(*) FROM audit_events;"))
     batch = f"RECON-{uuid.uuid4().hex}"
 
-    dry_run = _run_reconciliation(
-        container, mapping, apply=False, batch=batch
-    )
+    dry_run = _run_reconciliation(container, mapping, apply=False, batch=batch)
     dry_rows = _reconciliation_report_rows(dry_run)
     assert len(dry_rows) == 1
     assert dry_rows[0][5] == "would_link"
@@ -1670,21 +1670,15 @@ def test_reconciliation_dry_run_apply_and_idempotence(
         == before_audit_count
     )
 
-    applied = _run_reconciliation(
-        container, mapping, apply=True, batch=batch
-    )
+    applied = _run_reconciliation(container, mapping, apply=True, batch=batch)
     applied_rows = _reconciliation_report_rows(applied)
     assert len(applied_rows) == 1
     assert applied_rows[0][5] == "linked"
-    assert (
-        _scalar(
-            container,
-            "postgres",
-            "SELECT account_id FROM organisation_members "
-            f"WHERE id = {_uuid_literal(member_id)};",
-        )
-        == str(account_id)
-    )
+    assert _scalar(
+        container,
+        "postgres",
+        f"SELECT account_id FROM organisation_members WHERE id = {_uuid_literal(member_id)};",
+    ) == str(account_id)
     after_member = _rows(
         container,
         "postgres",
@@ -1714,21 +1708,15 @@ def test_reconciliation_dry_run_apply_and_idempotence(
         == before_audit_count + 1
     )
 
-    repeated = _run_reconciliation(
-        container, mapping, apply=True, batch=f"{batch}-repeat"
-    )
+    repeated = _run_reconciliation(container, mapping, apply=True, batch=f"{batch}-repeat")
     repeated_rows = _reconciliation_report_rows(repeated)
     assert len(repeated_rows) == 1
     assert repeated_rows[0][5] == "unchanged"
-    assert (
-        _scalar(
-            container,
-            "postgres",
-            "SELECT account_id FROM organisation_members "
-            f"WHERE id = {_uuid_literal(member_id)};",
-        )
-        == str(account_id)
-    )
+    assert _scalar(
+        container,
+        "postgres",
+        f"SELECT account_id FROM organisation_members WHERE id = {_uuid_literal(member_id)};",
+    ) == str(account_id)
     assert (
         int(_scalar(container, "postgres", "SELECT count(*) FROM audit_events;"))
         == before_audit_count + 1
@@ -1742,9 +1730,7 @@ def test_reconciliation_rejects_invalid_mappings_without_changes(
     organisation_id, member_id, subject = _seed_legacy_tenant(container)
     account_a = _create_account(container)
     account_b = _create_account(container)
-    other_member_id, other_subject = _add_legacy_member(
-        container, organisation_id
-    )
+    other_member_id, other_subject = _add_legacy_member(container, organisation_id)
     before_member = _rows(
         container,
         "postgres",
@@ -1756,21 +1742,16 @@ def test_reconciliation_rejects_invalid_mappings_without_changes(
     before_other = _rows(
         container,
         "postgres",
-        "SELECT account_id FROM organisation_members "
-        f"WHERE id = {_uuid_literal(other_member_id)};",
+        f"SELECT account_id FROM organisation_members WHERE id = {_uuid_literal(other_member_id)};",
     )
-    before_audit_count = int(
-        _scalar(container, "postgres", "SELECT count(*) FROM audit_events;")
-    )
+    before_audit_count = int(_scalar(container, "postgres", "SELECT count(*) FROM audit_events;"))
 
     invalid_batches = {
         "ambiguous_batch": [
             (organisation_id, subject, account_a, "CHG-SYNTHETIC-AMBIGUOUS"),
             (organisation_id, subject, account_b, "CHG-SYNTHETIC-AMBIGUOUS"),
         ],
-        "missing_account": [
-            (organisation_id, subject, uuid.uuid4(), "CHG-SYNTHETIC-MISSING")
-        ],
+        "missing_account": [(organisation_id, subject, uuid.uuid4(), "CHG-SYNTHETIC-MISSING")],
         "missing_membership": [
             (
                 organisation_id,
@@ -1799,20 +1780,26 @@ def test_reconciliation_rejects_invalid_mappings_without_changes(
         )
         assert result.returncode != 0, label
         assert "legacy account reconciliation rejected" in result.stderr, label
-        assert _rows(
-            container,
-            "postgres",
-            "SELECT identity_subject, email, display_name, role, status, "
-            "created_at::text, updated_at::text, account_id "
-            "FROM organisation_members "
-            f"WHERE id = {_uuid_literal(member_id)};",
-        ) == before_member, label
-        assert _rows(
-            container,
-            "postgres",
-            "SELECT account_id FROM organisation_members "
-            f"WHERE id = {_uuid_literal(other_member_id)};",
-        ) == before_other, label
+        assert (
+            _rows(
+                container,
+                "postgres",
+                "SELECT identity_subject, email, display_name, role, status, "
+                "created_at::text, updated_at::text, account_id "
+                "FROM organisation_members "
+                f"WHERE id = {_uuid_literal(member_id)};",
+            )
+            == before_member
+        ), label
+        assert (
+            _rows(
+                container,
+                "postgres",
+                "SELECT account_id FROM organisation_members "
+                f"WHERE id = {_uuid_literal(other_member_id)};",
+            )
+            == before_other
+        ), label
         assert (
             int(
                 _scalar(
@@ -1839,9 +1826,7 @@ def test_reconciliation_rejects_existing_link_conflicts(
         apply=True,
         batch=batch,
     )
-    audit_count = int(
-        _scalar(container, "postgres", "SELECT count(*) FROM audit_events;")
-    )
+    audit_count = int(_scalar(container, "postgres", "SELECT count(*) FROM audit_events;"))
 
     different_account = _run_reconciliation(
         container,
@@ -1852,23 +1837,14 @@ def test_reconciliation_rejects_existing_link_conflicts(
     )
     assert different_account.returncode != 0
     assert "legacy account reconciliation rejected" in different_account.stderr
-    assert (
-        _scalar(
-            container,
-            "postgres",
-            "SELECT account_id FROM organisation_members "
-            f"WHERE id = {_uuid_literal(member_id)};",
-        )
-        == str(account_a)
-    )
-    assert (
-        int(_scalar(container, "postgres", "SELECT count(*) FROM audit_events;"))
-        == audit_count
-    )
+    assert _scalar(
+        container,
+        "postgres",
+        f"SELECT account_id FROM organisation_members WHERE id = {_uuid_literal(member_id)};",
+    ) == str(account_a)
+    assert int(_scalar(container, "postgres", "SELECT count(*) FROM audit_events;")) == audit_count
 
-    other_member_id, other_subject = _add_legacy_member(
-        container, organisation_id
-    )
+    other_member_id, other_subject = _add_legacy_member(container, organisation_id)
     duplicate_account = _run_reconciliation(
         container,
         [
@@ -1894,10 +1870,8 @@ def test_reconciliation_rejects_existing_link_conflicts(
         )
         == "t"
     )
-    assert (
-        int(_scalar(container, "postgres", "SELECT count(*) FROM audit_events;"))
-        == audit_count
-    )
+    assert int(_scalar(container, "postgres", "SELECT count(*) FROM audit_events;")) == audit_count
+
 
 def test_oidc_transaction_is_single_use_and_database_expired(
     database: DisposableDatabase,
@@ -1929,16 +1903,16 @@ def test_oidc_transaction_is_single_use_and_database_expired(
         "return_path, request_id "
         f"FROM auth.consume_oidc_transaction({_bytea_literal(state_digest)});",
     )
-    assert consumed == [
-        [nonce, ciphertext.hex(), return_path, str(request_id)]
-    ]
+    assert consumed == [[nonce, ciphertext.hex(), return_path, str(request_id)]]
 
-    assert _rows(
-        container,
-        "opspilot_auth_login",
-        "SELECT * FROM auth.consume_oidc_transaction("
-        f"{_bytea_literal(state_digest)});",
-    ) == []
+    assert (
+        _rows(
+            container,
+            "opspilot_auth_login",
+            f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(state_digest)});",
+        )
+        == []
+    )
 
     expired_digest = secrets.token_bytes(32)
     _rows(
@@ -1957,12 +1931,14 @@ def test_oidc_transaction_is_single_use_and_database_expired(
         "    expires_at = now() - interval '10 minutes' "
         f"WHERE state_digest = {_bytea_literal(expired_digest)};",
     )
-    assert _rows(
-        container,
-        "opspilot_auth_login",
-        "SELECT * FROM auth.consume_oidc_transaction("
-        f"{_bytea_literal(expired_digest)});",
-    ) == []
+    assert (
+        _rows(
+            container,
+            "opspilot_auth_login",
+            f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(expired_digest)});",
+        )
+        == []
+    )
 
 
 def test_oidc_transaction_functions_validate_inputs(
@@ -1996,12 +1972,14 @@ def test_oidc_transaction_functions_validate_inputs(
         f"{_uuid_literal(uuid.uuid4())});",
         "22023",
     )
-    assert _rows(
-        container,
-        "opspilot_auth_login",
-        "SELECT * FROM auth.consume_oidc_transaction("
-        f"{_bytea_literal(b'x' * 31)});",
-    ) == []
+    assert (
+        _rows(
+            container,
+            "opspilot_auth_login",
+            f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(b'x' * 31)});",
+        )
+        == []
+    )
 
 
 def test_oidc_transaction_store_does_not_keep_raw_state(
@@ -2059,8 +2037,7 @@ def test_tenant_runtime_cannot_execute_oidc_transaction_functions(
     _expect_sqlstate(
         container,
         "opspilot_app",
-        "SELECT * FROM auth.consume_oidc_transaction("
-        f"{_bytea_literal(secrets.token_bytes(32))});",
+        f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(secrets.token_bytes(32))});",
         "42501",
     )
 
@@ -2068,9 +2045,7 @@ def test_tenant_runtime_cannot_execute_oidc_transaction_functions(
 def test_oidc_transaction_migration_is_one_shot(
     database: DisposableDatabase,
 ) -> None:
-    sql = (MIGRATIONS_DIR / "0004_oidc_transaction_store.sql").read_text(
-        encoding="utf-8"
-    )
+    sql = (MIGRATIONS_DIR / "0004_oidc_transaction_store.sql").read_text(encoding="utf-8")
     result = _run_sql(database.container, sql, check=False)
     assert result.returncode != 0
     assert "0004_oidc_transaction_store is already recorded" in result.stderr

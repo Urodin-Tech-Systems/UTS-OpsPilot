@@ -42,9 +42,9 @@ class Settings(BaseSettings):
     oidc_discovery_url: str | None = None
     oidc_scopes: str = "openid profile email"
     oidc_post_login_path: str = "/"
-    oidc_token_auth_method: Literal[
-        "client_secret_basic", "client_secret_post"
-    ] = "client_secret_basic"
+    oidc_token_auth_method: Literal["client_secret_basic", "client_secret_post"] = (
+        "client_secret_basic"
+    )
     oidc_http_timeout_seconds: float = 10.0
     oidc_jwks_cache_seconds: int = 300
     oidc_state_secret: str | None = Field(default=None, repr=False)
@@ -146,11 +146,7 @@ class Settings(BaseSettings):
         *,
         allow_path: bool,
     ) -> None:
-        local_http = (
-            development
-            and parsed.scheme == "http"
-            and _is_local_hostname(parsed.hostname)
-        )
+        local_http = development and parsed.scheme == "http" and _is_local_hostname(parsed.hostname)
         if parsed.scheme != "https" and not local_http:
             raise ValueError(f"{field_name} must use HTTPS outside local development")
         if not parsed.netloc:
@@ -170,9 +166,7 @@ class Settings(BaseSettings):
     @classmethod
     def _validate_callback_url(cls, callback_url: str, development: bool) -> None:
         callback = urlsplit(callback_url)
-        cls._validate_absolute_url(
-            callback, "OIDC_CALLBACK_URL", development, allow_path=True
-        )
+        cls._validate_absolute_url(callback, "OIDC_CALLBACK_URL", development, allow_path=True)
 
     @staticmethod
     def _validate_local_path(value: str, field_name: str) -> None:

@@ -96,4 +96,3 @@ def check_database_connection() -> bool:
     except SQLAlchemyError:
         return False
     return True
-

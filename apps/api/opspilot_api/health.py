@@ -41,4 +41,3 @@ def readiness(response: Response) -> ReadinessResponse:
         status="ready" if database_available else "not_ready",
         database="available" if database_available else "unavailable",
     )
-

@@ -119,15 +119,13 @@ def test_reads_are_scoped_to_each_synthetic_tenant(db: Connection) -> None:
 
     for tenant_id in (tenant_a, tenant_b):
         _tenant_context(db, tenant_id)
-        assert db.execute(
-            text("SELECT id FROM organisations")
-        ).scalars().all() == [tenant_id]
+        assert db.execute(text("SELECT id FROM organisations")).scalars().all() == [tenant_id]
         assert db.execute(
             text("SELECT organisation_id FROM organisation_members")
         ).scalars().all() == [tenant_id]
-        assert db.execute(
-            text("SELECT organisation_id FROM audit_events")
-        ).scalars().all() == [tenant_id]
+        assert db.execute(text("SELECT organisation_id FROM audit_events")).scalars().all() == [
+            tenant_id
+        ]
 
 
 def test_cross_tenant_insert_and_update_are_denied(db: Connection) -> None:
@@ -166,8 +164,7 @@ def test_cross_tenant_insert_and_update_are_denied(db: Connection) -> None:
     assert changed == 0
     changed = db.execute(
         text(
-            "UPDATE organisation_members "
-            "SET display_name = 'changed' WHERE organisation_id = :id"
+            "UPDATE organisation_members SET display_name = 'changed' WHERE organisation_id = :id"
         ),
         {"id": tenant_b},
     ).rowcount
@@ -220,4 +217,3 @@ def test_transaction_local_context_is_cleared_after_commit(engine) -> None:
                 text("SELECT current_setting('app.tenant_id', true)")
             ).scalar_one_or_none()
             assert value in (None, "")
-

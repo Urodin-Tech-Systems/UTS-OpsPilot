@@ -428,10 +428,7 @@ def test_invalid_or_malformed_cookie_is_not_authenticated(
     auth_context: AuthContext,
 ) -> None:
     auth_context.client.cookies.set(COOKIE, "not-a-valid-token")
-    assert (
-        auth_context.client.get("/api/v1/auth/session").json()["authenticated"]
-        is False
-    )
+    assert auth_context.client.get("/api/v1/auth/session").json()["authenticated"] is False
 
     from opspilot_api.security import encode_session_token
 
@@ -449,10 +446,7 @@ def test_expired_and_revoked_sessions_are_rejected(auth_context: AuthContext) ->
         auth_context.store.sessions[digest],
         idle_expires_at=datetime.now(UTC) - timedelta(seconds=1),
     )
-    assert (
-        auth_context.client.get("/api/v1/auth/session").json()["authenticated"]
-        is False
-    )
+    assert auth_context.client.get("/api/v1/auth/session").json()["authenticated"] is False
 
     auth_context.store.sessions[digest] = replace(
         auth_context.store.sessions[digest],
@@ -476,9 +470,7 @@ def test_csrf_and_origin_are_enforced_for_unsafe_requests(
     session = auth_context.client.get("/api/v1/auth/session").json()
     csrf = session["csrf_token"]
 
-    missing = auth_context.client.post(
-        "/api/v1/auth/logout", headers={"Origin": ORIGIN}
-    )
+    missing = auth_context.client.post("/api/v1/auth/logout", headers={"Origin": ORIGIN})
     assert missing.status_code == 403
     assert missing.json()["detail"]["code"] == "CSRF_REJECTED"
 
@@ -488,9 +480,7 @@ def test_csrf_and_origin_are_enforced_for_unsafe_requests(
     )
     assert invalid.status_code == 403
 
-    missing_origin = auth_context.client.post(
-        "/api/v1/auth/logout", headers={"X-CSRF-Token": csrf}
-    )
+    missing_origin = auth_context.client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
     assert missing_origin.status_code == 403
 
     wrong_origin = auth_context.client.post(
@@ -631,9 +621,7 @@ def test_identity_is_resolved_only_from_verified_issuer_and_subject(
     assert auth_context.provider.last_nonce is not None
     assert auth_context.provider.last_verifier is not None
     assert auth_context.store.sessions
-    assert {record.account_id for record in auth_context.store.sessions.values()} == {
-        account_id
-    }
+    assert {record.account_id for record in auth_context.store.sessions.values()} == {account_id}
 
 
 def test_account_and_tenant_selectors_cannot_override_verified_context(
@@ -701,9 +689,7 @@ def test_another_accounts_data_is_inaccessible(auth_context: AuthContext) -> Non
 
     client_b = TestClient(app, base_url=ORIGIN)
     original_identity = auth_context.provider.identity
-    auth_context.provider.identity = VerifiedIdentity(
-        issuer=ISSUER, subject="synthetic-subject-1"
-    )
+    auth_context.provider.identity = VerifiedIdentity(issuer=ISSUER, subject="synthetic-subject-1")
     auth_context.store.identities[(ISSUER, "synthetic-subject-1")] = ResolvedIdentity(
         account_id=account_b, account_status="active"
     )
@@ -725,8 +711,8 @@ def test_production_cookie_flags_are_secure_and_host_prefixed(
     production_context: AuthContext,
 ) -> None:
     account_id = uuid4()
-    production_context.store.identities[(ISSUER, "synthetic-subject-1")] = (
-        ResolvedIdentity(account_id=account_id, account_status="active")
+    production_context.store.identities[(ISSUER, "synthetic-subject-1")] = ResolvedIdentity(
+        account_id=account_id, account_status="active"
     )
     state, _ = _start_login(production_context)
     response = production_context.client.get(
@@ -748,9 +734,7 @@ def test_oidc_start_fails_closed_when_discovery_is_unavailable(
     auth_context: AuthContext,
 ) -> None:
     auth_context.provider.fail_discovery = True
-    response = auth_context.client.get(
-        "/api/v1/auth/oidc/start", follow_redirects=False
-    )
+    response = auth_context.client.get("/api/v1/auth/oidc/start", follow_redirects=False)
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "AUTH_UNAVAILABLE"
 

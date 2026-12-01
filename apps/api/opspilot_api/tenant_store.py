@@ -36,20 +36,24 @@ class TenantStore:
         """Return only organisations the verified account actively belongs to."""
         with self._session_factory() as session, session.begin():
             set_authenticated_user_context(session, account_id)
-            rows = session.execute(
-                text(
-                    "SELECT o.id AS organisation_id, "
-                    "       m.id AS membership_id, "
-                    "       o.name, o.slug, m.role "
-                    "  FROM organisation_members AS m "
-                    "  JOIN organisations AS o ON o.id = m.organisation_id "
-                    " WHERE m.account_id = :account_id "
-                    "   AND m.status = 'active' "
-                    "   AND o.status = 'active' "
-                    " ORDER BY o.name, o.id"
-                ),
-                {"account_id": str(account_id)},
-            ).mappings().all()
+            rows = (
+                session.execute(
+                    text(
+                        "SELECT o.id AS organisation_id, "
+                        "       m.id AS membership_id, "
+                        "       o.name, o.slug, m.role "
+                        "  FROM organisation_members AS m "
+                        "  JOIN organisations AS o ON o.id = m.organisation_id "
+                        " WHERE m.account_id = :account_id "
+                        "   AND m.status = 'active' "
+                        "   AND o.status = 'active' "
+                        " ORDER BY o.name, o.id"
+                    ),
+                    {"account_id": str(account_id)},
+                )
+                .mappings()
+                .all()
+            )
         return [
             OrganisationMembership(
                 organisation_id=row["organisation_id"],

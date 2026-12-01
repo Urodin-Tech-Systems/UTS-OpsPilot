@@ -198,9 +198,7 @@ def test_valid_id_token_resolves_verified_issuer_and_subject() -> None:
     metadata = asyncio.run(provider.discover())
     issuer.id_token = issuer.sign(claims())
 
-    identity = asyncio.run(
-        provider.validate_id_token(metadata, issuer.id_token, "synthetic-nonce")
-    )
+    identity = asyncio.run(provider.validate_id_token(metadata, issuer.id_token, "synthetic-nonce"))
 
     assert identity.issuer == ISSUER
     assert identity.subject == "synthetic-subject-1"
@@ -210,13 +208,9 @@ def test_audience_list_with_matching_authorized_party_is_accepted() -> None:
     issuer = ControlledIssuer()
     provider = provider_for(issuer)
     metadata = asyncio.run(provider.discover())
-    token = issuer.sign(
-        claims(aud=[CLIENT_ID, "another-client"], azp=CLIENT_ID)
-    )
+    token = issuer.sign(claims(aud=[CLIENT_ID, "another-client"], azp=CLIENT_ID))
 
-    identity = asyncio.run(
-        provider.validate_id_token(metadata, token, "synthetic-nonce")
-    )
+    identity = asyncio.run(provider.validate_id_token(metadata, token, "synthetic-nonce"))
 
     assert identity.subject == "synthetic-subject-1"
 
@@ -228,9 +222,7 @@ def test_audience_list_without_matching_authorized_party_is_rejected() -> None:
     token = issuer.sign(claims(aud=[CLIENT_ID, "another-client"]))
 
     with pytest.raises(OidcValidationError):
-        asyncio.run(
-            provider.validate_id_token(metadata, token, "synthetic-nonce")
-        )
+        asyncio.run(provider.validate_id_token(metadata, token, "synthetic-nonce"))
 
 
 @pytest.mark.parametrize(
@@ -251,9 +243,7 @@ def test_invalid_claims_are_rejected(overrides: dict) -> None:
     token = issuer.sign(claims(**overrides))
 
     with pytest.raises(OidcValidationError):
-        asyncio.run(
-            provider.validate_id_token(metadata, token, "synthetic-nonce")
-        )
+        asyncio.run(provider.validate_id_token(metadata, token, "synthetic-nonce"))
 
 
 def test_signature_from_an_untrusted_key_is_rejected() -> None:
@@ -264,9 +254,7 @@ def test_signature_from_an_untrusted_key_is_rejected() -> None:
     token = issuer.sign(claims(), key=attacker)
 
     with pytest.raises(OidcValidationError):
-        asyncio.run(
-            provider.validate_id_token(metadata, token, "synthetic-nonce")
-        )
+        asyncio.run(provider.validate_id_token(metadata, token, "synthetic-nonce"))
 
 
 def test_hmac_algorithm_is_rejected_even_with_matching_secret() -> None:
@@ -276,9 +264,7 @@ def test_hmac_algorithm_is_rejected_even_with_matching_secret() -> None:
     token = issuer.sign(claims(), algorithm="HS256")
 
     with pytest.raises(OidcValidationError):
-        asyncio.run(
-            provider.validate_id_token(metadata, token, "synthetic-nonce")
-        )
+        asyncio.run(provider.validate_id_token(metadata, token, "synthetic-nonce"))
 
 
 def test_rotated_signing_key_is_accepted_after_jwks_refresh() -> None:
@@ -289,9 +275,7 @@ def test_rotated_signing_key_is_accepted_after_jwks_refresh() -> None:
     token = issuer.sign(claims(), key=rotated, kid="rotated")
     issuer.keys.append(rotated)
 
-    identity = asyncio.run(
-        provider.validate_id_token(metadata, token, "synthetic-nonce")
-    )
+    identity = asyncio.run(provider.validate_id_token(metadata, token, "synthetic-nonce"))
 
     assert identity.subject == "synthetic-subject-1"
 
@@ -302,9 +286,7 @@ def test_authorization_code_exchange_sends_pkce_verifier_and_secret() -> None:
     provider = provider_for(issuer)
     metadata = asyncio.run(provider.discover())
 
-    token = asyncio.run(
-        provider.exchange_code(metadata, "authorization-code", "pkce-verifier")
-    )
+    token = asyncio.run(provider.exchange_code(metadata, "authorization-code", "pkce-verifier"))
 
     assert token == issuer.id_token
     assert len(issuer.token_requests) == 1
@@ -360,9 +342,7 @@ def test_open_redirect_candidates_fall_back_to_default(candidate: str) -> None:
 
 
 def test_safe_return_path_keeps_local_absolute_path() -> None:
-    assert safe_return_path("/organisations?tab=members", "/") == (
-        "/organisations?tab=members"
-    )
+    assert safe_return_path("/organisations?tab=members", "/") == ("/organisations?tab=members")
 
 
 def test_csrf_token_is_session_bound_and_verified_in_constant_time() -> None:

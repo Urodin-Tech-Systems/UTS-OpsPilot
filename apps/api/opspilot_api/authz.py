@@ -40,9 +40,7 @@ PERMISSION_MATRIX: dict[str, frozenset[str]] = {
             "audit.read",
         }
     ),
-    "member": frozenset(
-        {"organisation.read", "operations.read", "operations.write"}
-    ),
+    "member": frozenset({"organisation.read", "operations.read", "operations.write"}),
     "viewer": frozenset({"organisation.read", "operations.read"}),
 }
 
@@ -78,23 +76,27 @@ def authorize_organisation(
     """
     set_authenticated_user_context(session, account_id)
 
-    row = session.execute(
-        text(
-            "SELECT m.id AS membership_id, "
-            "       m.role, "
-            "       m.status AS membership_status, "
-            "       o.id AS organisation_id, "
-            "       o.status AS organisation_status "
-            "  FROM organisation_members AS m "
-            "  JOIN organisations AS o ON o.id = m.organisation_id "
-            " WHERE m.organisation_id = :organisation_id "
-            "   AND m.account_id = :account_id"
-        ),
-        {
-            "organisation_id": str(organisation_id),
-            "account_id": str(account_id),
-        },
-    ).mappings().first()
+    row = (
+        session.execute(
+            text(
+                "SELECT m.id AS membership_id, "
+                "       m.role, "
+                "       m.status AS membership_status, "
+                "       o.id AS organisation_id, "
+                "       o.status AS organisation_status "
+                "  FROM organisation_members AS m "
+                "  JOIN organisations AS o ON o.id = m.organisation_id "
+                " WHERE m.organisation_id = :organisation_id "
+                "   AND m.account_id = :account_id"
+            ),
+            {
+                "organisation_id": str(organisation_id),
+                "account_id": str(account_id),
+            },
+        )
+        .mappings()
+        .first()
+    )
 
     if row is None:
         raise TenantAuthorizationError("membership_not_found")

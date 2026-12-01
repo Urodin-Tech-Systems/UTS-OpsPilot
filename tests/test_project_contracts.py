@@ -11,9 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "infra/db/migrations/0001_organisation_members.sql"
 IDENTITY_MIGRATION = ROOT / "infra/db/migrations/0003_identity_session_foundation.sql"
-OIDC_TRANSACTION_MIGRATION = (
-    ROOT / "infra/db/migrations/0004_oidc_transaction_store.sql"
-)
+OIDC_TRANSACTION_MIGRATION = ROOT / "infra/db/migrations/0004_oidc_transaction_store.sql"
 PROVISION = ROOT / "infra/db/provision/10_provision_roles.sql"
 COMPOSE = ROOT / "compose.yaml"
 WEB_PROXY = ROOT / "apps/web/src/app/api/v1/[...path]/route.ts"
@@ -54,17 +52,13 @@ def test_tenant_policies_restrict_reads_and_writes_to_transaction_context() -> N
         policy = match.group(1)
         assert re.search(r"\bUSING\s*\(", policy, re.I)
         assert re.search(r"\bWITH CHECK\s*\(", policy, re.I)
-        assert len(
-            re.findall(rf"\b{tenant_column}\s*=\s*{tenant_context}", policy, re.I)
-        ) == 2
+        assert len(re.findall(rf"\b{tenant_column}\s*=\s*{tenant_context}", policy, re.I)) == 2
 
 
 def test_audit_actor_relationship_cannot_cross_organisation_boundary() -> None:
     members = _table_block(MIGRATION.read_text(encoding="utf-8"), "organisation_members")
     audit = _table_block(MIGRATION.read_text(encoding="utf-8"), "audit_events")
-    assert re.search(
-        r"UNIQUE\s*\(\s*organisation_id\s*,\s*id\s*\)", members, re.I
-    )
+    assert re.search(r"UNIQUE\s*\(\s*organisation_id\s*,\s*id\s*\)", members, re.I)
     assert re.search(
         r"FOREIGN KEY\s*\(\s*organisation_id\s*,\s*actor_member_id\s*\)\s*"
         r"REFERENCES\s+organisation_members\s*\(\s*organisation_id\s*,\s*id\s*\)",
@@ -82,9 +76,7 @@ def test_compose_database_is_loopback_bound_and_migration_mount_is_read_only() -
 
 
 def test_fresh_volume_wrapper_delegates_to_idempotent_provisioning() -> None:
-    wrapper = (ROOT / "infra/db/init/10_create_runtime_role.sql").read_text(
-        encoding="utf-8"
-    )
+    wrapper = (ROOT / "infra/db/init/10_create_runtime_role.sql").read_text(encoding="utf-8")
     assert "\\i /provision/10_provision_roles.sql" in wrapper
 
 
@@ -115,9 +107,7 @@ def test_provisioning_script_creates_separated_nologin_owners() -> None:
     ):
         assert role in sql
     assert re.search(r"opspilot_auth_login[^;]*INHERIT", sql, re.I)
-    assert re.search(
-        r"opspilot_identity_resolver_owner[^;]*NOLOGIN[^;]*NOINHERIT", sql, re.I
-    )
+    assert re.search(r"opspilot_identity_resolver_owner[^;]*NOLOGIN[^;]*NOINHERIT", sql, re.I)
     assert re.search(r"GRANT opspilot_auth TO opspilot_auth_login", sql, re.I)
 
 
@@ -137,9 +127,7 @@ def test_identity_resolver_avoids_limit_one() -> None:
 
 def test_identity_sessions_store_digests_and_derive_expiry_in_database() -> None:
     sql = IDENTITY_MIGRATION.read_text(encoding="utf-8")
-    assert re.search(
-        r"session_digest\s+bytea\s+NOT NULL", sql, re.I
-    )
+    assert re.search(r"session_digest\s+bytea\s+NOT NULL", sql, re.I)
     assert re.search(r"octet_length\(session_digest\)\s*=\s*32", sql, re.I)
     assert re.search(r"v_idle_expires_at\s*:=\s*now\(\)\s*\+\s*interval\s*'30 minutes'", sql, re.I)
     assert re.search(
@@ -172,9 +160,7 @@ def test_identity_tables_enable_and_force_row_level_security() -> None:
 
 def test_tenant_runtime_cannot_link_accounts_and_self_read_is_not_write() -> None:
     sql = IDENTITY_MIGRATION.read_text(encoding="utf-8")
-    assert re.search(
-        r"REVOKE INSERT, UPDATE ON organisation_members FROM opspilot_app", sql, re.I
-    )
+    assert re.search(r"REVOKE INSERT, UPDATE ON organisation_members FROM opspilot_app", sql, re.I)
     assert re.search(
         r"GRANT INSERT\s*\([^)]*\)\s*ON organisation_members TO opspilot_app",
         sql,
@@ -204,6 +190,7 @@ def test_compose_database_has_readiness_healthcheck() -> None:
     assert re.search(r"healthcheck:\s*\n\s+test:\s*\[\s*\"CMD-SHELL\"", compose)
     assert "pg_isready" in compose
     assert re.search(r"\bretries:\s*[1-9]\d*", compose)
+
 
 def test_oidc_transaction_migration_is_single_use_and_least_privilege() -> None:
     sql = OIDC_TRANSACTION_MIGRATION.read_text(encoding="utf-8")
@@ -236,9 +223,7 @@ def test_oidc_transaction_migration_is_single_use_and_least_privilege() -> None:
         sql,
         re.I,
     )
-    assert not re.search(
-        r"GRANT[^;]*ON\s+auth\.oidc_transactions\s+TO\s+opspilot_app", sql, re.I
-    )
+    assert not re.search(r"GRANT[^;]*ON\s+auth\.oidc_transactions\s+TO\s+opspilot_app", sql, re.I)
 
 
 def test_web_proxy_allows_profile_and_trusted_oidc_redirects() -> None:

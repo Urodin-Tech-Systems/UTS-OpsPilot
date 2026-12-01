@@ -128,9 +128,7 @@ def _pkce_key(secret: str) -> bytes:
 def encrypt_code_verifier(secret: str, code_verifier: str) -> bytes:
     """Encrypt a PKCE verifier for short-lived database storage (AES-256-GCM)."""
     nonce = secrets.token_bytes(_AES_GCM_NONCE_BYTES)
-    ciphertext = AESGCM(_pkce_key(secret)).encrypt(
-        nonce, code_verifier.encode("ascii"), _PKCE_AAD
-    )
+    ciphertext = AESGCM(_pkce_key(secret)).encrypt(nonce, code_verifier.encode("ascii"), _PKCE_AAD)
     return nonce + ciphertext
 
 

@@ -37,6 +37,7 @@ def create_app() -> FastAPI:
         debug=settings.app_debug,
         lifespan=lifespan,
     )
+
     @application.exception_handler(TenantAuthorizationError)
     async def _tenant_authorization_error(
         _request: Request, _exc: TenantAuthorizationError
@@ -57,4 +58,3 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
-

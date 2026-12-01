@@ -194,9 +194,7 @@ class OidcProvider:
                 "code_challenge_method": "S256",
             }
         )
-        return urlunsplit(
-            (parts.scheme, parts.netloc, parts.path, urlencode(query), "")
-        )
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
     async def exchange_code(
         self,
@@ -272,9 +270,7 @@ class OidcProvider:
                     algorithms=list(metadata.id_token_signing_alg_values_supported),
                 )
             except Exception as error:
-                raise OidcValidationError(
-                    "ID token signature validation failed"
-                ) from error
+                raise OidcValidationError("ID token signature validation failed") from error
 
         claims = token.claims
         registry = JWTClaimsRegistry(

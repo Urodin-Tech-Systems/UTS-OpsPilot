@@ -60,20 +60,24 @@ class AuthStore:
         request_id: UUID,
     ) -> OidcTransactionCreated | None:
         with self._session_factory() as session, session.begin():
-            row = session.execute(
-                text(
-                    "SELECT transaction_id, expires_at "
-                    "FROM auth.create_oidc_transaction("
-                    ":state_digest, :nonce, :code_verifier, :return_path, :request_id)"
-                ),
-                {
-                    "state_digest": state_digest,
-                    "nonce": nonce,
-                    "code_verifier": code_verifier_ciphertext,
-                    "return_path": return_path,
-                    "request_id": request_id,
-                },
-            ).mappings().first()
+            row = (
+                session.execute(
+                    text(
+                        "SELECT transaction_id, expires_at "
+                        "FROM auth.create_oidc_transaction("
+                        ":state_digest, :nonce, :code_verifier, :return_path, :request_id)"
+                    ),
+                    {
+                        "state_digest": state_digest,
+                        "nonce": nonce,
+                        "code_verifier": code_verifier_ciphertext,
+                        "return_path": return_path,
+                        "request_id": request_id,
+                    },
+                )
+                .mappings()
+                .first()
+            )
         if row is None:
             return None
         return OidcTransactionCreated(
@@ -83,13 +87,17 @@ class AuthStore:
 
     def consume_oidc_transaction(self, state_digest: bytes) -> OidcTransactionRecord | None:
         with self._session_factory() as session, session.begin():
-            row = session.execute(
-                text(
-                    "SELECT nonce, code_verifier_ciphertext, return_path, request_id "
-                    "FROM auth.consume_oidc_transaction(:state_digest)"
-                ),
-                {"state_digest": state_digest},
-            ).mappings().first()
+            row = (
+                session.execute(
+                    text(
+                        "SELECT nonce, code_verifier_ciphertext, return_path, request_id "
+                        "FROM auth.consume_oidc_transaction(:state_digest)"
+                    ),
+                    {"state_digest": state_digest},
+                )
+                .mappings()
+                .first()
+            )
         if row is None:
             return None
         return OidcTransactionRecord(
@@ -101,13 +109,17 @@ class AuthStore:
 
     def resolve_identity(self, issuer: str, subject: str) -> ResolvedIdentity | None:
         with self._session_factory() as session, session.begin():
-            row = session.execute(
-                text(
-                    "SELECT account_id, account_status "
-                    "FROM auth.resolve_verified_identity(:issuer, :subject)"
-                ),
-                {"issuer": issuer, "subject": subject},
-            ).mappings().first()
+            row = (
+                session.execute(
+                    text(
+                        "SELECT account_id, account_status "
+                        "FROM auth.resolve_verified_identity(:issuer, :subject)"
+                    ),
+                    {"issuer": issuer, "subject": subject},
+                )
+                .mappings()
+                .first()
+            )
         if row is None:
             return None
         return ResolvedIdentity(
@@ -124,31 +136,39 @@ class AuthStore:
         request_id: UUID,
     ) -> SessionRecord | None:
         with self._session_factory() as session, session.begin():
-            row = session.execute(
-                text(
-                    "SELECT session_id, account_id, idle_expires_at, absolute_expires_at "
-                    "FROM auth.create_session(:issuer, :subject, :digest, :request_id)"
-                ),
-                {
-                    "issuer": issuer,
-                    "subject": subject,
-                    "digest": session_digest,
-                    "request_id": request_id,
-                },
-            ).mappings().first()
+            row = (
+                session.execute(
+                    text(
+                        "SELECT session_id, account_id, idle_expires_at, absolute_expires_at "
+                        "FROM auth.create_session(:issuer, :subject, :digest, :request_id)"
+                    ),
+                    {
+                        "issuer": issuer,
+                        "subject": subject,
+                        "digest": session_digest,
+                        "request_id": request_id,
+                    },
+                )
+                .mappings()
+                .first()
+            )
         if row is None:
             return None
         return _session_record(row)
 
     def validate_session(self, session_digest: bytes) -> SessionRecord | None:
         with self._session_factory() as session, session.begin():
-            row = session.execute(
-                text(
-                    "SELECT session_id, account_id, idle_expires_at, absolute_expires_at "
-                    "FROM auth.validate_session(:digest)"
-                ),
-                {"digest": session_digest},
-            ).mappings().first()
+            row = (
+                session.execute(
+                    text(
+                        "SELECT session_id, account_id, idle_expires_at, absolute_expires_at "
+                        "FROM auth.validate_session(:digest)"
+                    ),
+                    {"digest": session_digest},
+                )
+                .mappings()
+                .first()
+            )
         if row is None:
             return None
         return _session_record(row)
@@ -161,17 +181,21 @@ class AuthStore:
         request_id: UUID,
     ) -> SessionRecord | None:
         with self._session_factory() as session, session.begin():
-            row = session.execute(
-                text(
-                    "SELECT session_id, account_id, idle_expires_at, absolute_expires_at "
-                    "FROM auth.rotate_session(:old_digest, :new_digest, :request_id)"
-                ),
-                {
-                    "old_digest": old_digest,
-                    "new_digest": new_digest,
-                    "request_id": request_id,
-                },
-            ).mappings().first()
+            row = (
+                session.execute(
+                    text(
+                        "SELECT session_id, account_id, idle_expires_at, absolute_expires_at "
+                        "FROM auth.rotate_session(:old_digest, :new_digest, :request_id)"
+                    ),
+                    {
+                        "old_digest": old_digest,
+                        "new_digest": new_digest,
+                        "request_id": request_id,
+                    },
+                )
+                .mappings()
+                .first()
+            )
         if row is None:
             return None
         return _session_record(row)

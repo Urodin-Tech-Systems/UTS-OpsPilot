@@ -89,4 +89,3 @@ def test_tenant_context_uses_transaction_local_bound_value() -> None:
 
     assert str(session.statement) == "SELECT set_config('app.tenant_id', :tenant_id, true)"
     assert session.parameters == {"tenant_id": str(tenant_id)}
-
