@@ -8,6 +8,7 @@ Director retains final release authority.
 **Date:** 2026-11-30
 **Scope:** the uncommitted identity/session slice in the worktree
 **Base:** `02c5cb8` (Release 0.1)
+**Current gate register:** [Release 0.2A gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md)
 
 ## 1. What to review
 

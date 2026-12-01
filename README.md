@@ -12,9 +12,23 @@ UTS OpsPilot is an early-stage IT operations and infrastructure management platf
 
 The web application, API health endpoints, PostgreSQL development service, and authentication/session foundation are present. See [Local setup](docs/setup/README.md) for install, run, lint, and typecheck commands and current limitations.
 
+**Release 0.2A remains NOT READY.** The identity/session slice is
+non-production implementation evidence, not a release or security approval. See
+the [gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
+
 ## Setup
 
 See [Local setup](docs/setup/README.md) for the current repository status, configuration, and available setup commands.
+
+## Documentation
+
+- [Documentation index and conventions](docs/README.md)
+- [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md)
+- [Command catalogue](docs/setup/COMMAND-CATALOGUE.md)
+- [CI guide](docs/operations/CI.md)
+- [Browser E2E plan](docs/quality/BROWSER-E2E-PLAN.md)
+- [Inventory Core design](docs/product/INVENTORY-CORE-DESIGN.md)
+- [Sprint 3 plan](docs/product/SPRINT-3-PLAN.md)
 
 ## Project guidance
 

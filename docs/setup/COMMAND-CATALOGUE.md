@@ -1,0 +1,463 @@
+# OpsPilot command catalogue
+
+This is the controlled catalogue of repeatable setup, database, test and CI
+commands. It does not replace the linked runbooks. Commands are classified so a
+reader can tell what was actually executed from what is merely proposed.
+
+- **Status values:** `TESTED`, `UNVERIFIED`, `PROPOSED`, `DEPRECATED`.
+- **TESTED** means the exact command, or a materially identical command, has
+  recorded evidence for the stated environment and date. It is not a release
+  approval and does not carry to a different commit or environment.
+- **UNVERIFIED** means the syntax is documented but no supported execution
+  evidence is recorded here.
+- **PROPOSED** means the command or workflow is planned and has not been
+  adopted or executed.
+- Commands must not be run against real customer data or production without the
+  applicable approval, backup and change record.
+
+Environment terms are defined in [the documentation index](../README.md#environment-vocabulary).
+
+## Quick reference
+
+| ID | Purpose | Environment | Status |
+|---|---|---|---|
+| `CMD-HOST-001` | Create local untracked `.env` | Windows host, PowerShell | `UNVERIFIED` |
+| `CMD-CONFIG-001` | Validate Compose configuration | Windows host, Docker CLI | `TESTED` (2026-11-30) |
+| `CMD-DOCKER-001` | Start local PostgreSQL | Windows host, Docker Compose | `UNVERIFIED` |
+| `CMD-DB-001` | Provision cluster roles | Docker host / PostgreSQL client | `TESTED` (2026-11-30, disposable/local scope) |
+| `CMD-DB-002` | Apply migration `0001` | Docker host / PostgreSQL client | `TESTED` (2026-11-30, fresh/local scope) |
+| `CMD-DB-003` | Apply migration `0002` | Docker host / PostgreSQL client | `TESTED` (2026-11-30, fresh/local scope) |
+| `CMD-DB-004` | Apply migration `0003` | Docker host / PostgreSQL client | `TESTED` (2026-11-30, fresh/local scope) |
+| `CMD-DB-005` | Apply migration `0004` | Docker host / PostgreSQL client | `TESTED` (2026-11-30, fresh/local scope) |
+| `CMD-DB-006` | Inspect migration ledger | PostgreSQL client | `TESTED` (2026-11-30) |
+| `CMD-TEST-001` | Run default backend suite | Python 3.11+, repository root | `TESTED` (2026-11-30) |
+| `CMD-TEST-002` | Run backend lint | Python 3.11+, repository root | `TESTED` (2026-11-30) |
+| `CMD-TEST-003` | Run tenant RLS integration suite | Linux/Docker or migrated PostgreSQL | `TESTED` (2026-11-30) |
+| `CMD-TEST-004` | Run identity/session database suite | Linux/Docker; disposable container | `TESTED` (2026-11-30) |
+| `CMD-TEST-005` | Run web lint/typecheck/build | `apps/web`, Node.js/npm | `TESTED` (2026-11-30) |
+| `CMD-CI-001` | Reproduce the CI backend and frontend checks | Ubuntu runner / WSL2 Ubuntu | `PROPOSED` for new workflow |
+
+## Local environment
+
+### CMD-HOST-001 - Create local `.env`
+
+- **Purpose:** create the untracked local environment file from the checked-in
+  example.
+- **Environment:** Windows host, PowerShell 5.1, repository root.
+- **Prerequisites:** `.env.example` exists; `.env` must not already contain
+  values you need to preserve.
+- **Command:**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+- **Expected result:** `.env` exists and is ignored by Git.
+- **Classification:** local setup; creates a file containing placeholder
+  credentials.
+- **Risks / state changes:** does not change the database or tracked files. Do
+  not commit `.env`. Replace every placeholder with distinct random local-only
+  values before starting PostgreSQL.
+- **Failure / recovery:** if `.env` already exists, copy to a temporary name and
+  merge manually instead of overwriting; verify `.gitignore` still contains
+  `.env`.
+- **Verification:** `UNVERIFIED` in this catalogue. Evidence is file inspection
+  only, not a recorded setup run.
+- **Related:** [Local setup](README.md), [database setup](../../infra/db/README.md).
+
+### CMD-CONFIG-001 - Validate Compose configuration
+
+- **Purpose:** parse `compose.yaml` with the example environment without starting
+  containers.
+- **Environment:** Windows host, Docker CLI, repository root.
+- **Prerequisites:** Docker Compose v2; `.env.example` present.
+- **Command:**
+
+```powershell
+docker compose --env-file .env.example config --quiet
+```
+
+- **Expected result:** exit code `0` with no output.
+- **Classification:** read-only configuration validation.
+- **Risks / state changes:** none to containers or the database. Compose may
+  read the example file only.
+- **Failure / recovery:** correct the reported YAML or missing required variable
+  and rerun. Do not replace the failing check with a running container.
+- **Verification:** `TESTED` on 2026-11-30, reported as quiet success; revalidated
+  on 2026-12-01 with no output and exit code `0`.
+- **Related:** [Local setup](README.md).
+
+### CMD-DOCKER-001 - Start local PostgreSQL
+
+- **Purpose:** start the PostgreSQL 16 Alpine service and its named volume.
+- **Environment:** Windows host, Docker Compose, repository root.
+- **Prerequisites:** valid local `.env` with `POSTGRES_PASSWORD`,
+  `APP_DB_PASSWORD`, `AUTH_DB_PASSWORD`; Docker engine running.
+- **Command:**
+
+```powershell
+docker compose up -d db
+```
+
+- **Expected result:** the `db` service starts and its health check becomes
+  healthy. The port is bound to loopback.
+- **Classification:** local service start; creates/uses a persistent Docker
+  volume.
+- **Risks / state changes:** starts a database using local-only placeholder
+  credentials; existing volume data is retained. It does not apply migrations.
+- **Failure / recovery:** inspect `docker compose ps` and
+  `docker compose logs db`; fix the environment, then rerun. Do not delete the
+  volume to force startup without an approved recovery decision.
+- **Verification:** `UNVERIFIED` for this exact command in the current record.
+  The Docker engine and Compose configuration were reported healthy/valid on
+  2026-11-30, but a `docker compose up` run is not documented here.
+- **Related:** [Local setup](README.md), [database setup](../../infra/db/README.md).
+
+## Database provisioning and migrations
+
+Migrations are explicit, ordered and non-production in scope. They are not run
+by the PostgreSQL entrypoint. `0001`-`0002` are the Release 0.1 baseline;
+`0003`-`0004` are one-shot migrations and fail if reapplied. Use a disposable or
+approved non-production database and back up data before any migration that can
+alter existing structures.
+
+### CMD-DB-001 - Provision cluster roles
+
+- **Purpose:** create or reconcile `opspilot_app`, `opspilot_auth`,
+  `opspilot_auth_login`, function owners and `opspilot_migrator`.
+- **Environment:** Docker host / PostgreSQL client, connected as the configured
+  administrative role. In local Compose the admin role is `POSTGRES_USER`.
+- **Prerequisites:** database exists; `.env` supplied to Compose with
+  `POSTGRES_DB`, `APP_DB_PASSWORD`, `AUTH_DB_PASSWORD`; the provisioning file is
+  mounted read-only at `/provision`.
+- **Command:**
+
+```powershell
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /provision/10_provision_roles.sql'
+```
+
+- **Expected result:** exit code `0`; roles exist with the documented flags and
+  membership separation. No database objects or migrations are created.
+- **Classification:** administrative role provisioning; idempotent.
+- **Risks / state changes:** rotates the runtime/auth role passwords on every
+  run. Never run as a runtime role. Never paste passwords into logs.
+- **Failure / recovery:** if a role is missing or a password is shorter than 16
+  characters, correct the environment and rerun. Inspect failures with
+  `docker compose logs db`; do not hand-create roles outside the reviewed
+  procedure.
+- **Verification:** `TESTED` on 2026-11-30 in disposable/local provisioning
+  used by the RLS and identity database evidence. This does not prove production
+  role administration.
+- **Related:** [database setup](../../infra/db/README.md), [RUNBOOK-001](../operations/RUNBOOK-001-first-administrator-provisioning.md).
+
+### CMD-DB-002 - Apply migration `0001`
+
+- **Purpose:** create the Release 0.1 organisation, membership and audit schema.
+- **Environment:** Docker host / PostgreSQL client as administrative role.
+- **Prerequisites:** `CMD-DOCKER-001` complete; administrative access; empty or
+  pre-migration database.
+- **Command:**
+
+```powershell
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0001_organisation_members.sql
+```
+
+- **Expected result:** tables, constraints, indexes and RLS policies are created;
+  `0001_organisation_members` is recorded in `schema_migrations`.
+- **Classification:** schema migration; one-time for a fresh database.
+- **Risks / state changes:** creates schema; apply only once. If the database or
+  role was overridden, replace `opspilot`/`opspilot` consistently.
+- **Failure / recovery:** stop on the first error; inspect the transaction error.
+  Do not rerun a partially understood migration. Restore from backup or use the
+  approved forward-correction procedure.
+- **Verification:** `TESTED` on 2026-11-30 on clean disposable/local databases.
+- **Related:** [Apply migrations](../../infra/db/README.md#apply-migrations).
+
+### CMD-DB-003 - Apply migration `0002`
+
+- **Purpose:** grant the runtime tenant role its initial table privileges.
+- **Environment:** Docker host / PostgreSQL client as administrative role.
+- **Prerequisites:** `0001` successfully recorded; roles provisioned.
+- **Command:**
+
+```powershell
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0002_runtime_role_privileges.sql
+```
+
+- **Expected result:** tenant grants applied; `0002_runtime_role_privileges`
+  recorded.
+- **Classification:** privilege migration.
+- **Risks / state changes:** grants runtime access; scope is non-production.
+  Do not grant runtime roles administrative or `BYPASSRLS` capabilities.
+- **Failure / recovery:** resolve missing role/table errors and rerun only after
+  confirming the prior transaction rolled back.
+- **Verification:** `TESTED` on 2026-11-30, alongside `0001`.
+- **Related:** [Apply migrations](../../infra/db/README.md#apply-migrations).
+
+### CMD-DB-004 - Apply migration `0003`
+
+- **Purpose:** add identity/session tables, functions, forced RLS and
+  command-specific tenant policies.
+- **Environment:** Docker host / PostgreSQL client as administrative role.
+- **Prerequisites:** `0001` and `0002` recorded; `CMD-DB-001` complete; schema
+  `auth` does not already exist; no unapproved `0003_identity_control_plane`
+  ledger entry.
+- **Command:**
+
+```powershell
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0003_identity_session_foundation.sql
+```
+
+- **Expected result:** `auth.accounts`, `auth.external_identities`,
+  `auth.web_sessions`, auth audit and session functions exist; forced RLS and
+  narrowed tenant grants are installed; `0003_identity_session_foundation` is
+  recorded.
+- **Classification:** security-sensitive schema and function migration;
+  one-shot.
+- **Risks / state changes:** creates `auth` schema and functions; changes tenant
+  privileges. It is not approved by this document. Do not apply to production.
+- **Failure / recovery:** the migration is intentionally non-idempotent. If the
+  precheck fails, correct the prerequisite; if execution fails, inspect the
+  rollback and use the approved remediation path. Do not edit the migration to
+  force a rerun.
+- **Verification:** `TESTED` on 2026-11-30 on clean disposable/local databases as
+  implementation evidence, not release approval.
+- **Related:** [database setup](../../infra/db/README.md),
+  [architecture closure](../architecture/RELEASE-0.2A-ARCHITECTURE-CLOSURE.md).
+
+### CMD-DB-005 - Apply migration `0004`
+
+- **Purpose:** add the one-time OIDC transaction store and its functions.
+- **Environment:** Docker host / PostgreSQL client as administrative role.
+- **Prerequisites:** `0003_identity_session_foundation` recorded;
+  `auth.web_sessions` exists; `auth.oidc_transactions` does not exist.
+- **Command:**
+
+```powershell
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0004_oidc_transaction_store.sql
+```
+
+- **Expected result:** `auth.oidc_transactions`, create/consume functions, forced
+  RLS and grants exist; `0004_oidc_transaction_store` is recorded.
+- **Classification:** security-sensitive schema and function migration;
+  one-shot.
+- **Risks / state changes:** stores only state digests, nonce and encrypted PKCE
+  verifier; adds auth execution grants. Not approved for production.
+- **Failure / recovery:** fix the prerequisite and use forward correction or an
+  approved restore procedure; do not manually insert the migration ledger.
+- **Verification:** `TESTED` on 2026-11-30 in disposable/local runs.
+- **Related:** [database setup](../../infra/db/README.md).
+
+### CMD-DB-006 - Inspect migration ledger
+
+- **Purpose:** confirm which migrations are recorded.
+- **Environment:** PostgreSQL client / Docker container.
+- **Prerequisites:** database reachable; `schema_migrations` exists.
+- **Command:**
+
+```powershell
+docker compose exec -T db psql -U opspilot -d opspilot -c "SELECT version, applied_at FROM schema_migrations ORDER BY version;"
+```
+
+- **Expected result:** one row per applied version in lexical order. Do not
+  infer a successful security review from a ledger row.
+- **Classification:** read-only verification.
+- **Risks / state changes:** none.
+- **Failure / recovery:** if the table is absent, `0001` has not been applied.
+  Use the setup guide rather than creating the table by hand.
+- **Verification:** `TESTED` on 2026-11-30 as part of migration verification.
+- **Related:** [Apply migrations](../../infra/db/README.md#apply-migrations).
+
+## Backend tests
+
+Run from the repository root. The Windows host may have Application Control
+policy that blocks SQLAlchemy compiled `.pyd` extensions; do not permanently
+rename or patch host extension files to work around that policy. Use the Linux
+CI runner or an approved Linux environment for database-backed verification.
+
+### CMD-TEST-001 - Default backend suite
+
+- **Purpose:** run unit/API/contract tests; opt-in PostgreSQL suites are skipped
+  unless their switches are set.
+- **Environment:** repository root, Python 3.11+ with development dependencies.
+- **Prerequisites:** `uv` and locked dependencies installed; no real provider or
+  production database required.
+- **Command:**
+
+```powershell
+uv run pytest -q
+```
+
+- **Expected result:** all collected non-opt-in tests pass; skipped count is
+  reported for opt-in database suites.
+- **Classification:** automated test run; no intentional external state change.
+- **Risks / state changes:** tests may create in-process fixtures; they must not
+  use real customer data. A pass does not prove browser or database integration.
+- **Failure / recovery:** inspect the first failure; do not deselect tests to
+  obtain green output. Record the command, commit, environment and result.
+- **Verification:** `TESTED` on 2026-11-30: `78 passed, 34 skipped` for the
+  default suite, as reported in QA-001/setup evidence. Not rerun for this
+  catalogue.
+- **Related:** [QA-001](../quality/QA-001-test-strategy.md), [Local setup](README.md).
+
+### CMD-TEST-002 - Backend lint
+
+- **Purpose:** run Ruff over the API and repository tests.
+- **Environment:** repository root, development dependencies.
+- **Prerequisites:** `uv` environment available.
+- **Command:**
+
+```powershell
+uv run ruff check apps/api tests
+```
+
+- **Expected result:** exit code `0`.
+- **Classification:** static analysis; read-only.
+- **Risks / state changes:** none.
+- **Failure / recovery:** fix the reported issue; do not suppress rules globally
+  without review.
+- **Verification:** `TESTED` on 2026-11-30; revalidated on 2026-12-01 with
+  "All checks passed!".
+- **Related:** [pyproject.toml](../../pyproject.toml).
+
+### CMD-TEST-003 - Tenant RLS integration suite
+
+- **Purpose:** exercise the migrated database as `opspilot_app` and verify
+  tenant-scoped reads, cross-tenant denial, missing-context denial and
+  transaction-local context cleanup.
+- **Environment:** Linux/Docker runner or an approved host with a migrated,
+  disposable PostgreSQL database; **not** the Windows host workaround.
+- **Prerequisites:** `CMD-DB-001` through `CMD-DB-005` applied to a disposable
+  database; `DATABASE_URL` authenticates as `opspilot_app`; `DATABASE_URL` must
+  not be an admin/superuser/`BYPASSRLS` role.
+- **Command (PowerShell example; substitute a local-only URL):**
+
+```powershell
+$env:RUN_DATABASE_INTEGRATION = "1"
+$env:DATABASE_URL = "postgresql+psycopg://opspilot_app:<APP_DB_PASSWORD>@localhost:5432/opspilot"
+uv run pytest tests/test_database_rls.py -q
+```
+
+- **Expected result:** five tests pass for the current suite; no synthetic rows
+  remain after rollback.
+- **Classification:** database integration and security-negative tests.
+- **Risks / state changes:** opens transactions and attempts denied writes; uses
+  synthetic UUIDs and rolls back. Do not point at a shared/production database.
+- **Failure / recovery:** verify role identity (`current_user` must be
+  `opspilot_app`), migration ledger and grants. A failure is evidence to
+  investigate, not a reason to bypass RLS.
+- **Verification:** `TESTED` on 2026-11-30: `5 passed` against disposable
+  PostgreSQL. Not independently revalidated and not rerun here.
+- **Related:** [QA-001](../quality/QA-001-test-strategy.md),
+  [database tests](../../infra/db/README.md#executable-database-tests).
+
+### CMD-TEST-004 - Identity/session database suite
+
+- **Purpose:** start a disposable PostgreSQL container, provision roles, apply
+  `0001`-`0004`, and exercise identity/session SQL and role boundaries.
+- **Environment:** Linux/Docker or a host with a working Docker daemon and
+  `postgres:16-alpine`; explicit opt-in.
+- **Prerequisites:** Docker available; checked-in migrations and provisioning;
+  no real provider credentials.
+- **Command:**
+
+```powershell
+$env:RUN_IDENTITY_DATABASE_INTEGRATION = "1"
+uv run pytest tests/test_identity_database.py -q
+```
+
+- **Expected result:** the suite passes; disposable containers are removed.
+  The last reported result was `29 passed` on 2026-11-30.
+- **Classification:** database integration, migration and security-boundary
+  tests; starts containers.
+- **Risks / state changes:** creates and removes disposable containers; does not
+  modify a persistent database. Docker image/network availability is required.
+- **Failure / recovery:** check Docker availability, image pull, port/container
+  conflicts and container cleanup; do not convert the test to a persistent
+  database to avoid failures.
+- **Verification:** `TESTED` on 2026-11-30: `29 passed`. Not rerun here.
+- **Related:** [Local setup](README.md), [QA-001](../quality/QA-001-test-strategy.md).
+
+## Frontend checks
+
+Run from `apps/web`. The repository does not currently pin a Node.js version;
+CI selects a version explicitly. Use `npm ci` for a lockfile-faithful install.
+
+### CMD-TEST-005 - Web lint, typecheck and build
+
+- **Purpose:** verify the Next.js source, TypeScript contract and production
+  build.
+- **Environment:** `apps/web`; Node.js/npm with `package-lock.json`.
+- **Prerequisites:** `npm ci` completed; no `.env` secret required for these
+  source checks.
+- **Commands:**
+
+```powershell
+npm ci
+npm run lint
+npm run typecheck
+npm run build
+```
+
+- **Expected result:** all commands exit `0`; a build artifact is produced under
+  `.next/`.
+- **Classification:** static analysis and production build; creates ignored
+  `.next/` and cache output.
+- **Risks / state changes:** build writes ignored files. It does not prove
+  browser behaviour, authenticated flow, accessibility, cookie handling or
+  proxy behaviour.
+- **Failure / recovery:** fix source/config errors and rerun. Stop a concurrently
+  running development server if it collides with the build output; record that
+  environment collision rather than treating it as a product result.
+- **Verification:** `TESTED` on 2026-11-30: lint, typecheck and build passed.
+  Revalidated on 2026-12-01 on the Windows host: lint and typecheck passed;
+  build completed with webpack cache-restore warnings only. The build result is
+  not browser evidence.
+- **Related:** [Local setup](README.md), [CI guide](../operations/CI.md).
+
+## CI
+
+### CMD-CI-001 - CI-equivalent checks
+
+- **Purpose:** describe the checks the GitHub Actions workflow is intended to
+  run.
+- **Environment:** Ubuntu runner or WSL2 Ubuntu, Docker available.
+- **Prerequisites:** locked Python dependencies via `uv.lock`; locked frontend
+  dependencies via `package-lock.json`; PostgreSQL service for the RLS suite.
+- **Commands (proposed workflow shape, not a one-line local script):**
+
+```bash
+uv sync --locked --extra dev
+uv run ruff check apps/api tests
+uv run pytest -q
+RUN_DATABASE_INTEGRATION=1 RUN_IDENTITY_DATABASE_INTEGRATION=1 uv run pytest tests/test_database_rls.py tests/test_identity_database.py -q -rs
+npm --prefix apps/web ci
+npm --prefix apps/web run lint
+npm --prefix apps/web run typecheck
+npm --prefix apps/web run build
+```
+
+- **Expected result:** CI workflow completes successfully on a supported runner;
+  database suites report no skips; it does not deploy or prove release readiness.
+- **Classification:** automation proposal / new workflow. The first remote run
+  is the evidence event.
+- **Risks / state changes:** creates disposable CI databases/containers and
+  build output; uses synthetic credentials only. It does not use production
+  secrets.
+- **Failure / recovery:** inspect the job log; fix the workflow or source. Do not
+  skip a failing database suite to make the pipeline green.
+- **Verification:** `PROPOSED` until the first remote run. See
+  [CI.md](../operations/CI.md) for the implemented workflow status.
+- **Related:** [CI.md](../operations/CI.md), [QA-001](../quality/QA-001-test-strategy.md).
+
+## Operational runbooks
+
+These procedures are intentionally linked rather than duplicated here:
+
+- [RUNBOOK-001 - First administrator provisioning](../operations/RUNBOOK-001-first-administrator-provisioning.md):
+  controlled administrative ceremony; currently limited by the absence of
+  platform-administrator authority.
+- [RUNBOOK-002 - Legacy account reconciliation](../operations/RUNBOOK-002-legacy-account-reconciliation.md):
+  dry-run/apply procedure with explicit trusted mapping; never links by email.
+
+Both are local/non-production procedures and are not release approvals.

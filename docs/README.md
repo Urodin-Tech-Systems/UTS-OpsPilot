@@ -1,0 +1,130 @@
+# OpsPilot documentation
+
+This directory is the entry point for OpsPilot engineering, security, quality,
+operations and product documentation. It describes the current repository at
+`ba3f198` plus the documentation and CI changes made on 2026-12-01. It does not
+change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
+
+## Documentation rules
+
+1. **One status authority per claim.** A design document does not approve an
+   implementation. A test report does not approve a release. The Managing
+   Director (MD) retains final release authority; Security, Database, Backend/API
+   and QA retain their independent review authority.
+2. **Separate the current state from the target state.** Use explicit labels:
+   `IMPLEMENTED`, `VERIFIED`, `IMPLEMENTED / NOT INDEPENDENTLY VERIFIED`,
+   `PROPOSED`, `BLOCKED`, `NOT IMPLEMENTED`, `NOT VERIFIED`, `DEPRECATED`.
+   "Implemented" never means "accepted".
+3. **A pass is evidence-limited.** A check is `VERIFIED` only for the command,
+   commit, environment and date recorded. JSON `200`, a successful build, lint
+   or type-check never proves browser behaviour or security acceptance.
+4. **Blocked is not pass.** `BLOCKED` and `NOT VERIFIED` must never be
+   summarised as `PASS`, including in release notes or dashboards.
+5. **Record contradictions instead of erasing history.** A dated reconciliation
+   may supersede an earlier operational status, but must preserve the earlier
+   record and identify both authorities. See
+   [RELEASE-0.2A-GATE-RECONCILIATION.md](quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
+6. **No invented evidence.** Do not add commands, results, dates, reviewers,
+   provider choices, RPO/RTO values or approvals that were not supplied or
+   executed.
+7. **No secrets or real customer data in documentation.** Use synthetic
+   identifiers, `.invalid` email addresses and placeholder credentials. Never
+   paste cookies, tokens, session digests, OIDC codes, private keys or real
+   provider credentials.
+8. **Stable identifiers.** Requirements, tests, commands and decisions use
+   stable IDs so reports can link to them. Command IDs begin `CMD-` (see the
+   [command catalogue](setup/COMMAND-CATALOGUE.md)).
+9. **Environment is part of the command.** State whether a command runs on the
+   Windows host, WSL2 Ubuntu, an Ubuntu server, the Docker host, an application
+   container or a PostgreSQL client. PowerShell and Bash are not
+   interchangeable.
+10. **Cross-link on change.** A change that affects API behaviour, schema,
+    roles, permissions, migrations, environment variables, deployment,
+    operations, security controls, monitoring, backup/recovery or user
+    procedures must update the relevant document and the index below.
+
+## Authority and status map
+
+| Document | Purpose | Authority | Current status |
+|---|---|---|---|
+| [RELEASE-0.2A-GATE-RECONCILIATION.md](quality/RELEASE-0.2A-GATE-RECONCILIATION.md) | Current gate register and reconciliation of the non-production audit acceptance with the overall release verdict | QA/documentation control record; does not approve release | **Current; Release 0.2A NOT READY** |
+| [RELEASE-0.2A-ARCHITECTURE-CLOSURE.md](architecture/RELEASE-0.2A-ARCHITECTURE-CLOSURE.md) | Identity/session architecture, trust boundaries and closure requirements | Architecture design record | **NOT READY / design record; not an approval** |
+| [QA-001-test-strategy.md](quality/QA-001-test-strategy.md) | Requirements traceability, test layers, evidence rules and security matrix | QA planning and evidence policy | R0.1 QA OPEN / NOT APPROVED; R0.2A NOT READY |
+| [SECURITY-REVIEW-PACKAGE-R0.2A.md](security/SECURITY-REVIEW-PACKAGE-R0.2A.md) | Review scope, implemented controls, limitations and evidence supplied to independent reviewers | Security review input | **Prepared for review; not a security approval** |
+| [SEC-001-tenant-guc-residual-risk.md](security/SEC-001-tenant-guc-residual-risk.md) | Tenant GUC residual risk and accepted non-production scope | MD-accepted residual risk for R0.2A non-production only | **Accepted with scope limits; not production acceptance** |
+| [RELEASE-0.2-IMPLEMENTATION-PLAN.md](product/RELEASE-0.2-IMPLEMENTATION-PLAN.md) | Release 0.2 epics, sequencing, gates and platform work packages | Product/engineering plan | Planning baseline; protected routes not accepted |
+| [SPRINT-3-PLAN.md](product/SPRINT-3-PLAN.md) | Revised incremental Sprint 3 execution sequence | Proposed plan for review | **PROPOSED / NOT APPROVED** |
+| [INVENTORY-CORE-DESIGN.md](product/INVENTORY-CORE-DESIGN.md) | Corrected Inventory Core domain, API, permission and test design | Proposed design; MD-approved permission matrix; security review required | **PROPOSED; not implemented; no migrations** |
+| [MVP-SCOPE.md](product/MVP-SCOPE.md) | MVP boundary and release mapping | Product scope | Foundation through R0.2 |
+| [BROWSER-E2E-PLAN.md](quality/BROWSER-E2E-PLAN.md) | Browser E2E strategy, deterministic identity stub, scenarios and evidence rules | QA plan | **PROPOSED; no browser E2E executed** |
+| [COMMAND-CATALOGUE.md](setup/COMMAND-CATALOGUE.md) | Stable command catalogue with environments, risks and verification status | Operations/setup reference | Mixed `TESTED`/`UNVERIFIED`; statuses recorded per command |
+| [CI.md](operations/CI.md) | GitHub Actions pipeline, local parity and limitations | CI operations reference | **Workflow added; first remote run pending** |
+| [Local setup](setup/README.md) | Developer setup for the Windows host, Docker and local services | Setup guide | Current for R0.2A identity/session slice |
+| [Database setup and roles](../infra/db/README.md) | Roles, migrations, RLS contract and database test switches | Database operator reference | Current; non-production scope |
+| [RUNBOOK-001](operations/RUNBOOK-001-first-administrator-provisioning.md) | First-administrator ceremony | Operational runbook | Local/non-production; limitations recorded |
+| [RUNBOOK-002](operations/RUNBOOK-002-legacy-account-reconciliation.md) | Legacy membership-to-account reconciliation | Operational runbook | Local/non-production; limitations recorded |
+| [ADR-001](architecture/ADR-001-modular-monolith.md) | Modular monolith | Architecture decision | Accepted architecture direction |
+| [ADR-002](architecture/ADR-002-verified-tenant-context-and-rbac.md) | Verified tenant context and RBAC | Architecture decision | Design direction; implementation boundaries still gated |
+| [ADR-003](architecture/ADR-003-postgresql-and-migrations.md) | PostgreSQL and migrations | Architecture decision | Accepted architecture direction |
+| [ADR-004](architecture/ADR-004-provider-boundaries-and-human-controlled-operations.md) | Provider boundaries and human-controlled operations | Architecture decision | Accepted architecture direction |
+| [ADR-005](architecture/ADR-005-identity-provider-and-session-boundary.md) | Identity provider and session boundary | Architecture decision | Proposed boundary; provider not selected |
+| [ADR-006](architecture/ADR-006-platform-control-plane.md) | Platform Control Plane | Architecture decision | Approved as R0.2 component; not implemented |
+| [Foundation architecture](architecture/foundation-architecture.md) | Foundation design | Architecture reference | Release 0.1 baseline |
+| [Identity and access architecture](architecture/identity-access-architecture.md) | Detailed identity/access design | Architecture reference | Design only where marked |
+| [Platform Control Plane architecture](architecture/platform-control-plane-architecture.md) | Platform control plane design | Architecture reference | Design only; no code/schema |
+| [Official system architecture](architecture/UTS%20OpsPilot%20Official%20System%20Architecture.md) | Long-term system architecture | Product architecture reference | Long-range guidance; not all implemented |
+
+Archived material under [architecture/archive](architecture/archive) is
+historical and not executable unless a later reviewed document explicitly says
+otherwise. The archived
+`0003_identity_control_plane.unapproved.sql` must not be applied.
+
+## Environment vocabulary
+
+Use these terms consistently:
+
+- **Windows host** - the developer workstation shell (PowerShell 5.1).
+- **WSL2 Ubuntu** - a Linux environment inside Windows, if used.
+- **Ubuntu Server** - a standalone Linux host or CI runner.
+- **Docker host** - the machine running the Docker engine and Compose services.
+- **Application container** - a future web/API container; neither is currently
+  defined in `compose.yaml`.
+- **PostgreSQL client** - `psql` connecting to the database; it may run on the
+  host, in WSL, or inside a container.
+
+## Documentation contribution checklist
+
+Before merging a documentation change, check whether it affects:
+
+- [ ] API route, request/response schema, error code or authentication requirement.
+- [ ] Database schema, role, grant, policy, migration or backup/recovery step.
+- [ ] Permission name, role entitlement, tenant boundary or audit event.
+- [ ] Environment variable, secret, origin, cookie or provider configuration.
+- [ ] Local setup, CI, deployment, upgrade, rollback or operations procedure.
+- [ ] Security control, threat model, residual risk or review evidence.
+- [ ] Monitoring, alert, log, retention or incident procedure.
+- [ ] User or administrator workflow, empty/error/denied state or accessibility.
+- [ ] Test strategy, fixture, command, expected result or evidence artifact.
+
+Then:
+
+1. Update the affected document rather than creating a duplicate authority.
+2. Add or update the index row above when adding a new authoritative document.
+3. Add a stable command ID and verification status when adding a command.
+4. Run the available documentation link check or manually verify relative links.
+5. State what was **not** run and what remains `UNVERIFIED`/`BLOCKED`.
+6. Do not commit credentials, evidence containing secrets or unsanitised logs.
+
+## Known documentation gaps
+
+These are open and must not be inferred as complete:
+
+- No complete route-to-permission register for all protected routes.
+- No executed browser E2E report; only a plan exists.
+- No independent Security, Database, Backend/API or QA approval of the current
+  identity/session implementation.
+- No selected production identity provider, hosting topology, migration runner,
+  proxy, backup destination, retention, RPO or RTO.
+- No approved Inventory Core schema; the permission matrix is MD-approved but
+  the design remains a proposal and is not implemented.
+- No platform control-plane schema, route, permission or test.

@@ -5,7 +5,7 @@
 **Scope:** Review requirements and implementation; maintain project-level checks under `tests/` and QA evidence under `docs/quality/`. The API suite under `apps/api/tests/` is owned by its implementation team and is not changed here.  
 **Status:** Release 0.1 QA assessment remains OPEN / NOT APPROVED by QA. The Managing Director separately declared Release 0.1 complete and published at `02c5cb8` / `v0.1.0`; that release decision is recorded below and does not convert this independent QA assessment into a PASS.
 
-**Release 0.2A status: NOT READY.** This verdict is explicitly retained and nothing in this document clears it. QA-001 was reconciled on 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**. That review's findings are reviewer opinions recorded for traceability; they are not QA execution evidence and confer no approval. Repository-verified facts are labelled as such and come from direct inspection of the worktree and Git state.
+**Release 0.2A status: NOT READY.** This verdict is explicitly retained and nothing in this document clears it. The current gate register is [RELEASE-0.2A-GATE-RECONCILIATION.md](RELEASE-0.2A-GATE-RECONCILIATION.md). QA-001 was reconciled on 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**. That review's findings are reviewer opinions recorded for traceability; they are not QA execution evidence and confer no approval. Repository-verified facts are labelled as such and come from direct inspection of the worktree and Git state.
 
 ## Quality approach
 

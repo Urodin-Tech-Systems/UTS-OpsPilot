@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: opspilot
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_admin_password_2026
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d opspilot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      POSTGRES_DB: opspilot
+      APP_DB_PASSWORD: ci_app_password_2026
+      AUTH_DB_PASSWORD: ci_auth_password_2026
+      DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
+      AUTH_DATABASE_URL: postgresql+psycopg://opspilot_auth_login:ci_auth_password_2026@127.0.0.1:5432/opspilot
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Install locked Python dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Run backend lint
+        run: uv run ruff check apps/api tests
+
+      - name: Run default backend suite
+        run: uv run pytest -q
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Provision roles and apply migrations
+        env:
+          PGPASSWORD: ci_admin_password_2026
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
+            -v ON_ERROR_STOP=1 \
+            -f infra/db/provision/10_provision_roles.sql
+          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
+            -v ON_ERROR_STOP=1 \
+            -f infra/db/migrations/0001_organisation_members.sql
+          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
+            -v ON_ERROR_STOP=1 \
+            -f infra/db/migrations/0002_runtime_role_privileges.sql
+          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
+            -v ON_ERROR_STOP=1 \
+            -f infra/db/migrations/0003_identity_session_foundation.sql
+          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
+            -v ON_ERROR_STOP=1 \
+            -f infra/db/migrations/0004_oidc_transaction_store.sql
+
+      - name: Run database integration suites without skips
+        env:
+          RUN_DATABASE_INTEGRATION: "1"
+          RUN_IDENTITY_DATABASE_INTEGRATION: "1"
+          DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
+        run: |
+          set -euo pipefail
+          uv run pytest tests/test_database_rls.py tests/test_identity_database.py -q -rs | tee /tmp/database-tests.out
+          if grep -Eq '[0-9]+ skipped' /tmp/database-tests.out; then
+            echo "Database integration tests were skipped; failing CI." >&2
+            exit 1
+          fi
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install locked frontend dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Lint frontend
+        working-directory: apps/web
+        run: npm run lint
+
+      - name: Type-check frontend
+        working-directory: apps/web
+        run: npm run typecheck
+
+      - name: Build frontend
+        working-directory: apps/web
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
