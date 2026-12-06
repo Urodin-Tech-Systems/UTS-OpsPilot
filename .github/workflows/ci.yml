@@ -40,6 +40,7 @@ jobs:
       AUTH_DB_PASSWORD: ci_auth_password_2026
       DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
       AUTH_DATABASE_URL: postgresql+psycopg://opspilot_auth_login:ci_auth_password_2026@127.0.0.1:5432/opspilot
+      INVENTORY_ADMIN_DATABASE_URL: postgresql+psycopg://postgres:ci_admin_password_2026@127.0.0.1:5432/opspilot
 
     steps:
       - name: Check out repository
@@ -92,15 +93,20 @@ jobs:
           psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
             -v ON_ERROR_STOP=1 \
             -f infra/db/migrations/0004_oidc_transaction_store.sql
+          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
+            -v ON_ERROR_STOP=1 \
+            -f infra/db/migrations/0005_inventory_core.sql
 
       - name: Run database integration suites without skips
         env:
           RUN_DATABASE_INTEGRATION: "1"
           RUN_IDENTITY_DATABASE_INTEGRATION: "1"
+          RUN_INVENTORY_DATABASE_INTEGRATION: "1"
           DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
         run: |
           set -euo pipefail
-          uv run pytest tests/test_database_rls.py tests/test_identity_database.py -q -rs | tee /tmp/database-tests.out
+          uv run pytest tests/test_database_rls.py tests/test_identity_database.py \
+            tests/test_inventory_database.py -q -rs | tee /tmp/database-tests.out
           if grep -Eq '[0-9]+ skipped' /tmp/database-tests.out; then
             echo "Database integration tests were skipped; failing CI." >&2
             exit 1
@@ -139,3 +145,144 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
         run: npm run build
+
+  browser-e2e:
+    name: Browser E2E checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    env:
+      POSTGRES_DB: opspilot
+      APP_DB_PASSWORD: e2e-app-password-2026
+      AUTH_DB_PASSWORD: e2e-auth-password-2026
+      DATABASE_URL: postgresql+psycopg://opspilot_app:e2e-app-password-2026@127.0.0.1:5432/opspilot
+      AUTH_DATABASE_URL: postgresql+psycopg://opspilot_auth_login:e2e-auth-password-2026@127.0.0.1:5432/opspilot
+      APP_ENV: development
+      OIDC_ISSUER: http://localhost:9000
+      OIDC_CLIENT_ID: opspilot-e2e
+      OIDC_CLIENT_SECRET: e2e-client-secret-2026
+      OIDC_CALLBACK_URL: http://localhost:3000/api/v1/auth/oidc/callback
+      OIDC_STATE_SECRET: e2e-oidc-state-secret-0123456789abcdef
+      SESSION_CSRF_SECRET: e2e-session-csrf-secret-0123456789abcdef
+      SESSION_COOKIE_SECURE: "false"
+      PUBLIC_WEB_ORIGIN: http://localhost:3000
+      OIDC_TOKEN_AUTH_METHOD: client_secret_basic
+      OPSPILOT_API_BASE_URL: http://localhost:8000
+      OPSPILOT_OIDC_ISSUER: http://localhost:9000
+      E2E_DB_CONTAINER: opspilot-e2e-db
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install locked Python dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Install locked frontend dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Start disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          docker run -d --name opspilot-e2e-db \
+            -e POSTGRES_DB=opspilot \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=e2e-postgres-admin-2026 \
+            -p 127.0.0.1:5432:5432 \
+            postgres:16-alpine
+          for attempt in $(seq 1 60); do
+            if docker exec opspilot-e2e-db pg_isready -U postgres -d opspilot; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready" >&2
+          docker logs opspilot-e2e-db
+          exit 1
+
+      - name: Provision roles, apply migrations and seed synthetic fixtures
+        env:
+          PGPASSWORD: e2e-postgres-admin-2026
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
+            -v ON_ERROR_STOP=1 \
+            -f infra/db/provision/10_provision_roles.sql
+          for migration in \
+            0001_organisation_members.sql \
+            0002_runtime_role_privileges.sql \
+            0003_identity_session_foundation.sql \
+            0004_oidc_transaction_store.sql \
+            0005_inventory_core.sql; do
+            psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
+              -v ON_ERROR_STOP=1 \
+              -f "infra/db/migrations/$migration"
+          done
+          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
+            -v ON_ERROR_STOP=1 \
+            -f tests/e2e/fixtures.sql
+
+      - name: Start deterministic OIDC stub and API
+        env:
+          OIDC_STUB_HOST: 0.0.0.0
+          OIDC_STUB_PORT: "9000"
+          OIDC_STUB_ISSUER: http://localhost:9000
+          OIDC_STUB_CLIENT_ID: opspilot-e2e
+          OIDC_STUB_CLIENT_SECRET: e2e-client-secret-2026
+        run: |
+          set -euo pipefail
+          nohup .venv/bin/python tests/e2e/oidc_stub.py \
+            > /tmp/oidc-stub.log 2>&1 &
+          nohup .venv/bin/python -m uvicorn opspilot_api.main:app \
+            --app-dir apps/api --host 0.0.0.0 --port 8000 \
+            > /tmp/api.log 2>&1 &
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:9000/health > /dev/null \
+              && curl -fsS http://127.0.0.1:8000/api/v1/health/ready > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API or OIDC stub did not become ready" >&2
+          cat /tmp/oidc-stub.log /tmp/api.log
+          exit 1
+
+      - name: Run browser E2E suite
+        working-directory: apps/web
+        run: npx playwright test
+
+      - name: Upload browser E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-e2e-results
+          path: apps/web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
