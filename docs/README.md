@@ -1,9 +1,10 @@
 # OpsPilot documentation
 
 This directory is the entry point for OpsPilot engineering, security, quality,
-operations and product documentation. It describes the current repository at
-`ba3f198` plus the documentation and CI changes made on 2026-12-01. It does not
-change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
+operations and product documentation. It describes the repository at `bfedb22`
+plus the uncommitted S3.1-S3.4 local work, the local Nginx foundation and the
+2026-12-03 local test evidence.
+It does not change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
 
 ## Documentation rules
 
@@ -53,12 +54,13 @@ change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
 | [SECURITY-REVIEW-PACKAGE-R0.2A.md](security/SECURITY-REVIEW-PACKAGE-R0.2A.md) | Review scope, implemented controls, limitations and evidence supplied to independent reviewers | Security review input | **Prepared for review; not a security approval** |
 | [SEC-001-tenant-guc-residual-risk.md](security/SEC-001-tenant-guc-residual-risk.md) | Tenant GUC residual risk and accepted non-production scope | MD-accepted residual risk for R0.2A non-production only | **Accepted with scope limits; not production acceptance** |
 | [RELEASE-0.2-IMPLEMENTATION-PLAN.md](product/RELEASE-0.2-IMPLEMENTATION-PLAN.md) | Release 0.2 epics, sequencing, gates and platform work packages | Product/engineering plan | Planning baseline; protected routes not accepted |
-| [SPRINT-3-PLAN.md](product/SPRINT-3-PLAN.md) | Revised incremental Sprint 3 execution sequence | Proposed plan for review | **PROPOSED / NOT APPROVED** |
-| [INVENTORY-CORE-DESIGN.md](product/INVENTORY-CORE-DESIGN.md) | Corrected Inventory Core domain, API, permission and test design | Proposed design; MD-approved permission matrix; security review required | **PROPOSED; not implemented; no migrations** |
+| [SPRINT-3-PLAN.md](product/SPRINT-3-PLAN.md) | Revised incremental Sprint 3 execution sequence | Proposed plan for review | **IN PROGRESS; S3.1-S3.4 local evidence; review open** |
+| [INVENTORY-CORE-DESIGN.md](product/INVENTORY-CORE-DESIGN.md) | Inventory Core domain, API, permission and test design | MD-approved permission matrix; schema/API/UI implemented locally; review required | **IMPLEMENTED / LOCAL EVIDENCE / UNVERIFIED; REVIEW OPEN** |
 | [MVP-SCOPE.md](product/MVP-SCOPE.md) | MVP boundary and release mapping | Product scope | Foundation through R0.2 |
-| [BROWSER-E2E-PLAN.md](quality/BROWSER-E2E-PLAN.md) | Browser E2E strategy, deterministic identity stub, scenarios and evidence rules | QA plan | **PROPOSED; no browser E2E executed** |
+| [BROWSER-E2E-PLAN.md](quality/BROWSER-E2E-PLAN.md) | Browser E2E strategy, deterministic identity stub, scenarios and evidence rules | QA plan | **IMPLEMENTED / LOCAL EVIDENCE / UNCOMMITTED; 43 passed; CI JOB UNRUN; QA REVIEW OPEN** |
+| [S3.4-MANUAL-ACCEPTANCE-TEST-GUIDE.md](quality/S3.4-MANUAL-ACCEPTANCE-TEST-GUIDE.md) | Operator manual acceptance guide for the Inventory Core web experience | QA/manual test guide | **MANUAL GUIDE; local use only; not an approval** |
 | [COMMAND-CATALOGUE.md](setup/COMMAND-CATALOGUE.md) | Stable command catalogue with environments, risks and verification status | Operations/setup reference | Mixed `TESTED`/`UNVERIFIED`; statuses recorded per command |
-| [CI.md](operations/CI.md) | GitHub Actions pipeline, local parity and limitations | CI operations reference | **Workflow added; first remote run pending** |
+| [CI.md](operations/CI.md) | GitHub Actions pipeline, local parity and limitations | CI operations reference | **CI run `46661290922` passed on `bfedb22`; branch protection open** |
 | [Local setup](setup/README.md) | Developer setup for the Windows host, Docker and local services | Setup guide | Current for R0.2A identity/session slice |
 | [Database setup and roles](../infra/db/README.md) | Roles, migrations, RLS contract and database test switches | Database operator reference | Current; non-production scope |
 | [RUNBOOK-001](operations/RUNBOOK-001-first-administrator-provisioning.md) | First-administrator ceremony | Operational runbook | Local/non-production; limitations recorded |
@@ -69,10 +71,17 @@ change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
 | [ADR-004](architecture/ADR-004-provider-boundaries-and-human-controlled-operations.md) | Provider boundaries and human-controlled operations | Architecture decision | Accepted architecture direction |
 | [ADR-005](architecture/ADR-005-identity-provider-and-session-boundary.md) | Identity provider and session boundary | Architecture decision | Proposed boundary; provider not selected |
 | [ADR-006](architecture/ADR-006-platform-control-plane.md) | Platform Control Plane | Architecture decision | Approved as R0.2 component; not implemented |
+| [ADR-007](architecture/ADR-007-nginx-reverse-proxy.md) | Nginx reverse-proxy foundation | Architecture decision | Accepted direction; local foundation implemented; production TLS `NOT IMPLEMENTED` |
+| [ADR-008](architecture/ADR-008-central-hosting-and-geographic-resilience.md) | Central hosting and geographic recovery | Architecture decision | Accepted direction; implementation `NOT IMPLEMENTED`; RTO/RPO `DECISION REQUIRED` |
+| [ADR-009](architecture/ADR-009-customer-hosted-and-managed-support.md) | Customer-hosted/hybrid deployments and managed support | Architecture decision | Accepted direction; implementation `NOT IMPLEMENTED` |
+| [Deployment architecture](deployment/DEPLOYMENT-ARCHITECTURE.md) | Environments, topology, configuration, tenancy and current status | Architecture reference | Design; local development subset implemented |
+| [Geographic recovery](deployment/GEOGRAPHIC-RECOVERY.md) | Failover/failback, split-brain, backups and recovery criteria | Design record | `DESIGN ONLY` |
+| [Customer-hosted and support](deployment/CUSTOMER-HOSTED-AND-SUPPORT.md) | Dedicated/on-premise/hybrid modes and governed support access | Design record | `DESIGN ONLY` |
+| [Operational readiness](operations/OPERATIONAL-READINESS.md) | Statelessness, workers, storage, observability, secrets, backups | Operations reference | `PARTIAL`; production `NOT IMPLEMENTED` |
 | [Foundation architecture](architecture/foundation-architecture.md) | Foundation design | Architecture reference | Release 0.1 baseline |
 | [Identity and access architecture](architecture/identity-access-architecture.md) | Detailed identity/access design | Architecture reference | Design only where marked |
 | [Platform Control Plane architecture](architecture/platform-control-plane-architecture.md) | Platform control plane design | Architecture reference | Design only; no code/schema |
-| [Official system architecture](architecture/UTS%20OpsPilot%20Official%20System%20Architecture.md) | Long-term system architecture | Product architecture reference | Long-range guidance; not all implemented |
+| [Official system architecture](<architecture/UTS OpsPilot Official System Architecture.md>) | Long-term system architecture | Product architecture reference | Long-range guidance; not all implemented |
 
 Archived material under [architecture/archive](architecture/archive) is
 historical and not executable unless a later reviewed document explicitly says
@@ -119,12 +128,19 @@ Then:
 
 These are open and must not be inferred as complete:
 
-- No complete route-to-permission register for all protected routes.
-- No executed browser E2E report; only a plan exists.
+- Route-to-permission register now includes inventory API and web routes but is
+  not independently reviewed.
+- Browser E2E exists as local, uncommitted evidence (`43 passed` on 2026-12-06,
+  including 14 inventory tests across 13 IDs and `E2E-ERROR-002` database-outage
+  recovery); reviewed screenshots exist under `docs/quality/evidence/s3.4/`, but
+  no full sanitized report, green CI browser run or QA acceptance exists.
 - No independent Security, Database, Backend/API or QA approval of the current
-  identity/session implementation.
-- No selected production identity provider, hosting topology, migration runner,
-  proxy, backup destination, retention, RPO or RTO.
-- No approved Inventory Core schema; the permission matrix is MD-approved but
-  the design remains a proposal and is not implemented.
+  identity/session or Inventory Core implementation.
+- No selected production identity provider, hosting topology/region, migration
+  runner, secret store, backup destination, retention, RPO or RTO.
+- Inventory Core DB/API and UI are implemented locally but uncommitted and
+  unreviewed.
+- No background worker, object storage abstraction or central monitoring.
+- No geographic failover/failback, customer-hosted/hybrid packaging or managed
+  support capability.
 - No platform control-plane schema, route, permission or test.

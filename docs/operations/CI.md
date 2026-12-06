@@ -1,10 +1,15 @@
 # Continuous integration
 
-- **Status:** Workflow added on 2026-12-01. **No remote GitHub Actions run has
-  been recorded yet.** The workflow is `UNVERIFIED` until its first run.
+- **Status:** Workflow added on 2026-12-01. CI run `46661290922` on commit
+  `bfedb22` passed `Backend checks` and `Frontend checks`. On 2026-12-06 the
+  backend job gained the Inventory Core database suite and a third
+  `Browser E2E checks` job was added; neither change has executed yet. The
+  recorded run predates the uncommitted S3.1-S3.4 work and does not validate it.
+  Branch protection, required checks and review settings remain open.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
-  persistent database, request production secrets or run browser E2E.
+  persistent database or request production secrets. All databases, credentials
+  and identities are disposable or synthetic.
 
 ## Purpose
 
@@ -16,7 +21,11 @@ run without a browser or a real identity provider:
 - The tenant RLS suite runs against a provisioned disposable PostgreSQL service.
 - The identity/session database suite runs against its own disposable
   PostgreSQL container.
+- The Inventory Core store/database suite runs as the runtime role with a
+  separate administrative seeding connection.
 - Frontend lint, TypeScript checking and production build pass.
+- The browser E2E suite runs against a disposable PostgreSQL instance, the
+  deterministic OIDC stub, FastAPI and Next dev.
 
 It deliberately does **not** close Release 0.2A gates by itself. See the
 [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md) and
@@ -52,11 +61,13 @@ Steps:
 7. Install `postgresql-client`.
 8. Provision the disposable PostgreSQL service with
    `infra/db/provision/10_provision_roles.sql`.
-9. Apply migrations `0001`-`0004` in order.
-10. Run `tests/test_database_rls.py` and `tests/test_identity_database.py` with
-    both integration switches enabled. The identity suite starts and removes its
-    own disposable PostgreSQL container. The step fails if either suite reports
-    a skipped test, so an unavailable Docker daemon cannot silently turn the
+9. Apply migrations `0001`-`0005` in order.
+10. Run `tests/test_database_rls.py`, `tests/test_identity_database.py` and
+    `tests/test_inventory_database.py` with the integration switches enabled. The
+    identity suite starts and removes its own disposable PostgreSQL container. The
+    inventory suite uses `INVENTORY_ADMIN_DATABASE_URL` only for synthetic
+    seeding. The step fails if any suite reports a skipped test, so an
+    unavailable Docker daemon or missing admin URL cannot silently turn the
     database gate green.
 
 The PostgreSQL service uses synthetic CI-only credentials committed in the
@@ -76,10 +87,36 @@ Steps:
 5. Run `npm run typecheck`.
 6. Run `npm run build` with Next.js telemetry disabled.
 
+### Browser E2E checks
+
+Environment: `ubuntu-latest`, Python 3.13 with `uv`, Node.js 22, Docker and
+Chromium. Added on 2026-12-06; **not yet executed**, so no CI browser result is
+claimed.
+
+Steps:
+
+1. Check out the repository and install locked Python/frontend dependencies.
+2. Install Chromium with `npx playwright install --with-deps chromium`.
+3. Start a named disposable `postgres:16-alpine` container
+   (`opspilot-e2e-db`) on `127.0.0.1:5432`.
+4. Provision roles, apply migrations `0001`-`0005` and seed `tests/e2e/fixtures.sql`.
+5. Start the deterministic OIDC stub on `:9000` and FastAPI on `:8000`; wait for
+   `/health` and `/api/v1/health/ready`.
+6. Run `npx playwright test` from `apps/web`. Playwright starts Next dev on
+   `:3000`; the test suite resets synthetic rows before each test.
+7. Upload `apps/web/test-results` for seven days on every outcome.
+
+The outage scenario (`E2E-ERROR-002`) stops and restarts the named database
+container through the Docker CLI, which is why the job uses a plain container
+rather than a GitHub service container. The container and its data are removed
+with the runner at job end.
+
 ## What is intentionally absent
 
-- **No browser E2E.** The harness, deterministic OIDC fixture and browser
-  scenarios are not implemented. See the
+- **No executed CI browser result yet.** A local Playwright harness,
+  deterministic OIDC fixture and browser scenarios passed `43` tests on
+  2026-12-06 (29 auth/tenant + 14 inventory), including `E2E-ERROR-002`. The new
+  CI job must run green before that becomes CI evidence. See the
   [browser E2E plan](../quality/BROWSER-E2E-PLAN.md).
 - **No deployment or release job.** Hosting, proxy, migration runner and
   production identity decisions remain open.
@@ -87,8 +124,9 @@ Steps:
   disposable.
 - **No `npm audit` gate.** The last recorded audit result is historical; a
   dependency audit policy has not been approved for CI.
-- **No test artifacts.** Logs are available in the GitHub Actions run; a
-  sanitized evidence artifact policy is still a QA decision.
+- **No sanitized release evidence package.** The browser job uploads raw
+  `test-results` for short-term debugging only; QA has not accepted it as release
+  evidence.
 - **No claim that CI results equal independent review.** Security, Database,
   Backend/API and QA review remain separate.
 
@@ -108,6 +146,11 @@ For the database suites, use a disposable migrated database as described in
 and
 [`CMD-TEST-004`](../setup/COMMAND-CATALOGUE.md#cmd-test-004---identitysession-database-suite).
 The CI job provisions its own service and does not reuse a developer database.
+
+For the local browser suite, use
+[`CMD-TEST-006`](../setup/COMMAND-CATALOGUE.md#cmd-test-006---disposable-browser-e2e-stack-and-playwright-suite).
+It runs the same Playwright suite locally that the CI `Browser E2E checks` job
+runs on Ubuntu.
 
 On the Windows host, Application Control may block SQLAlchemy compiled `.pyd`
 extensions. Do not rename or patch installed extension files and do not convert
@@ -130,12 +173,12 @@ approved Linux environment.
 
 ## Required follow-up
 
-1. Record the first successful remote run with its commit, workflow URL and
-   result. Until then, the workflow remains `UNVERIFIED`.
+1. Record the workflow URL for run `46661290922` and treat the workflow as
+   verified only for commit `bfedb22`.
 2. Decide and configure required checks/branch protection in GitHub.
-3. Add browser E2E only after the harness and deterministic provider fixture
-   exist and have passed locally.
-4. Add a sanitized evidence-retention decision before treating CI logs as
-   release evidence.
+3. Push the reviewed commit and observe a green `Browser E2E checks` run; the job
+   is implemented but unverified until then.
+4. Add a sanitized evidence-retention decision before treating CI logs or local
+   browser artifacts as release evidence.
 5. Revisit the Node.js version policy; the repository does not currently pin a
    version, while CI uses Node.js 22.

@@ -318,7 +318,7 @@ Consequences recorded here:
 
 ## Release 0.2A architecture closure proposal
 
-**Status:** Proposed for independent review and Managing Director approval. Design only; no migration or application code is authorized.
+**Status:** Proposed for independent review and Managing Director approval. The boundary is implemented in the uncommitted worktree (migration `0003_identity_session_foundation.sql` and the auth module) but remains **unapproved**; no additional migration or application code is authorized.
 
 ### Identity resolution recommendation
 

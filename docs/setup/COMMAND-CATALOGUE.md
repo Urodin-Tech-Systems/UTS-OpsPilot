@@ -30,12 +30,16 @@ Environment terms are defined in [the documentation index](../README.md#environm
 | `CMD-DB-004` | Apply migration `0003` | Docker host / PostgreSQL client | `TESTED` (2026-11-30, fresh/local scope) |
 | `CMD-DB-005` | Apply migration `0004` | Docker host / PostgreSQL client | `TESTED` (2026-11-30, fresh/local scope) |
 | `CMD-DB-006` | Inspect migration ledger | PostgreSQL client | `TESTED` (2026-11-30) |
-| `CMD-TEST-001` | Run default backend suite | Python 3.11+, repository root | `TESTED` (2026-11-30) |
-| `CMD-TEST-002` | Run backend lint | Python 3.11+, repository root | `TESTED` (2026-11-30) |
-| `CMD-TEST-003` | Run tenant RLS integration suite | Linux/Docker or migrated PostgreSQL | `TESTED` (2026-11-30) |
-| `CMD-TEST-004` | Run identity/session database suite | Linux/Docker; disposable container | `TESTED` (2026-11-30) |
-| `CMD-TEST-005` | Run web lint/typecheck/build | `apps/web`, Node.js/npm | `TESTED` (2026-11-30) |
-| `CMD-CI-001` | Reproduce the CI backend and frontend checks | Ubuntu runner / WSL2 Ubuntu | `PROPOSED` for new workflow |
+| `CMD-DB-007` | Apply migration `0005` (Inventory Core) | Docker host / PostgreSQL client | `TESTED` (2026-12-02, disposable/local scope) |
+| `CMD-TEST-001` | Run default backend suite | Python 3.11+, repository root | `TESTED` (2026-12-06) |
+| `CMD-TEST-002` | Run backend lint | Python 3.11+, repository root | `TESTED` (2026-12-06) |
+| `CMD-TEST-003` | Run tenant RLS integration suite | Linux/Docker or migrated PostgreSQL | `TESTED` (2026-12-06) |
+| `CMD-TEST-004` | Run identity/session database suite | Linux/Docker; disposable container | `TESTED` (2026-12-06) |
+| `CMD-TEST-005` | Run web lint/typecheck/build | `apps/web`, Node.js/npm | `TESTED` (2026-12-06) |
+| `CMD-TEST-006` | Run disposable browser E2E stack and Playwright suite | Windows host, Docker + Node.js | `TESTED` (2026-12-06, local/uncommitted) |
+| `CMD-TEST-007` | Run inventory store/DB integration suite | Linux/Docker; migrated disposable database | `TESTED` (2026-12-06, local/uncommitted) |
+| `CMD-PROXY-001` | Build, validate and run local Nginx proxy | Windows host, Docker CLI | `TESTED` (2026-12-02, local/uncommitted) |
+| `CMD-CI-001` | Reproduce the CI backend and frontend checks | Ubuntu runner / WSL2 Ubuntu | `TESTED` (CI run `46661290922`, `bfedb22`) |
 
 ## Local environment
 
@@ -268,6 +272,35 @@ docker compose exec -T db psql -U opspilot -d opspilot -c "SELECT version, appli
 - **Verification:** `TESTED` on 2026-11-30 as part of migration verification.
 - **Related:** [Apply migrations](../../infra/db/README.md#apply-migrations).
 
+### CMD-DB-007 - Apply migration `0005` (Inventory Core)
+
+- **Purpose:** create the organisation-scoped `sites` and `assets` tables,
+  composite tenant FK, indexes, forced RLS, runtime grants and audit-ready
+  lifecycle columns.
+- **Environment:** Docker host / PostgreSQL client as administrative role.
+- **Prerequisites:** `0001`-`0004` recorded; roles provisioned; disposable or
+  approved non-production database.
+- **Command:**
+
+```powershell
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0005_inventory_core.sql
+```
+
+- **Expected result:** `sites` and `assets` exist with forced RLS and
+  `SELECT, INSERT, UPDATE` grants to `opspilot_app` (no `DELETE`);
+  `0005_inventory_core` is recorded.
+- **Classification:** schema migration; one-time for a fresh database.
+- **Risks / state changes:** creates schema and policies. Inventory API
+  implementation is uncommitted and under review; do not apply to production.
+- **Failure / recovery:** stop on the first error; verify prerequisite ledger and
+  role separation, then use forward correction or an approved restore. Do not
+  insert the ledger entry by hand.
+- **Verification:** `TESTED` on 2026-12-02 on disposable/local databases as part
+  of the RLS and inventory integration evidence. Not a production or review
+  approval.
+- **Related:** [Inventory design](../product/INVENTORY-CORE-DESIGN.md),
+  [database setup](../../infra/db/README.md#apply-migrations).
+
 ## Backend tests
 
 Run from the repository root. The Windows host may have Application Control
@@ -295,9 +328,10 @@ uv run pytest -q
   use real customer data. A pass does not prove browser or database integration.
 - **Failure / recovery:** inspect the first failure; do not deselect tests to
   obtain green output. Record the command, commit, environment and result.
-- **Verification:** `TESTED` on 2026-11-30: `78 passed, 34 skipped` for the
-  default suite, as reported in QA-001/setup evidence. Not rerun for this
-  catalogue.
+- **Verification:** `TESTED` on 2026-12-06: `118 passed, 43 skipped` against the
+  uncommitted S3.1-S3.4 worktree plus remediation, in a Linux container because
+  Windows Application Control blocks a SQLAlchemy extension. Historical
+  2026-11-30 evidence remains `78 passed, 34 skipped`.
 - **Related:** [QA-001](../quality/QA-001-test-strategy.md), [Local setup](README.md).
 
 ### CMD-TEST-002 - Backend lint
@@ -316,8 +350,9 @@ uv run ruff check apps/api tests
 - **Risks / state changes:** none.
 - **Failure / recovery:** fix the reported issue; do not suppress rules globally
   without review.
-- **Verification:** `TESTED` on 2026-11-30; revalidated on 2026-12-01 with
-  "All checks passed!".
+- **Verification:** `TESTED` on 2026-12-06 with "All checks passed!" in the Linux
+  verify container (cache redirected to `/tmp`). Historical runs on 2026-11-30
+  through 2026-12-03 also passed.
 - **Related:** [pyproject.toml](../../pyproject.toml).
 
 ### CMD-TEST-003 - Tenant RLS integration suite
@@ -327,9 +362,9 @@ uv run ruff check apps/api tests
   transaction-local context cleanup.
 - **Environment:** Linux/Docker runner or an approved host with a migrated,
   disposable PostgreSQL database; **not** the Windows host workaround.
-- **Prerequisites:** `CMD-DB-001` through `CMD-DB-005` applied to a disposable
-  database; `DATABASE_URL` authenticates as `opspilot_app`; `DATABASE_URL` must
-  not be an admin/superuser/`BYPASSRLS` role.
+- **Prerequisites:** `CMD-DB-001` through `CMD-DB-005` and `CMD-DB-007` applied
+  to a disposable database; `DATABASE_URL` authenticates as `opspilot_app`;
+  `DATABASE_URL` must not be an admin/superuser/`BYPASSRLS` role.
 - **Command (PowerShell example; substitute a local-only URL):**
 
 ```powershell
@@ -338,16 +373,17 @@ $env:DATABASE_URL = "postgresql+psycopg://opspilot_app:<APP_DB_PASSWORD>@localho
 uv run pytest tests/test_database_rls.py -q
 ```
 
-- **Expected result:** five tests pass for the current suite; no synthetic rows
-  remain after rollback.
+- **Expected result:** six tests pass for the current suite (includes inventory
+  RLS); no synthetic rows remain after rollback.
 - **Classification:** database integration and security-negative tests.
 - **Risks / state changes:** opens transactions and attempts denied writes; uses
   synthetic UUIDs and rolls back. Do not point at a shared/production database.
 - **Failure / recovery:** verify role identity (`current_user` must be
   `opspilot_app`), migration ledger and grants. A failure is evidence to
   investigate, not a reason to bypass RLS.
-- **Verification:** `TESTED` on 2026-11-30: `5 passed` against disposable
-  PostgreSQL. Not independently revalidated and not rerun here.
+- **Verification:** `TESTED` on 2026-12-03: `6 passed` as `opspilot_app` against
+  the migrated disposable E2E database after migration `0005`. Historical
+  2026-11-30 evidence remains `5 passed` before inventory tables.
 - **Related:** [QA-001](../quality/QA-001-test-strategy.md),
   [database tests](../../infra/db/README.md#executable-database-tests).
 
@@ -367,7 +403,7 @@ uv run pytest tests/test_identity_database.py -q
 ```
 
 - **Expected result:** the suite passes; disposable containers are removed.
-  The last reported result was `29 passed` on 2026-11-30.
+  The last reported result was `32 passed` on 2026-12-06.
 - **Classification:** database integration, migration and security-boundary
   tests; starts containers.
 - **Risks / state changes:** creates and removes disposable containers; does not
@@ -375,8 +411,43 @@ uv run pytest tests/test_identity_database.py -q
 - **Failure / recovery:** check Docker availability, image pull, port/container
   conflicts and container cleanup; do not convert the test to a persistent
   database to avoid failures.
-- **Verification:** `TESTED` on 2026-11-30: `29 passed`. Not rerun here.
+- **Verification:** `TESTED` on 2026-12-06: `32 passed` on the Windows host with
+  Docker. Historical 2026-11-30 evidence remains `29 passed`.
 - **Related:** [Local setup](README.md), [QA-001](../quality/QA-001-test-strategy.md).
+
+### CMD-TEST-007 - Inventory store/DB integration suite
+
+- **Purpose:** exercise `InventoryStore` against a disposable, already migrated
+  database (`0001`-`0005`) so real RLS and grants apply. The test does not start
+  or remove the database; the caller supplies both connections.
+- **Environment:** Linux/Docker or a host with a working PostgreSQL 16 and the
+  checked-in migrations applied; explicit opt-in.
+- **Prerequisites:** a disposable migrated database; `DATABASE_URL` for the
+  `opspilot_app` runtime role and `INVENTORY_ADMIN_DATABASE_URL` for synthetic
+  seeding; no real customer data.
+- **Command:**
+
+```powershell
+$env:RUN_INVENTORY_DATABASE_INTEGRATION = "1"
+$env:DATABASE_URL = "postgresql+psycopg://opspilot_app:...@127.0.0.1:5432/opspilot"
+$env:INVENTORY_ADMIN_DATABASE_URL = "postgresql+psycopg://postgres:...@127.0.0.1:5432/opspilot"
+uv run pytest tests/test_inventory_database.py -q
+```
+
+- **Expected result:** the three inventory store/DB tests pass; synthetic rows
+  stay inside the supplied disposable database.
+- **Classification:** database integration and tenant-isolation tests.
+- **Risks / state changes:** writes synthetic organisations, memberships, sites,
+  assets and audit rows into the supplied database. It must never target a
+  persistent, shared or production database.
+- **Failure / recovery:** check that roles and migrations are applied and that the
+  runtime URL is not a superuser or `BYPASSRLS` role; do not bypass RLS or use an
+  admin role for the store connection to make it pass.
+- **Verification:** `TESTED` on 2026-12-06: `3 passed` in the Linux verify
+  container, including the archived-site asset-restore guard. Local/uncommitted;
+  not independent review.
+- **Related:** [Inventory design](../product/INVENTORY-CORE-DESIGN.md),
+  [QA-001](../quality/QA-001-test-strategy.md).
 
 ## Frontend checks
 
@@ -409,11 +480,92 @@ npm run build
 - **Failure / recovery:** fix source/config errors and rerun. Stop a concurrently
   running development server if it collides with the build output; record that
   environment collision rather than treating it as a product result.
-- **Verification:** `TESTED` on 2026-11-30: lint, typecheck and build passed.
-  Revalidated on 2026-12-01 on the Windows host: lint and typecheck passed;
-  build completed with webpack cache-restore warnings only. The build result is
-  not browser evidence.
+- **Verification:** `TESTED` on 2026-12-03 on the Windows host: lint, typecheck
+  and build passed. Historical 2026-11-30, 2026-12-01 and 2026-12-02 evidence
+  remains. The build result is not browser evidence.
 - **Related:** [Local setup](README.md), [CI guide](../operations/CI.md).
+
+## Browser E2E
+
+### CMD-TEST-006 - Disposable browser E2E stack and Playwright suite
+
+- **Purpose:** provision an isolated Docker network, PostgreSQL, roles,
+  migrations and synthetic fixtures, start the OIDC stub and FastAPI in one
+  container, run the Playwright/Chromium suite against the Next.js app, then
+  remove the disposable resources.
+- **Environment:** Windows host with Docker Desktop and Node.js/npm; Playwright
+  Chromium installed under the user profile.
+- **Prerequisites:** Docker engine running; `npm ci` completed in `apps/web`;
+  ports `3000`, `8010`, `9000` and `55432` available.
+- **Command:**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/e2e/run-e2e.ps1
+```
+
+  Options: `-SkipRun` provisions and checks the stack without running
+  Playwright; `-Keep` leaves the containers/network running for inspection.
+- **Expected result:** the script reports the stack ready (7 roles, 5 migrations,
+  inventory tables and fixtures verified), Playwright reports `43 passed` (29
+  auth/tenant + 14 inventory), including `E2E-ERROR-002` database-outage
+  recovery, and cleanup removes the disposable network/containers. Raw artifacts
+  are written under gitignored `apps/web/test-results/` and
+  `apps/web/playwright-report/`; reviewed screenshots are retained under
+  `docs/quality/evidence/s3.4/`.
+- **Classification:** local browser integration test; creates disposable
+  containers and synthetic data only.
+- **Risks / state changes:** starts containers and a Next dev server; uses
+  synthetic fixtures and local-only secrets. It must not point at a production
+  database or a real identity provider. Do not commit raw traces, cookies,
+  tokens or screenshots without sanitization.
+- **Failure / recovery:** rerun with `-Keep`, inspect `docker logs
+  opspilot-e2e-api` and `docker logs opspilot-e2e-db`, fix the stack, then rerun
+  the cleanup path. Do not deselect failing tests to obtain green output.
+- **Verification:** `TESTED` on 2026-12-06: `43 passed` (29 auth/tenant + 14
+  inventory, including `E2E-ERROR-002` in `20.7s`) against the uncommitted
+  S3.1-S3.4 worktree plus remediation. The runner uses a pinned
+  `ghcr.io/astral-sh/uv:python3.13-bookworm-slim` image, real database readiness
+  queries and container logs on failure. A CI `Browser E2E checks` job was added
+  on 2026-12-06 but has not run. Local evidence only; not CI and not
+  independently reviewed.
+- **Related:** [Browser E2E plan](../quality/BROWSER-E2E-PLAN.md),
+  [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
+
+## Local reverse proxy
+
+### CMD-PROXY-001 - Build, validate and run local Nginx
+
+- **Purpose:** build the reviewed Nginx image, render the template with a
+  gitignored self-signed certificate, validate `nginx -t` and run a loopback-only
+  proxy on `8080`/`8443`.
+- **Environment:** Windows host, PowerShell 5.1, Docker CLI, repository root.
+- **Prerequisites:** Docker engine running; `scripts/proxy/generate-dev-cert.py`
+  available with the project's `cryptography` dependency (the `.venv` interpreter
+  is recommended); ports `8080` and `8443` free.
+- **Command:**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/proxy/run-nginx.ps1
+```
+
+  Use `-SkipRun` to build/validate only; `-Stop` to remove the local proxy
+  container. The script does not modify existing PostgreSQL or API containers.
+- **Expected result:** `nginx -t` passes; `http://127.0.0.1:8080/nginx-health` and
+  `https://127.0.0.1:8443/nginx-health` return `200`; HTTP root redirects with
+  `308`; `/api/v1/health/ready` returns `200` and `{"status":"ready"}`.
+- **Classification:** local TLS/ingress integration; creates a container and
+  gitignored certificate files.
+- **Risks / state changes:** self-signed certificate is local-only and must never
+  be used in production. A web-upstream `502` while Next.js is not running is
+  expected. Do not commit certificates.
+- **Failure / recovery:** inspect the script output and `docker logs
+  opspilot-nginx`; verify port availability and certificate generation. Run with
+  `-Stop` before retrying.
+- **Verification:** `TESTED` on 2026-12-02 locally: image built, `nginx -t`
+  passed, HTTP/HTTPS health and API readiness `200`, security headers present.
+  Local/uncommitted.
+- **Related:** [ADR-007](../architecture/ADR-007-nginx-reverse-proxy.md),
+  [deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md).
 
 ## CI
 
@@ -446,8 +598,10 @@ npm --prefix apps/web run build
   secrets.
 - **Failure / recovery:** inspect the job log; fix the workflow or source. Do not
   skip a failing database suite to make the pipeline green.
-- **Verification:** `PROPOSED` until the first remote run. See
-  [CI.md](../operations/CI.md) for the implemented workflow status.
+- **Verification:** `TESTED` by CI run `46661290922` on commit `bfedb22`, where
+  both the backend and frontend jobs passed. This is CI evidence for that commit
+  only; it does not cover the uncommitted S3.1-S3.4 work. See
+  [CI.md](../operations/CI.md) for the workflow and its limitations.
 - **Related:** [CI.md](../operations/CI.md), [QA-001](../quality/QA-001-test-strategy.md).
 
 ## Operational runbooks

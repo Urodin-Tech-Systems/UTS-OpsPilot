@@ -88,9 +88,11 @@ were removed; no persistent database was modified.
 
 ## 5. Known limitations and open questions for the reviewer
 
-1. **Session rotation is not wired to an API route.** `AuthStore.rotate_session`
-   exists and is DB-tested, but no `/auth/renew` route exposes it. Determine
-   whether this is acceptable for 0.2A or required before acceptance.
+1. **Session rotation is wired locally but uncommitted.** `POST
+   /api/v1/auth/renew` now exposes `AuthStore.rotate_session` with session,
+   Origin and CSRF checks, and API/browser tests pass locally. It still requires
+   commit, fresh CI and independent review; determine whether the contract is
+   acceptable for 0.2A.
 2. **OIDC state is not additionally bound to a browser cookie.** Single-use
    state and code delivery only to the app callback mitigate login CSRF; assess
    whether a pre-session browser-bound state cookie is required.
@@ -100,8 +102,14 @@ were removed; no persistent database was modified.
 4. **Custom GUC tenant context remains caller-settable by arbitrary SQL** under
    `opspilot_app`. Accepted as a documented residual for 0.2A; not a substitute
    for authentication. See `SEC-001`.
-5. **No browser E2E evidence.** Proxy/UI are covered by lint, typecheck, contract
-   tests, and server-side proxy logic only.
+5. **Browser E2E evidence is local and unaccepted.** A Playwright/Chromium run
+   against the deterministic OIDC stub passed `28` auth/tenant tests twice on
+   2026-12-02. A later local run on 2026-12-06 passed `43` tests (29 auth/tenant
+   + 14 inventory, including owner and mobile accessibility and the
+   `E2E-ERROR-002` database-outage recovery). Raw artifacts were not
+   retained/sanitized, no CI browser run has executed, and independent QA review
+   is outstanding. Multiple simultaneous `Set-Cookie` headers were not exercised
+   because the API sets one session cookie.
 6. **`SESSION_COOKIE_SECURE=true` is the fail-safe default**, so local HTTP
    browser login requires explicitly setting it to `false`. Production
    configuration rejects `false` and non-`__Host-` cookie names.

@@ -1,0 +1,105 @@
+# ADR-007: Nginx as the initial reverse-proxy foundation
+
+- **Status:** `ACCEPTED DIRECTION` (development foundation `IMPLEMENTED / LOCAL
+  EVIDENCE`; production deployment `NOT IMPLEMENTED`).
+- **Date:** 2026-12-02.
+- **Decision owner:** Managing Director (proxy selection), engineering
+  (implementation).
+- **Related:** [Foundation architecture](foundation-architecture.md),
+  [ADR-001](ADR-001-modular-monolith.md),
+  [ADR-005](ADR-005-identity-provider-and-session-boundary.md),
+  [Deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md).
+
+## Context
+
+OpsPilot is a centrally hosted, multi-tenant SaaS platform. The development
+environment currently exposes the Next.js app and the FastAPI API directly. A
+single, mature, well-understood ingress component is needed before the platform
+can grow into a hosted service with TLS, security headers, request limits,
+predictable routing, health checks and future load balancing.
+
+Caddy was considered. The Managing Director prefers Nginx because it is mature,
+open-source, widely used and operationally familiar. No paid certificate,
+hosting or external service is required for this decision.
+
+## Decision
+
+Use Nginx as the initial reverse-proxy and TLS-termination foundation.
+
+- Nginx terminates TLS and forwards browser traffic to the Next.js application.
+- Business API traffic continues through the Next.js same-origin proxy. Nginx
+  does **not** become an authorization authority and does **not** bypass the
+  FastAPI authentication, authorization and tenant-resolution boundary.
+- Only anonymous health/readiness endpoints may be forwarded directly to
+  FastAPI for operational diagnostics.
+- The configuration is container-compatible and testable locally with a
+  gitignored self-signed certificate.
+- Production TLS, DNS, certificate automation and load balancing remain future
+  deployment decisions; this ADR does not claim them as implemented.
+
+## Implementation
+
+| File | Purpose |
+|---|---|
+| `infra/nginx/Dockerfile` | Builds a reviewed Nginx image without the stock default server. |
+| `infra/nginx/nginx.conf` | Base configuration: logging, timeouts, `server_tokens off`, includes rendered servers. |
+| `infra/nginx/templates/opspilot.conf.template` | Rendered with `envsubst`; HTTP→HTTPS redirect, TLS, security headers, rate limits, request limits, forwarded headers, health routing and upstreams. |
+| `scripts/proxy/run-nginx.ps1` | Builds, validates and starts a single local proxy container on loopback ports 8080/8443; `-Stop` removes it. |
+| `scripts/proxy/generate-dev-cert.py` | Generates a local-only self-signed certificate using the project's `cryptography` dependency. |
+| `infra/nginx/certs/` | Gitignored local certificate output; never committed. |
+
+The proxy is independent of the existing PostgreSQL and verification containers.
+It does not duplicate the database, create a conflicting volume or modify
+existing containers.
+
+### Configuration properties
+
+- **HTTP→HTTPS:** `308` redirect, except `/nginx-health`.
+- **TLS:** TLS 1.2/1.3, modern ECDHE ciphers, session cache.
+- **Security headers:** HSTS (non-local hosts only), `X-Content-Type-Options`,
+  `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` and a
+  conservative baseline CSP.
+- **Forwarded information:** `Host`, `X-Real-IP`, `X-Forwarded-For`,
+  `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`.
+- **Limits and timeouts:** `client_max_body_size 10m`, header/body timeouts,
+  proxy connect/send/read timeouts and per-IP rate-limit zones.
+- **Health:** `/nginx-health` on HTTP and HTTPS; `/api/v1/health/` forwarded
+  directly to FastAPI.
+- **WebSockets/dev HMR:** `Upgrade`/`Connection` headers are forwarded.
+- **Future scaling:** upstream blocks can list multiple stateless application
+  instances and add load balancing without changing the application contract.
+
+## Consequences
+
+Positive:
+
+- One reviewed ingress boundary for TLS and browser security headers.
+- Request-size, timeout and rate-limit controls exist before production.
+- The Next.js proxy and FastAPI security boundary are preserved.
+- Local testing requires no paid certificate or external service.
+
+Trade-offs and limits:
+
+- The baseline CSP allows inline scripts/styles for the Next.js development app;
+  it must be tightened with nonces/hashes before production.
+- Self-signed certificates are local-only and must be replaced by an approved
+  production certificate process.
+- Rate limits are per Nginx instance; multi-instance deployments need a shared
+  limiter or edge service.
+- Nginx does not provide high availability by itself.
+
+## Verification (local, 2026-12-02)
+
+- `docker build` of the local image succeeded.
+- `nginx -t` passed on the rendered template.
+- `GET http://127.0.0.1:8080/nginx-health` → `200`.
+- `GET http://127.0.0.1:8080/` → `308` redirect to HTTPS.
+- `GET https://127.0.0.1:8443/nginx-health` → `200`.
+- `GET https://127.0.0.1:8443/api/v1/health/ready` → `200` and
+  `{"status":"ready","database":"available"}`.
+- Security headers observed on non-health responses.
+- Web-upstream `502` while Next.js was not running is expected and is not a
+  proxy failure.
+
+These are local, uncommitted results. Production ingress/TLS remains `NOT
+IMPLEMENTED` and requires separate approval and environment decisions.
