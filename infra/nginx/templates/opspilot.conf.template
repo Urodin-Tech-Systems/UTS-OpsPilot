@@ -1,0 +1,122 @@
+# OpsPilot reverse-proxy template.
+#
+# Rendered by the official Nginx image entrypoint using these environment
+# variables (see infra/nginx/README.md):
+#   WEB_UPSTREAM   Next.js upstream, e.g. host.docker.internal:3000
+#   API_UPSTREAM   FastAPI upstream, e.g. host.docker.internal:8000
+#   SERVER_NAME    public server name, e.g. localhost
+#   TLS_CERT_NAME  certificate filename in /etc/nginx/certs
+#   TLS_KEY_NAME   private-key filename in /etc/nginx/certs
+#
+# Application API traffic deliberately stays on the Next.js same-origin proxy.
+# Nginx terminates TLS and forwards to Next.js; it does not bypass the backend
+# authentication/authorization boundary. Only anonymous health/readiness checks
+# are sent directly to FastAPI.
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+map $host $opspilot_hsts {
+    default                            "max-age=31536000; includeSubDomains";
+    "~^(localhost|127\.0\.0\.1)$"      "";
+}
+
+limit_req_zone $binary_remote_addr zone=opspilot_web:10m rate=50r/s;
+limit_req_zone $binary_remote_addr zone=opspilot_api:10m rate=20r/s;
+
+upstream opspilot_web {
+    server ${WEB_UPSTREAM};
+    keepalive 32;
+}
+
+upstream opspilot_api {
+    server ${API_UPSTREAM};
+    keepalive 16;
+}
+
+# Plain HTTP: health endpoint for load balancers, everything else redirects.
+server {
+    listen 80;
+    server_name ${SERVER_NAME};
+
+    location = /nginx-health {
+        access_log off;
+        add_header Content-Type text/plain always;
+        return 200 "ok\n";
+    }
+
+    location / {
+        return 308 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${SERVER_NAME};
+
+    ssl_certificate     /etc/nginx/certs/${TLS_CERT_NAME};
+    ssl_certificate_key /etc/nginx/certs/${TLS_KEY_NAME};
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache   shared:opspilot_ssl:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # Baseline browser security headers. CSP is intentionally conservative for
+    # the Next.js development app; tighten with nonces/hashes when the UI and
+    # production hosting are finalised.
+    add_header Strict-Transport-Security $opspilot_hsts always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+
+    client_max_body_size 10m;
+    client_body_timeout  15s;
+    client_header_timeout 15s;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host  $host;
+    proxy_set_header X-Forwarded-Port  $server_port;
+    proxy_set_header Upgrade           $http_upgrade;
+    proxy_set_header Connection        $connection_upgrade;
+
+    proxy_connect_timeout 5s;
+    proxy_send_timeout    60s;
+    proxy_read_timeout    60s;
+
+    location = /nginx-health {
+        access_log off;
+        add_header Content-Type text/plain always;
+        return 200 "ok\n";
+    }
+
+    # Anonymous diagnostic/readiness only. Business API traffic stays on the
+    # Next.js same-origin proxy below.
+    location /api/v1/health/ {
+        access_log off;
+        proxy_pass http://opspilot_api;
+    }
+
+    # Session cookies, CSRF and tenant resolution are enforced by FastAPI; the
+    # Next.js proxy forwards the request without becoming an authorization
+    # authority. Keep the path intact.
+    location /api/v1/ {
+        limit_req zone=opspilot_api burst=40 nodelay;
+        proxy_pass http://opspilot_web;
+    }
+
+    location / {
+        limit_req zone=opspilot_web burst=100 nodelay;
+        proxy_pass http://opspilot_web;
+    }
+}
