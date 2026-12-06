@@ -75,6 +75,7 @@ class FakeAuthStore:
         self.revoked: set[bytes] = set()
         self.identities: dict[tuple[str, str], ResolvedIdentity] = {}
         self.failures: list[tuple[UUID, str]] = []
+        self.rotate_calls: list[tuple[bytes, bytes]] = []
         self.fail_session_creation = False
 
     def create_oidc_transaction(
@@ -138,6 +139,7 @@ class FakeAuthStore:
         return record
 
     def rotate_session(self, *, old_digest, new_digest, request_id):
+        self.rotate_calls.append((old_digest, new_digest))
         record = self.validate_session(old_digest)
         if record is None:
             return None
@@ -497,6 +499,105 @@ def test_csrf_and_origin_are_enforced_for_unsafe_requests(
         headers={"Origin": ORIGIN, "X-CSRF-Token": csrf},
     )
     assert accepted.status_code == 200
+
+
+def test_session_renewal_rotates_cookie_and_rejects_old_session(
+    auth_context: AuthContext,
+) -> None:
+    account_id = _login(auth_context)
+    old_raw = auth_context.client.cookies.get(COOKIE)
+    assert old_raw is not None
+    old_digest = hash_session_token(decode_session_token(old_raw))
+    old_csrf = auth_context.client.get("/api/v1/auth/session").json()["csrf_token"]
+
+    renewed = auth_context.client.post(
+        "/api/v1/auth/renew",
+        headers={"Origin": ORIGIN, "X-CSRF-Token": old_csrf},
+    )
+
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.headers["cache-control"] == "no-store"
+    payload = renewed.json()
+    assert payload["authenticated"] is True
+    assert payload["account_id"] == str(account_id)
+    assert payload["csrf_token"] != old_csrf
+    assert old_raw not in renewed.text
+    assert old_digest.hex() not in renewed.text
+
+    new_raw = auth_context.client.cookies.get(COOKIE)
+    assert new_raw is not None
+    assert new_raw != old_raw
+    new_digest = hash_session_token(decode_session_token(new_raw))
+    assert old_digest in auth_context.store.revoked
+    assert new_digest in auth_context.store.sessions
+    assert new_digest not in auth_context.store.revoked
+    assert payload["csrf_token"] == derive_csrf_token(
+        auth_context.settings.session_csrf_secret, decode_session_token(new_raw)
+    )
+    assert auth_context.client.get("/api/v1/me").status_code == 200
+
+    auth_context.client.cookies.set(COOKIE, old_raw)
+    assert auth_context.client.get("/api/v1/me").status_code == 401
+
+    auth_context.client.cookies.set(COOKIE, new_raw)
+    old_csrf_logout = auth_context.client.post(
+        "/api/v1/auth/logout",
+        headers={"Origin": ORIGIN, "X-CSRF-Token": old_csrf},
+    )
+    assert old_csrf_logout.status_code == 403
+    assert auth_context.client.get("/api/v1/me").status_code == 200
+
+
+def test_session_renewal_requires_origin_and_session_bound_csrf(
+    auth_context: AuthContext,
+) -> None:
+    _login(auth_context)
+    csrf = auth_context.client.get("/api/v1/auth/session").json()["csrf_token"]
+
+    missing_csrf = auth_context.client.post(
+        "/api/v1/auth/renew",
+        headers={"Origin": ORIGIN},
+    )
+    assert missing_csrf.status_code == 403
+    assert missing_csrf.json()["detail"]["code"] == "CSRF_REJECTED"
+
+    missing_origin = auth_context.client.post(
+        "/api/v1/auth/renew",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert missing_origin.status_code == 403
+
+    wrong_origin = auth_context.client.post(
+        "/api/v1/auth/renew",
+        headers={"Origin": "https://evil.example", "X-CSRF-Token": csrf},
+    )
+    assert wrong_origin.status_code == 403
+
+    assert auth_context.store.rotate_calls == []
+    assert auth_context.client.get("/api/v1/me").status_code == 200
+
+
+def test_session_renewal_rejects_an_expired_session_without_rotation(
+    auth_context: AuthContext,
+) -> None:
+    _login(auth_context)
+    raw = auth_context.client.cookies.get(COOKIE)
+    assert raw is not None
+    digest = hash_session_token(decode_session_token(raw))
+    csrf = auth_context.client.get("/api/v1/auth/session").json()["csrf_token"]
+    auth_context.store.sessions[digest] = replace(
+        auth_context.store.sessions[digest],
+        idle_expires_at=datetime.now(UTC) - timedelta(seconds=1),
+    )
+
+    response = auth_context.client.post(
+        "/api/v1/auth/renew",
+        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "UNAUTHENTICATED"
+    assert auth_context.store.rotate_calls == []
 
 
 def test_callback_rejects_invalid_replayed_and_expired_state(

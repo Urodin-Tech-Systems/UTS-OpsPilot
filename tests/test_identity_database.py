@@ -23,6 +23,7 @@ import secrets
 import subprocess
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -572,6 +573,27 @@ def test_provisioning_is_idempotent_and_rotates_passwords(
     assert {tuple(row) for row in memberships} == {("opspilot_auth_login", "opspilot_auth")}
 
 
+def test_provisioning_rerun_emits_no_role_membership_warnings(
+    database: DisposableDatabase,
+) -> None:
+    sql = (PROVISION_DIR / "10_provision_roles.sql").read_text(encoding="utf-8")
+    env = {
+        "APP_DB_PASSWORD": secrets.token_hex(24),
+        "AUTH_DB_PASSWORD": secrets.token_hex(24),
+        "POSTGRES_DB": "postgres",
+    }
+    for attempt in range(2):
+        result = _run_sql(database.container, sql, env=env, check=False)
+        assert result.returncode == 0, result.stderr
+        stderr = result.stderr.upper()
+        assert "WARNING" not in stderr, (
+            f"provisioning attempt {attempt + 1} emitted a warning: {result.stderr}"
+        )
+        assert "NOTICE" not in stderr, (
+            f"provisioning attempt {attempt + 1} emitted a notice: {result.stderr}"
+        )
+
+
 def test_runtime_roles_cannot_assume_owner_or_migrator_roles(
     database: DisposableDatabase,
 ) -> None:
@@ -689,6 +711,76 @@ def test_resolver_returns_only_active_identity(
         )
         == []
     )
+
+
+def test_tenant_authorization_reads_are_rls_scoped_before_tenant_context(
+    database: DisposableDatabase,
+) -> None:
+    """Prove the membership join used by ``authorize_organisation`` works.
+
+    ``authorize_organisation`` sets ``app.user_id`` first and resolves the
+    membership before it sets ``app.tenant_id``. Under forced RLS that only
+    works because migration 0003 grants a self-membership SELECT path. This test
+    exercises the exact policy composition as the runtime role and proves a
+    foreign tenant is never visible from the selector or the account context.
+    """
+    account_a = _create_account(database.container)
+    _link_identity(database.container, account_a)
+    account_b = _create_account(database.container)
+    _link_identity(database.container, account_b)
+    organisation_a, _ = _seed_tenant(database.container, account_a)
+    organisation_b, _ = _seed_tenant(database.container, account_b)
+
+    own_membership = _with_context(
+        database.container,
+        "opspilot_app",
+        {"app.user_id": str(account_a)},
+        "SELECT m.role, m.organisation_id, o.status "
+        "FROM organisation_members AS m "
+        "JOIN organisations AS o ON o.id = m.organisation_id "
+        f"WHERE m.organisation_id = {_uuid_literal(organisation_a)} "
+        f"AND m.account_id = {_uuid_literal(account_a)};",
+    )
+    assert own_membership == [["member", str(organisation_a), "active"]]
+
+    foreign_membership = _with_context(
+        database.container,
+        "opspilot_app",
+        {"app.user_id": str(account_a)},
+        "SELECT m.id FROM organisation_members AS m "
+        f"WHERE m.organisation_id = {_uuid_literal(organisation_b)};",
+    )
+    assert foreign_membership == []
+
+    foreign_organisation = _with_context(
+        database.container,
+        "opspilot_app",
+        {"app.user_id": str(account_a)},
+        f"SELECT id FROM organisations WHERE id = {_uuid_literal(organisation_b)};",
+    )
+    assert foreign_organisation == []
+
+    own_tenant_rows = _with_context(
+        database.container,
+        "opspilot_app",
+        {
+            "app.user_id": str(account_a),
+            "app.tenant_id": str(organisation_a),
+        },
+        "SELECT id FROM organisations ORDER BY id;",
+    )
+    assert own_tenant_rows == [[str(organisation_a)]]
+
+    foreign_tenant_rows = _with_context(
+        database.container,
+        "opspilot_app",
+        {
+            "app.user_id": str(account_a),
+            "app.tenant_id": str(organisation_a),
+        },
+        f"SELECT id FROM organisations WHERE id = {_uuid_literal(organisation_b)};",
+    )
+    assert foreign_tenant_rows == []
 
 
 def test_create_session_derives_expiry_and_records_success(
@@ -859,6 +951,59 @@ def test_rotate_session_links_old_digest_and_rejects_reuse(
         f"WHERE request_id = {_uuid_literal(request_id)};",
     )
     assert audit == [["session_rotated", str(account_id)]]
+
+
+def test_concurrent_rotate_session_allows_exactly_one_winner(
+    database: DisposableDatabase,
+) -> None:
+    account_id = _create_account(database.container)
+    issuer, subject = _link_identity(database.container, account_id)
+    old_digest, _, _ = _create_session(database.container, issuer, subject)
+    attempts = [
+        (secrets.token_bytes(32), uuid.uuid4()),
+        (secrets.token_bytes(32), uuid.uuid4()),
+    ]
+
+    def rotate(new_digest: bytes, request_id: uuid.UUID) -> str:
+        result = _psql(
+            database.container,
+            "opspilot_auth_login",
+            "SELECT session_id FROM auth.rotate_session("
+            f"{_bytea_literal(old_digest)}, {_bytea_literal(new_digest)}, "
+            f"{_uuid_literal(request_id)});",
+        )
+        return result.stdout.strip()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda attempt: rotate(*attempt), attempts))
+
+    assert len([result for result in results if result]) == 1, results
+    assert (
+        _rows(
+            database.container,
+            "opspilot_auth_login",
+            f"SELECT * FROM auth.validate_session({_bytea_literal(old_digest)});",
+        )
+        == []
+    )
+    active_new_sessions = [
+        new_digest
+        for new_digest, _ in attempts
+        if _rows(
+            database.container,
+            "opspilot_auth_login",
+            f"SELECT * FROM auth.validate_session({_bytea_literal(new_digest)});",
+        )
+    ]
+    assert len(active_new_sessions) == 1
+    audit_count = _scalar(
+        database.container,
+        "postgres",
+        "SELECT count(*) FROM auth.global_audit_events "
+        f"WHERE request_id IN ({_uuid_literal(attempts[0][1])}, "
+        f"{_uuid_literal(attempts[1][1])});",
+    )
+    assert audit_count == "1"
 
 
 def test_revoke_session_is_idempotent(

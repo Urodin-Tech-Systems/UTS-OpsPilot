@@ -1,0 +1,906 @@
+"""Organisation-scoped inventory persistence and lifecycle rules.
+
+Every operation first calls :func:`authorize_organisation` with the required
+named permission. Only after the active membership, active organisation and
+permission checks pass does the helper set transaction-local tenant context and
+run tenant-scoped SQL under RLS.
+
+Archive is an UPDATE, never a DELETE. There is no hard-delete path. A site may
+not be archived while it still has active or maintenance assets. Each mutation
+writes one tenant audit row in the same transaction, so an audit failure rolls
+back the mutation.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from .authz import TenantAuthorizationError, authorize_organisation
+
+
+class InventoryNotFound(Exception):
+    """The record does not exist in the validated tenant."""
+
+
+class InventoryConflict(Exception):
+    """The request conflicts with the record lifecycle or an invariant."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class InventoryValidationError(Exception):
+    """The request references a value outside the validated tenant contract."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _translate_integrity_error(exc: IntegrityError) -> Exception:
+    """Map a database constraint violation to a safe domain error.
+
+    The store must not claim every integrity failure is a duplicate name. Only a
+    PostgreSQL unique violation (SQLSTATE ``23505``) is a name conflict. A
+    foreign-key violation on the composite asset/site reference means the
+    selected site is not usable in this tenant, and any other constraint
+    violation is reported as a generic, client-safe validation failure.
+    """
+
+    original = exc.orig
+    sqlstate = getattr(original, "sqlstate", None)
+    diag = getattr(original, "diag", None)
+    constraint_name = getattr(diag, "constraint_name", None)
+    if sqlstate == "23505":
+        return InventoryConflict("duplicate_name")
+    if constraint_name == "assets_organisation_site_fk":
+        return InventoryValidationError("invalid_site")
+    return InventoryValidationError("constraint_violation")
+
+
+@dataclass(frozen=True)
+class SiteRecord:
+    id: UUID
+    organisation_id: UUID
+    name: str
+    address: str | None
+    status: str
+    archived_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class AssetRecord:
+    id: UUID
+    organisation_id: UUID
+    site_id: UUID | None
+    name: str
+    asset_type: str
+    status: str
+    hostname: str | None
+    serial_number: str | None
+    archived_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+_SITE_COLUMNS = (
+    "id, organisation_id, name, address, status, archived_at, created_at, updated_at"
+)
+_ASSET_COLUMNS = (
+    "id, organisation_id, site_id, name, asset_type, status, hostname, "
+    "serial_number, archived_at, created_at, updated_at"
+)
+
+
+def _site(row: Any) -> SiteRecord:
+    return SiteRecord(
+        id=row["id"],
+        organisation_id=row["organisation_id"],
+        name=row["name"],
+        address=row["address"],
+        status=row["status"],
+        archived_at=row["archived_at"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+def _asset(row: Any) -> AssetRecord:
+    return AssetRecord(
+        id=row["id"],
+        organisation_id=row["organisation_id"],
+        site_id=row["site_id"],
+        name=row["name"],
+        asset_type=row["asset_type"],
+        status=row["status"],
+        hostname=row["hostname"],
+        serial_number=row["serial_number"],
+        archived_at=row["archived_at"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+class InventoryStore:
+    """Tenant inventory reads and mutations after session verification."""
+
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = session_factory
+
+    # ------------------------------------------------------------- helpers
+    @staticmethod
+    def _audit(
+        session: Session,
+        *,
+        organisation_id: UUID,
+        membership_id: UUID,
+        action: str,
+        entity_type: str,
+        entity_id: UUID,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        session.execute(
+            text(
+                "INSERT INTO audit_events "
+                "  (organisation_id, actor_member_id, action, entity_type, "
+                "   entity_id, request_id, details) "
+                "VALUES "
+                "  (:organisation_id, :actor_member_id, :action, :entity_type, "
+                "   :entity_id, :request_id, CAST(:details AS jsonb))"
+            ),
+            {
+                "organisation_id": str(organisation_id),
+                "actor_member_id": str(membership_id),
+                "action": action,
+                "entity_type": entity_type,
+                "entity_id": str(entity_id),
+                "request_id": str(uuid4()),
+                "details": json.dumps(details or {}, separators=(",", ":")),
+            },
+        )
+
+    def _authorize(
+        self,
+        session: Session,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+        permission: str,
+    ):
+        return authorize_organisation(
+            session,
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission=permission,
+        )
+
+    @staticmethod
+    def _validate_site_status(status: str | None) -> None:
+        if status is not None and status not in {"active", "archived"}:
+            raise InventoryValidationError("invalid_status")
+
+    @staticmethod
+    def _validate_asset_status(status: str | None) -> None:
+        if status is not None and status not in {"active", "maintenance"}:
+            raise InventoryValidationError("invalid_status")
+
+    # --------------------------------------------------------------- sites
+    def list_sites(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+        status: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[SiteRecord]:
+        self._validate_site_status(status)
+        with self._session_factory() as session, session.begin():
+            context = self._authorize(
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission="inventory.read",
+            )
+            rows = (
+                session.execute(
+                    text(
+                        f"SELECT {_SITE_COLUMNS} FROM sites "
+                        " WHERE organisation_id = :organisation_id "
+                        "   AND (CAST(:status AS text) IS NULL OR status = :status) "
+                        " ORDER BY name_key, id "
+                        " LIMIT :limit OFFSET :offset"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "status": status,
+                        "limit": limit,
+                        "offset": offset,
+                    },
+                )
+                .mappings()
+                .all()
+            )
+        return [_site(row) for row in rows]
+
+    def get_site(
+        self, *, account_id: UUID, organisation_id: UUID, site_id: UUID
+    ) -> SiteRecord:
+        with self._session_factory() as session, session.begin():
+            context = self._authorize(
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission="inventory.read",
+            )
+            row = (
+                session.execute(
+                    text(
+                        f"SELECT {_SITE_COLUMNS} FROM sites "
+                        " WHERE organisation_id = :organisation_id AND id = :site_id"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "site_id": str(site_id),
+                    },
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            raise InventoryNotFound("site_not_found")
+        return _site(row)
+
+    def create_site(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+        name: str,
+        address: str | None,
+    ) -> SiteRecord:
+        try:
+            with self._session_factory() as session, session.begin():
+                context = self._authorize(
+                    session,
+                    account_id=account_id,
+                    organisation_id=organisation_id,
+                    permission="inventory.manage",
+                )
+                row = (
+                    session.execute(
+                        text(
+                            "INSERT INTO sites (organisation_id, name, address) "
+                            "VALUES (:organisation_id, :name, :address) "
+                            f"RETURNING {_SITE_COLUMNS}"
+                        ),
+                        {
+                            "organisation_id": str(context.organisation_id),
+                            "name": name,
+                            "address": address,
+                        },
+                    )
+                    .mappings()
+                    .one()
+                )
+                self._audit(
+                    session,
+                    organisation_id=context.organisation_id,
+                    membership_id=context.membership_id,
+                    action="inventory.site.created",
+                    entity_type="site",
+                    entity_id=row["id"],
+                )
+        except IntegrityError as exc:
+            raise _translate_integrity_error(exc) from None
+        return _site(row)
+
+    def update_site(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+        site_id: UUID,
+        name: str | None = None,
+        address: str | None = None,
+        address_provided: bool = False,
+    ) -> SiteRecord:
+        try:
+            with self._session_factory() as session, session.begin():
+                context = self._authorize(
+                    session,
+                    account_id=account_id,
+                    organisation_id=organisation_id,
+                    permission="inventory.manage",
+                )
+                current = (
+                    session.execute(
+                        text(
+                            "SELECT id, name, address, status FROM sites "
+                            " WHERE organisation_id = :organisation_id AND id = :site_id "
+                            " FOR UPDATE"
+                        ),
+                        {
+                            "organisation_id": str(context.organisation_id),
+                            "site_id": str(site_id),
+                        },
+                    )
+                    .mappings()
+                    .first()
+                )
+                if current is None:
+                    raise InventoryNotFound("site_not_found")
+                if current["status"] == "archived":
+                    raise InventoryConflict("record_archived")
+
+                new_name = name if name is not None else current["name"]
+                new_address = address if address_provided else current["address"]
+                row = (
+                    session.execute(
+                        text(
+                            "UPDATE sites SET name = :name, address = :address, "
+                            "       updated_at = now() "
+                            " WHERE organisation_id = :organisation_id AND id = :site_id "
+                            f"RETURNING {_SITE_COLUMNS}"
+                        ),
+                        {
+                            "organisation_id": str(context.organisation_id),
+                            "site_id": str(site_id),
+                            "name": new_name,
+                            "address": new_address,
+                        },
+                    )
+                    .mappings()
+                    .one()
+                )
+                self._audit(
+                    session,
+                    organisation_id=context.organisation_id,
+                    membership_id=context.membership_id,
+                    action="inventory.site.updated",
+                    entity_type="site",
+                    entity_id=row["id"],
+                )
+        except IntegrityError as exc:
+            raise _translate_integrity_error(exc) from None
+        return _site(row)
+
+    def archive_site(
+        self, *, account_id: UUID, organisation_id: UUID, site_id: UUID
+    ) -> SiteRecord:
+        with self._session_factory() as session, session.begin():
+            context = self._authorize(
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission="inventory.manage",
+            )
+            current = (
+                session.execute(
+                    text(
+                        "SELECT status FROM sites "
+                        " WHERE organisation_id = :organisation_id AND id = :site_id "
+                        " FOR UPDATE"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "site_id": str(site_id),
+                    },
+                )
+                .mappings()
+                .first()
+            )
+            if current is None:
+                raise InventoryNotFound("site_not_found")
+            if current["status"] == "archived":
+                raise InventoryConflict("record_archived")
+
+            blocking_assets = session.execute(
+                text(
+                    "SELECT 1 FROM assets "
+                    " WHERE organisation_id = :organisation_id AND site_id = :site_id "
+                    "   AND status IN ('active', 'maintenance') "
+                    " LIMIT 1"
+                ),
+                {
+                    "organisation_id": str(context.organisation_id),
+                    "site_id": str(site_id),
+                },
+            ).first()
+            if blocking_assets is not None:
+                raise InventoryConflict("site_has_active_assets")
+
+            row = (
+                session.execute(
+                    text(
+                        "UPDATE sites "
+                        "   SET status = 'archived', archived_at = now(), updated_at = now() "
+                        " WHERE organisation_id = :organisation_id AND id = :site_id "
+                        f"RETURNING {_SITE_COLUMNS}"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "site_id": str(site_id),
+                    },
+                )
+                .mappings()
+                .one()
+            )
+            self._audit(
+                session,
+                organisation_id=context.organisation_id,
+                membership_id=context.membership_id,
+                action="inventory.site.archived",
+                entity_type="site",
+                entity_id=row["id"],
+            )
+        return _site(row)
+
+    def restore_site(
+        self, *, account_id: UUID, organisation_id: UUID, site_id: UUID
+    ) -> SiteRecord:
+        with self._session_factory() as session, session.begin():
+            context = self._authorize(
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission="inventory.manage",
+            )
+            current = (
+                session.execute(
+                    text(
+                        "SELECT status FROM sites "
+                        " WHERE organisation_id = :organisation_id AND id = :site_id "
+                        " FOR UPDATE"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "site_id": str(site_id),
+                    },
+                )
+                .mappings()
+                .first()
+            )
+            if current is None:
+                raise InventoryNotFound("site_not_found")
+            if current["status"] != "archived":
+                raise InventoryConflict("record_not_archived")
+
+            row = (
+                session.execute(
+                    text(
+                        "UPDATE sites "
+                        "   SET status = 'active', archived_at = NULL, updated_at = now() "
+                        " WHERE organisation_id = :organisation_id AND id = :site_id "
+                        f"RETURNING {_SITE_COLUMNS}"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "site_id": str(site_id),
+                    },
+                )
+                .mappings()
+                .one()
+            )
+            self._audit(
+                session,
+                organisation_id=context.organisation_id,
+                membership_id=context.membership_id,
+                action="inventory.site.restored",
+                entity_type="site",
+                entity_id=row["id"],
+            )
+        return _site(row)
+
+    # -------------------------------------------------------------- assets
+    def _require_active_site(
+        self, session: Session, *, organisation_id: UUID, site_id: UUID
+    ) -> None:
+        # FOR SHARE serialises asset writes against a concurrent site archive.
+        # Without it, a site could be archived between this check and the asset
+        # INSERT/UPDATE, leaving an active asset attached to an archived site.
+        site = (
+            session.execute(
+                text(
+                    "SELECT status FROM sites "
+                    " WHERE organisation_id = :organisation_id AND id = :site_id "
+                    " FOR SHARE"
+                ),
+                {"organisation_id": str(organisation_id), "site_id": str(site_id)},
+            )
+            .mappings()
+            .first()
+        )
+        if site is None or site["status"] != "active":
+            raise InventoryValidationError("invalid_site")
+
+    def list_assets(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+        status: str | None = None,
+        site_id: UUID | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[AssetRecord]:
+        self._validate_asset_status(status)
+        with self._session_factory() as session, session.begin():
+            context = self._authorize(
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission="inventory.read",
+            )
+            rows = (
+                session.execute(
+                    text(
+                        f"SELECT {_ASSET_COLUMNS} FROM assets "
+                        " WHERE organisation_id = :organisation_id "
+                        "   AND (CAST(:status AS text) IS NULL OR status = :status) "
+                        "   AND ("
+                        "        CAST(:site_id AS uuid) IS NULL "
+                        "        OR site_id = CAST(:site_id AS uuid)"
+                        "       ) "
+                        " ORDER BY name_key, id "
+                        " LIMIT :limit OFFSET :offset"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "status": status,
+                        "site_id": str(site_id) if site_id is not None else None,
+                        "limit": limit,
+                        "offset": offset,
+                    },
+                )
+                .mappings()
+                .all()
+            )
+        return [_asset(row) for row in rows]
+
+    def get_asset(
+        self, *, account_id: UUID, organisation_id: UUID, asset_id: UUID
+    ) -> AssetRecord:
+        with self._session_factory() as session, session.begin():
+            context = self._authorize(
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission="inventory.read",
+            )
+            row = (
+                session.execute(
+                    text(
+                        f"SELECT {_ASSET_COLUMNS} FROM assets "
+                        " WHERE organisation_id = :organisation_id AND id = :asset_id"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "asset_id": str(asset_id),
+                    },
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            raise InventoryNotFound("asset_not_found")
+        return _asset(row)
+
+    def create_asset(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+        name: str,
+        asset_type: str,
+        status: str,
+        site_id: UUID | None,
+        hostname: str | None,
+        serial_number: str | None,
+    ) -> AssetRecord:
+        self._validate_asset_status(status)
+        try:
+            with self._session_factory() as session, session.begin():
+                context = self._authorize(
+                    session,
+                    account_id=account_id,
+                    organisation_id=organisation_id,
+                    permission="inventory.write",
+                )
+                if site_id is not None:
+                    self._require_active_site(
+                        session,
+                        organisation_id=context.organisation_id,
+                        site_id=site_id,
+                    )
+                row = (
+                    session.execute(
+                        text(
+                            "INSERT INTO assets "
+                            "  (organisation_id, site_id, name, asset_type, status, "
+                            "   hostname, serial_number) "
+                            "VALUES "
+                            "  (:organisation_id, :site_id, :name, :asset_type, :status, "
+                            "   :hostname, :serial_number) "
+                            f"RETURNING {_ASSET_COLUMNS}"
+                        ),
+                        {
+                            "organisation_id": str(context.organisation_id),
+                            "site_id": str(site_id) if site_id is not None else None,
+                            "name": name,
+                            "asset_type": asset_type,
+                            "status": status,
+                            "hostname": hostname,
+                            "serial_number": serial_number,
+                        },
+                    )
+                    .mappings()
+                    .one()
+                )
+                self._audit(
+                    session,
+                    organisation_id=context.organisation_id,
+                    membership_id=context.membership_id,
+                    action="inventory.asset.created",
+                    entity_type="asset",
+                    entity_id=row["id"],
+                )
+        except IntegrityError as exc:
+            raise _translate_integrity_error(exc) from None
+        return _asset(row)
+
+    def update_asset(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+        asset_id: UUID,
+        name: str | None = None,
+        asset_type: str | None = None,
+        status: str | None = None,
+        hostname: str | None = None,
+        hostname_provided: bool = False,
+        serial_number: str | None = None,
+        serial_number_provided: bool = False,
+        site_id: UUID | None = None,
+        site_id_provided: bool = False,
+    ) -> AssetRecord:
+        self._validate_asset_status(status)
+        try:
+            with self._session_factory() as session, session.begin():
+                context = self._authorize(
+                    session,
+                    account_id=account_id,
+                    organisation_id=organisation_id,
+                    permission="inventory.write",
+                )
+                current = (
+                    session.execute(
+                        text(
+                            "SELECT name, asset_type, status, hostname, serial_number, site_id "
+                            "  FROM assets "
+                            " WHERE organisation_id = :organisation_id AND id = :asset_id "
+                            " FOR UPDATE"
+                        ),
+                        {
+                            "organisation_id": str(context.organisation_id),
+                            "asset_id": str(asset_id),
+                        },
+                    )
+                    .mappings()
+                    .first()
+                )
+                if current is None:
+                    raise InventoryNotFound("asset_not_found")
+                if current["status"] == "archived":
+                    raise InventoryConflict("record_archived")
+
+                new_site_id = site_id if site_id_provided else current["site_id"]
+                if site_id_provided and new_site_id is not None:
+                    self._require_active_site(
+                        session,
+                        organisation_id=context.organisation_id,
+                        site_id=new_site_id,
+                    )
+
+                row = (
+                    session.execute(
+                        text(
+                            "UPDATE assets SET "
+                            "  name = :name, asset_type = :asset_type, status = :status, "
+                            "  hostname = :hostname, serial_number = :serial_number, "
+                            "  site_id = :site_id, updated_at = now() "
+                            " WHERE organisation_id = :organisation_id AND id = :asset_id "
+                            f"RETURNING {_ASSET_COLUMNS}"
+                        ),
+                        {
+                            "organisation_id": str(context.organisation_id),
+                            "asset_id": str(asset_id),
+                            "name": name if name is not None else current["name"],
+                            "asset_type": (
+                                asset_type if asset_type is not None else current["asset_type"]
+                            ),
+                            "status": status if status is not None else current["status"],
+                            "hostname": (
+                                hostname if hostname_provided else current["hostname"]
+                            ),
+                            "serial_number": (
+                                serial_number
+                                if serial_number_provided
+                                else current["serial_number"]
+                            ),
+                            "site_id": (
+                                str(new_site_id) if new_site_id is not None else None
+                            ),
+                        },
+                    )
+                    .mappings()
+                    .one()
+                )
+                self._audit(
+                    session,
+                    organisation_id=context.organisation_id,
+                    membership_id=context.membership_id,
+                    action="inventory.asset.updated",
+                    entity_type="asset",
+                    entity_id=row["id"],
+                )
+        except IntegrityError as exc:
+            raise _translate_integrity_error(exc) from None
+        return _asset(row)
+
+    def archive_asset(
+        self, *, account_id: UUID, organisation_id: UUID, asset_id: UUID
+    ) -> AssetRecord:
+        with self._session_factory() as session, session.begin():
+            context = self._authorize(
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission="inventory.manage",
+            )
+            current = (
+                session.execute(
+                    text(
+                        "SELECT status FROM assets "
+                        " WHERE organisation_id = :organisation_id AND id = :asset_id "
+                        " FOR UPDATE"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "asset_id": str(asset_id),
+                    },
+                )
+                .mappings()
+                .first()
+            )
+            if current is None:
+                raise InventoryNotFound("asset_not_found")
+            if current["status"] == "archived":
+                raise InventoryConflict("record_archived")
+
+            row = (
+                session.execute(
+                    text(
+                        "UPDATE assets "
+                        "   SET status = 'archived', archived_at = now(), updated_at = now() "
+                        " WHERE organisation_id = :organisation_id AND id = :asset_id "
+                        f"RETURNING {_ASSET_COLUMNS}"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "asset_id": str(asset_id),
+                    },
+                )
+                .mappings()
+                .one()
+            )
+            self._audit(
+                session,
+                organisation_id=context.organisation_id,
+                membership_id=context.membership_id,
+                action="inventory.asset.archived",
+                entity_type="asset",
+                entity_id=row["id"],
+            )
+        return _asset(row)
+
+    def restore_asset(
+        self, *, account_id: UUID, organisation_id: UUID, asset_id: UUID
+    ) -> AssetRecord:
+        with self._session_factory() as session, session.begin():
+            context = self._authorize(
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission="inventory.manage",
+            )
+            current = (
+                session.execute(
+                    text(
+                        "SELECT status, site_id FROM assets "
+                        " WHERE organisation_id = :organisation_id AND id = :asset_id "
+                        " FOR UPDATE"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "asset_id": str(asset_id),
+                    },
+                )
+                .mappings()
+                .first()
+            )
+            if current is None:
+                raise InventoryNotFound("asset_not_found")
+            if current["status"] != "archived":
+                raise InventoryConflict("record_not_archived")
+
+            # A site can only be archived once all of its assets are archived.
+            # Restoring an asset must not bypass that rule by re-activating an
+            # asset beneath an archived site.
+            if current["site_id"] is not None:
+                site = (
+                    session.execute(
+                        text(
+                            "SELECT status FROM sites "
+                            " WHERE organisation_id = :organisation_id AND id = :site_id "
+                            " FOR SHARE"
+                        ),
+                        {
+                            "organisation_id": str(context.organisation_id),
+                            "site_id": str(current["site_id"]),
+                        },
+                    )
+                    .mappings()
+                    .first()
+                )
+                if site is None or site["status"] != "active":
+                    raise InventoryConflict("site_archived")
+
+            row = (
+                session.execute(
+                    text(
+                        "UPDATE assets "
+                        "   SET status = 'active', archived_at = NULL, updated_at = now() "
+                        " WHERE organisation_id = :organisation_id AND id = :asset_id "
+                        f"RETURNING {_ASSET_COLUMNS}"
+                    ),
+                    {
+                        "organisation_id": str(context.organisation_id),
+                        "asset_id": str(asset_id),
+                    },
+                )
+                .mappings()
+                .one()
+            )
+            self._audit(
+                session,
+                organisation_id=context.organisation_id,
+                membership_id=context.membership_id,
+                action="inventory.asset.restored",
+                entity_type="asset",
+                entity_id=row["id"],
+            )
+        return _asset(row)
+
+
+__all__ = [
+    "AssetRecord",
+    "InventoryConflict",
+    "InventoryNotFound",
+    "InventoryStore",
+    "InventoryValidationError",
+    "SiteRecord",
+    "TenantAuthorizationError",
+]

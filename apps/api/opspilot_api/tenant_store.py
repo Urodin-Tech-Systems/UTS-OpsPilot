@@ -14,6 +14,11 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from .authz import (
+    TenantAuthorizationError,
+    authorize_organisation,
+    permissions_for_role,
+)
 from .db import set_authenticated_user_context
 
 
@@ -24,6 +29,15 @@ class OrganisationMembership:
     name: str
     slug: str
     role: str
+
+
+@dataclass(frozen=True)
+class InventoryAccess:
+    organisation_id: UUID
+    name: str
+    slug: str
+    role: str
+    permissions: tuple[str, ...]
 
 
 class TenantStore:
@@ -64,3 +78,49 @@ class TenantStore:
             )
             for row in rows
         ]
+
+    def get_inventory_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        """Return safe inventory access metadata for the validated tenant only.
+
+        ``authorize_organisation`` validates the active membership, active
+        organisation and ``inventory.read`` before it sets transaction-local
+        tenant context. The organisation query then runs under RLS.
+        """
+        with self._session_factory() as session, session.begin():
+            context = authorize_organisation(
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission="inventory.read",
+            )
+            row = (
+                session.execute(
+                    text(
+                        "SELECT id AS organisation_id, name, slug "
+                        "FROM organisations WHERE id = :organisation_id"
+                    ),
+                    {"organisation_id": str(context.organisation_id)},
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            raise TenantAuthorizationError("organisation_not_found")
+        return InventoryAccess(
+            organisation_id=row["organisation_id"],
+            name=row["name"],
+            slug=row["slug"],
+            role=context.role,
+            permissions=tuple(
+                sorted(
+                    permission
+                    for permission in permissions_for_role(context.role)
+                    if permission.startswith("inventory.")
+                )
+            ),
+        )

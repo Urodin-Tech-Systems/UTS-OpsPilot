@@ -19,6 +19,7 @@ from .dependencies import (
     AuthStoreDep,
     OidcProviderDep,
     OptionalPrincipalDep,
+    RequiredPrincipalDep,
     SettingsDep,
     require_csrf,
     validate_origin,
@@ -27,6 +28,7 @@ from .oidc import OidcError
 from .security import (
     clear_session_cookie,
     decrypt_code_verifier,
+    derive_csrf_token,
     encode_session_token,
     encrypt_code_verifier,
     generate_oidc_transaction,
@@ -226,6 +228,66 @@ def current_session(principal: OptionalPrincipalDep, response: Response) -> Sess
         csrf_token=principal.csrf_token,
         expires_at=principal.absolute_expires_at,
         idle_expires_at=principal.idle_expires_at,
+    )
+
+
+@router.post("/renew", response_model=SessionResponse)
+def renew_session(
+    request: Request,
+    response: Response,
+    settings: SettingsDep,
+    principal: RequiredPrincipalDep,
+    store: AuthStoreDep,
+) -> SessionResponse:
+    """Rotate the current opaque session and issue a fresh session-bound CSRF token.
+
+    The database rotates the digest under a row lock, revokes the old digest and
+    preserves the original absolute expiry. A concurrent or replayed renewal
+    returns 401 without deleting a cookie, so a losing concurrent response cannot
+    overwrite a winner's fresh cookie.
+    """
+    require_csrf(request, principal, settings)
+    secret = settings.session_csrf_secret
+    if secret is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_UNAVAILABLE"},
+        )
+
+    new_token = generate_session_token()
+    try:
+        session = store.rotate_session(
+            old_digest=hash_session_token(principal.session_token),
+            new_digest=hash_session_token(new_token),
+            request_id=uuid4(),
+        )
+    except SQLAlchemyError:
+        logger.warning("session_rotation_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_UNAVAILABLE"},
+        ) from None
+
+    if session is None:
+        logger.info("session_rotation_rejected", reason="invalid_or_concurrent")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "SESSION_INVALID"},
+        )
+
+    response.headers["Cache-Control"] = "no-store"
+    set_session_cookie(
+        response,
+        settings,
+        encode_session_token(new_token),
+        session.absolute_expires_at,
+    )
+    return SessionResponse(
+        authenticated=True,
+        account_id=str(session.account_id),
+        csrf_token=derive_csrf_token(secret, new_token),
+        expires_at=session.absolute_expires_at,
+        idle_expires_at=session.idle_expires_at,
     )
 
 
