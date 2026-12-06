@@ -7,11 +7,29 @@ const allowedPaths = new Set([
   "auth/oidc/start",
   "auth/oidc/callback",
   "auth/session",
+  "auth/renew",
   "auth/logout",
   "me",
   "me/organisations",
 ]);
-const allowedMethods = new Set(["GET", "POST"]);
+const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const tenantInventoryAccessPath = new RegExp(
+  `^organisations/${uuid}/inventory/access$`,
+  "i",
+);
+const tenantInventoryRecordPath = new RegExp(
+  `^organisations/${uuid}/(sites|assets)(/${uuid}(/(archive|restore))?)?$`,
+  "i",
+);
+const allowedMethods = new Set(["GET", "POST", "PATCH"]);
+
+function isAllowedPath(route: string): boolean {
+  return (
+    allowedPaths.has(route) ||
+    tenantInventoryAccessPath.test(route) ||
+    tenantInventoryRecordPath.test(route)
+  );
+}
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];
 const responseHeaders = ["cache-control", "content-type", "retry-after", "x-request-id"];
 
@@ -51,7 +69,7 @@ function trustedRedirectTarget(
 async function proxy(request: NextRequest, context: RouteContext): Promise<NextResponse> {
   const { path } = await context.params;
   const route = path.join("/");
-  if (!allowedPaths.has(route) || !allowedMethods.has(request.method)) {
+  if (!isAllowedPath(route) || !allowedMethods.has(request.method)) {
     return NextResponse.json({ code: "NOT_FOUND" }, { status: 404 });
   }
 
@@ -107,3 +125,4 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
 
 export const GET = proxy;
 export const POST = proxy;
+export const PATCH = proxy;
