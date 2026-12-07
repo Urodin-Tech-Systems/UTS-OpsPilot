@@ -1,10 +1,10 @@
 # Sprint 3 plan
 
 - **Status:** `IN PROGRESS / NOT APPROVED`.
-- **Date:** 2026-12-03 (original plan 2026-12-01).
+- **Date:** 2026-12-07 (original plan 2026-12-01).
 - **Baseline:** S3.0 committed at `bfedb22b50770ae25db0de9a91fc002aca1cef89`
-  and pushed to `origin/main`; S3.1/S3.2/S3.3/S3.4 changes are uncommitted in
-  the worktree.
+  on `main`; S3.1-S3.4 are committed on `release/0.2a-verification` at
+  `3860273` (pull request #1, still draft).
 - **Release effect:** Release 0.2A remains **NOT READY**. This plan sequences
   work; it does not approve any gate.
 
@@ -24,20 +24,21 @@ ready. The plan is deliberately gate-first:
 
 | Item | State |
 |---|---|
-| Branch/base | `main` at `bfedb22`; S3.1-S3.4 changes uncommitted in the worktree. |
+| Branch/base | `main` at `bfedb22`; S3.1-S3.4 committed on `release/0.2a-verification` (`3860273`), PR #1 draft. |
 | Identity/session implementation | Present, non-production only; unapproved. |
-| Session rotation API | **IMPLEMENTED / LOCAL EVIDENCE / UNCOMMITTED**; `POST /api/v1/auth/renew`, API tests and browser rotation test pass locally. |
-| Tenant authorization wiring | **IMPLEMENTED / LOCAL EVIDENCE / UNCOMMITTED**; `GET /api/v1/organisations/{organisation_id}/inventory/access` uses `authorize_organisation()` and is covered by API and browser tests. |
-| Route-to-permission register | **LOCAL EVIDENCE / PENDING REVIEW**; see [ROUTE-PERMISSION-REGISTER.md](../quality/ROUTE-PERMISSION-REGISTER.md). |
-| Browser E2E | **IMPLEMENTED / LOCAL EVIDENCE / UNCOMMITTED; CI JOB UNRUN; QA REVIEW OPEN**; Playwright harness and OIDC stub; `43 passed` locally on 2026-12-06 (29 auth/tenant + 14 inventory), including `E2E-ERROR-002`. |
-| Inventory Core DB/API | **IMPLEMENTED / LOCAL EVIDENCE / UNCOMMITTED; REVIEW OPEN**; migration, store and routes pass local tests. |
-| Inventory Core UI (S3.4) | **IMPLEMENTED / LOCAL EVIDENCE / UNCOMMITTED; REVIEW OPEN**; organisation inventory page, forms, read-only/denied states and 14 browser tests across 13 IDs; reviewed screenshots in `docs/quality/evidence/s3.4/`. |
-| Deployment/proxy foundation | **IMPLEMENTED / LOCAL EVIDENCE**; Nginx local proxy, TLS and docs. Production hosting `NOT IMPLEMENTED`. |
-| CI | CI run `46661290922` passed on `bfedb22`; branch protection remains open. |
+| Session rotation API | **COMMITTED + CI EVIDENCE / REVIEW OPEN**; `POST /api/v1/auth/renew`, API tests and browser rotation test pass locally and in CI run `47622254409`. |
+| Tenant authorization wiring | **COMMITTED + CI EVIDENCE / REVIEW OPEN**; `GET /api/v1/organisations/{organisation_id}/inventory/access` uses `authorize_organisation()` and is covered by API and browser tests. |
+| Route-to-permission register | **COMMITTED / PENDING REVIEW**; see [ROUTE-PERMISSION-REGISTER.md](../quality/ROUTE-PERMISSION-REGISTER.md). |
+| Browser E2E | **COMMITTED + CI EVIDENCE; QA REVIEW OPEN**; Playwright harness and OIDC stub; `43 passed (1.9m)` in CI run `47622254409` (29 auth/tenant + 14 inventory), including `E2E-ERROR-002`. |
+| Inventory Core DB/API | **COMMITTED + CI EVIDENCE; REVIEW OPEN**; migration, store and routes pass local and CI tests. |
+| Inventory Core UI (S3.4) | **COMMITTED + CI EVIDENCE; REVIEW OPEN**; organisation inventory page, forms, read-only/denied states and 14 browser tests across 13 IDs; reviewed screenshots in `docs/quality/evidence/s3.4/`. |
+| Deployment/proxy foundation | **COMMITTED (LOCAL EVIDENCE)**; Nginx local proxy, TLS and docs. Production hosting `NOT IMPLEMENTED`. |
+| CI | Run `47622254409` passed all three jobs on `3860273`; branch protection remains open. |
 | Independent review | Security, Database, Backend/API and QA closure remain open. |
 
-Fresh local evidence on 2026-12-06 against the uncommitted S3.1/S3.2/S3.3/S3.4
-worktree plus remediation: default backend suite `118 passed, 43 skipped`;
+Fresh local evidence on 2026-12-06 against the S3.1/S3.2/S3.3/S3.4 worktree
+plus remediation (now committed): default backend suite `118 passed, 43
+skipped`;
 inventory API and constraint mapping `22 passed`; inventory store/DB `5 passed`
 (including both deterministic site-lock serialisation tests);
 tenant RLS suite `6 passed`; identity database suite `32 passed`; browser E2E
@@ -45,12 +46,14 @@ tenant RLS suite `6 passed`; identity database suite `32 passed`; browser E2E
 lint and frontend lint/typecheck/build passed. Nginx local `nginx -t` passed and
 health/readiness returned `200`. The E2E runner now pins
 `ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, waits on real database
-queries and fails the run with container logs on error. A CI `Browser E2E
-checks` job was added on 2026-12-06 but has not run. Historical 2026-11-30
+queries and fails the run with container logs on error. The CI `Browser E2E
+checks` job ran green on 2026-12-06 (run `47622254409`, `43 passed (1.9m)`).
+Historical 2026-11-30
 evidence remains `78 passed, 34 skipped`, `29 passed` and `5 passed`. See
 [QA-001](../quality/QA-001-test-strategy.md) and the
 [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md). These
-are local results for an unreviewed worktree, not CI or release approval.
+are local and CI results for an unreviewed implementation, not independent
+review or release approval.
 
 ## 3. Increment order
 
@@ -245,22 +248,23 @@ S3.1 Identity/session gate closure ---- S3.2 Browser E2E foundation
 ```
 
 S3.2 now covers the rotation and tenant-authorization flows because S3.1-A/B
-exist in the uncommitted worktree. The evidence remains local and uncommitted.
+are committed on the release branch. The evidence is local and CI, not
+independent review.
 
 ## 5. Now-unblocked versus gate-blocked work
 
 | Work | Status | Reason |
 |---|---|---|
 | Documentation index, gate reconciliation, command catalogue | **Unblocked, present** | Documentation only. |
-| CI workflow | **CI EVIDENCE (bfedb22)** | Run `46661290922` passed both jobs on `bfedb22`; it does not cover the uncommitted S3.1-S3.4 work. Branch protection/review settings remain open. |
-| Browser E2E harness | **Implemented locally, uncommitted** | Playwright + OIDC stub; `43 passed` locally (29 auth/tenant + 14 inventory); CI job added but unrun; QA review open. |
-| Inventory design and implementation | **Implemented locally, uncommitted** | Migration `0005`, store/API, tests and the S3.4 UI exist and pass local checks; independent Database/Backend/Security/QA review and CI evidence are open. |
-| Inventory schema/API | **Implemented locally, uncommitted** | Migration/store/routes and tests pass locally; independent review and CI open. |
-| Inventory UI | **Implemented locally, uncommitted** | Inventory page and 14 browser tests across 13 IDs pass locally; reviewed screenshots captured; S3.3 review and QA review open. |
-| Nginx reverse-proxy foundation | **Implemented locally, uncommitted** | Local TLS/headers/routing verified; production TLS/DNS `NOT IMPLEMENTED`. |
+| CI workflow | **CI VERIFIED (`3860273`)** | Run `47622254409` passed all three jobs on `3860273`; branch protection/review settings remain open. |
+| Browser E2E harness | **Committed, CI-verified** | Playwright + OIDC stub; `43 passed (1.9m)` in CI (29 auth/tenant + 14 inventory); QA review open. |
+| Inventory design and implementation | **Committed, CI-verified** | Migration `0005`, store/API, tests and the S3.4 UI exist and pass local/CI checks; independent Database/Backend/Security/QA review open. |
+| Inventory schema/API | **Committed, CI-verified** | Migration/store/routes and tests pass locally and in CI; independent review open. |
+| Inventory UI | **Committed, CI-verified** | Inventory page and 14 browser tests across 13 IDs pass locally and in CI; reviewed screenshots captured; S3.3 review and QA review open. |
+| Nginx reverse-proxy foundation | **Committed (local evidence)** | Local TLS/headers/routing verified; production TLS/DNS `NOT IMPLEMENTED`. |
 | Central hosting / geographic recovery / customer-hosted / managed support | **Design only** | ADR/direction recorded; infrastructure and implementation `NOT IMPLEMENTED`. |
-| Session renewal route | **Implemented locally, uncommitted** | API and browser tests pass; commit and independent review required. |
-| Tenant authorization route | **Implemented locally, uncommitted** | API and browser tests pass; commit and independent review required. |
+| Session renewal route | **Committed, CI-verified** | API and browser tests pass; independent review required. |
+| Tenant authorization route | **Committed, CI-verified** | API and browser tests pass; independent review required. |
 | Live provider/production deployment | **Blocked** | Provider, hosting, budget, DPA/residency and production-risk decisions. |
 | Platform Control Plane implementation | **Blocked** | Mandatory identity/session review sequence; not Sprint 3 scope. |
 

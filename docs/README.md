@@ -1,9 +1,10 @@
 # OpsPilot documentation
 
 This directory is the entry point for OpsPilot engineering, security, quality,
-operations and product documentation. It describes the repository at `bfedb22`
-plus the uncommitted S3.1-S3.4 local work, the local Nginx foundation and the
-2026-12-03 local test evidence.
+operations and product documentation. It describes the repository at `3860273`
+on branch `release/0.2a-verification` (pull request #1, still draft), including
+the Inventory Core API/UI, the local Nginx foundation and the 2026-12-03 to
+2026-12-07 local and CI evidence.
 It does not change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
 
 ## Documentation rules
@@ -130,16 +131,17 @@ These are open and must not be inferred as complete:
 
 - Route-to-permission register now includes inventory API and web routes but is
   not independently reviewed.
-- Browser E2E exists as local, uncommitted evidence (`43 passed` on 2026-12-06,
-  including 14 inventory tests across 13 IDs and `E2E-ERROR-002` database-outage
-  recovery); reviewed screenshots exist under `docs/quality/evidence/s3.4/`, but
-  no full sanitized report, green CI browser run or QA acceptance exists.
+- Browser E2E exists as committed, CI-verified evidence (`43 passed (1.9m)` in
+  run `47622254409`, including 14 inventory tests across 13 IDs and
+  `E2E-ERROR-002` database-outage recovery); reviewed screenshots exist under
+  `docs/quality/evidence/s3.4/`, but no sanitized evidence-retention decision or
+  QA acceptance exists.
 - No independent Security, Database, Backend/API or QA approval of the current
   identity/session or Inventory Core implementation.
 - No selected production identity provider, hosting topology/region, migration
   runner, secret store, backup destination, retention, RPO or RTO.
-- Inventory Core DB/API and UI are implemented locally but uncommitted and
-  unreviewed.
+- Inventory Core DB/API and UI are implemented and committed on the release
+  branch but not independently reviewed.
 - No background worker, object storage abstraction or central monitoring.
 - No geographic failover/failback, customer-hosted/hybrid packaging or managed
   support capability.

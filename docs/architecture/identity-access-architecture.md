@@ -1,6 +1,6 @@
 # Identity and access architecture
 
-**Status:** Technical baseline selected for non-production implementation under AI Operations Director delegation (MD, 2026-11-26); provider selection remains pending. The Managing Director has approved the Platform Control Plane as a first-class Release 0.2 component (ADR-006); this document now reconciles platform, organisation, and future MSP authority. The uncommitted worktree implements the identity/session boundary described below; migrations `0003_identity_session_foundation.sql` and `0004_oidc_transaction_store.sql` are present but remain **unapproved** until independent review. The superseded draft `0003_identity_control_plane.sql` is archived unapproved and is not executed. Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**; its findings are reviewer opinions, not implementation facts, and confer no approval.  
+**Status:** Technical baseline selected for non-production implementation under AI Operations Director delegation (MD, 2026-11-26); provider selection remains pending. The Managing Director has approved the Platform Control Plane as a first-class Release 0.2 component (ADR-006); this document now reconciles platform, organisation, and future MSP authority. The identity/session boundary described below is committed on `release/0.2a-verification` (PR #1, draft); migrations `0003_identity_session_foundation.sql` and `0004_oidc_transaction_store.sql` remain **unapproved** until independent review. The superseded draft `0003_identity_control_plane.sql` is archived unapproved and is not executed. Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**; its findings are reviewer opinions, not implementation facts, and confer no approval.  
 **Date:** 2026-11-26  
 **Scope:** OIDC, browser sessions, local accounts and memberships, platform versus organisation RBAC, PostgreSQL tenant context, and audit for the Next.js + FastAPI + PostgreSQL modular monolith.
 
@@ -318,7 +318,7 @@ Consequences recorded here:
 
 ## Release 0.2A architecture closure proposal
 
-**Status:** Proposed for independent review and Managing Director approval. The boundary is implemented in the uncommitted worktree (migration `0003_identity_session_foundation.sql` and the auth module) but remains **unapproved**; no additional migration or application code is authorized.
+**Status:** Proposed for independent review and Managing Director approval. The boundary is committed on `release/0.2a-verification` (PR #1, draft; migration `0003_identity_session_foundation.sql` and the auth module) but remains **unapproved**; no additional migration or application code is authorized.
 
 ### Identity resolution recommendation
 

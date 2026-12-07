@@ -36,9 +36,9 @@ Environment terms are defined in [the documentation index](../README.md#environm
 | `CMD-TEST-003` | Run tenant RLS integration suite | Linux/Docker or migrated PostgreSQL | `TESTED` (2026-12-06) |
 | `CMD-TEST-004` | Run identity/session database suite | Linux/Docker; disposable container | `TESTED` (2026-12-06) |
 | `CMD-TEST-005` | Run web lint/typecheck/build | `apps/web`, Node.js/npm | `TESTED` (2026-12-06) |
-| `CMD-TEST-006` | Run disposable browser E2E stack and Playwright suite | Windows host, Docker + Node.js | `TESTED` (2026-12-06, local/uncommitted) |
-| `CMD-TEST-007` | Run inventory store/DB integration suite | Linux/Docker; migrated disposable database | `TESTED` (2026-12-06, local/uncommitted) |
-| `CMD-PROXY-001` | Build, validate and run local Nginx proxy | Windows host, Docker CLI | `TESTED` (2026-12-02, local/uncommitted) |
+| `CMD-TEST-006` | Run disposable browser E2E stack and Playwright suite | Windows host, Docker + Node.js | `TESTED` (2026-12-06 local; 2026-12-06 CI) |
+| `CMD-TEST-007` | Run inventory store/DB integration suite | Linux/Docker; migrated disposable database | `TESTED` (2026-12-06/07 local; CI) |
+| `CMD-PROXY-001` | Build, validate and run local Nginx proxy | Windows host, Docker CLI | `TESTED` (2026-12-02 local) |
 | `CMD-CI-001` | Reproduce the CI backend and frontend checks | Ubuntu runner / WSL2 Ubuntu | `TESTED` (CI run `46661290922`, `bfedb22`) |
 
 ## Local environment
@@ -291,7 +291,8 @@ docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /mi
   `0005_inventory_core` is recorded.
 - **Classification:** schema migration; one-time for a fresh database.
 - **Risks / state changes:** creates schema and policies. Inventory API
-  implementation is uncommitted and under review; do not apply to production.
+  implementation is committed on the release branch and under review; do not
+  apply to production.
 - **Failure / recovery:** stop on the first error; verify prerequisite ledger and
   role separation, then use forward correction or an approved restore. Do not
   insert the ledger entry by hand.
@@ -329,8 +330,9 @@ uv run pytest -q
 - **Failure / recovery:** inspect the first failure; do not deselect tests to
   obtain green output. Record the command, commit, environment and result.
 - **Verification:** `TESTED` on 2026-12-06: `118 passed, 43 skipped` against the
-  uncommitted S3.1-S3.4 worktree plus remediation, in a Linux container because
-  Windows Application Control blocks a SQLAlchemy extension. Historical
+  S3.1-S3.4 worktree plus remediation (now committed), in a Linux container
+  because Windows Application Control blocked a SQLAlchemy extension at that
+  time. The same suite passed in CI run `47622254409`. Historical
   2026-11-30 evidence remains `78 passed, 34 skipped`.
 - **Related:** [QA-001](../quality/QA-001-test-strategy.md), [Local setup](README.md).
 
@@ -443,9 +445,10 @@ uv run pytest tests/test_inventory_database.py -q
 - **Failure / recovery:** check that roles and migrations are applied and that the
   runtime URL is not a superuser or `BYPASSRLS` role; do not bypass RLS or use an
   admin role for the store connection to make it pass.
-- **Verification:** `TESTED` on 2026-12-06: `3 passed` in the Linux verify
-  container, including the archived-site asset-restore guard. Local/uncommitted;
-  not independent review.
+- **Verification:** `TESTED` on 2026-12-06 and 2026-12-07: `5 passed` against a
+  migrated disposable PostgreSQL, including the archived-site asset-restore
+  guard and both serialisation directions. Also executed in CI run
+  `47622254409`. Not independent review.
 - **Related:** [Inventory design](../product/INVENTORY-CORE-DESIGN.md),
   [QA-001](../quality/QA-001-test-strategy.md).
 
@@ -521,12 +524,12 @@ powershell -ExecutionPolicy Bypass -File scripts/e2e/run-e2e.ps1
 - **Failure / recovery:** rerun with `-Keep`, inspect `docker logs
   opspilot-e2e-api` and `docker logs opspilot-e2e-db`, fix the stack, then rerun
   the cleanup path. Do not deselect failing tests to obtain green output.
-- **Verification:** `TESTED` on 2026-12-06: `43 passed` (29 auth/tenant + 14
-  inventory, including `E2E-ERROR-002` in `20.7s`) against the uncommitted
-  S3.1-S3.4 worktree plus remediation. The runner uses a pinned
+- **Verification:** `TESTED` on 2026-12-06 locally and in CI run `47622254409`
+  on commit `3860273`: `43 passed (1.9m)` (29 auth/tenant + 14 inventory,
+  including `E2E-ERROR-002`). The runner uses a pinned
   `ghcr.io/astral-sh/uv:python3.13-bookworm-slim` image, real database readiness
-  queries and container logs on failure. A CI `Browser E2E checks` job was added
-  on 2026-12-06 but has not run. Local evidence only; not CI and not
+  queries and container logs on failure. Implementation evidence only; not
+  independent QA review.
   independently reviewed.
 - **Related:** [Browser E2E plan](../quality/BROWSER-E2E-PLAN.md),
   [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
@@ -563,7 +566,7 @@ powershell -ExecutionPolicy Bypass -File scripts/proxy/run-nginx.ps1
   `-Stop` before retrying.
 - **Verification:** `TESTED` on 2026-12-02 locally: image built, `nginx -t`
   passed, HTTP/HTTPS health and API readiness `200`, security headers present.
-  Local/uncommitted.
+  Committed in `aa74d2f`; no CI job exercises Nginx.
 - **Related:** [ADR-007](../architecture/ADR-007-nginx-reverse-proxy.md),
   [deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md).
 
@@ -599,9 +602,9 @@ npm --prefix apps/web run build
 - **Failure / recovery:** inspect the job log; fix the workflow or source. Do not
   skip a failing database suite to make the pipeline green.
 - **Verification:** `TESTED` by CI run `46661290922` on commit `bfedb22`, where
-  both the backend and frontend jobs passed. This is CI evidence for that commit
-  only; it does not cover the uncommitted S3.1-S3.4 work. See
-  [CI.md](../operations/CI.md) for the workflow and its limitations.
+  both the backend and frontend jobs passed, and by run `47622254409` on
+  `3860273`, where all three jobs passed. Each run is evidence only for its own
+  commit. See [CI.md](../operations/CI.md) for the workflow and its limitations.
 - **Related:** [CI.md](../operations/CI.md), [QA-001](../quality/QA-001-test-strategy.md).
 
 ## Operational runbooks

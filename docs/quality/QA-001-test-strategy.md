@@ -127,7 +127,7 @@ Clarification: the supplied MD declaration confirms release completion/publicati
 
 ### Browser E2E evidence rule
 
-Browser E2E criteria (`WEB-01`, `WEB-02`, `PCP-WEB-01`, `PCP-WEB-02`) are satisfied only by executed browser evidence recorded as **PASS** with fixture IDs, command, and sanitized evidence path. **BLOCKED and NOT VERIFIED evidence can never be represented as PASS**, in any summary row, gate statement, or release note. The R0.1 browser criterion remains **BLOCKED** (computer-use URL policy). A local R0.2 browser E2E run occurred on 2026-12-06 (`43 passed`: 29 auth/tenant + 14 inventory, including desktop and mobile accessibility and `E2E-ERROR-002` database-outage recovery), but it is uncommitted, retains only reviewed screenshots rather than a sanitized full evidence package, and QA has not accepted it. It is therefore not a `PASS` for `WEB-01`, `WEB-02`, `PCP-WEB-01` or `PCP-WEB-02`. Passing non-browser checks — HTTP 200 on the readiness proxy, `next build`, lint/typecheck/audit — do not cover the browser gate and must not be aggregated into it.
+Browser E2E criteria (`WEB-01`, `WEB-02`, `PCP-WEB-01`, `PCP-WEB-02`) are satisfied only by executed browser evidence recorded as **PASS** with fixture IDs, command, and sanitized evidence path. **BLOCKED and NOT VERIFIED evidence can never be represented as PASS**, in any summary row, gate statement, or release note. The R0.1 browser criterion remains **BLOCKED** (computer-use URL policy). A R0.2 browser E2E run occurred locally on 2026-12-06 (`43 passed`: 29 auth/tenant + 14 inventory, including desktop and mobile accessibility and `E2E-ERROR-002` database-outage recovery), and the same suite passed in CI run `47622254409` on commit `3860273` (`43 passed (1.9m)`). It retains only reviewed screenshots rather than a sanitized full evidence package, and QA has not accepted it. It is therefore not a `PASS` for `WEB-01`, `WEB-02`, `PCP-WEB-01` or `PCP-WEB-02`. Passing non-browser checks — HTTP 200 on the readiness proxy, `next build`, lint/typecheck/audit — do not cover the browser gate and must not be aggregated into it.
 
 ## Release 0.2 security acceptance matrix (planning baseline)
 
@@ -206,11 +206,12 @@ directions. A local tenant browser run on 2026-12-06 exercised `WEB-01`/`WEB-02`
 flows and the Inventory Core UI (`43 passed`: 29 auth/tenant + 14 inventory,
 including `E2E-PROXY-001` for allowlist, spoofed headers, `Set-Cookie`
 preservation and CORS absence, and `E2E-ERROR-002` for a database outage with
-safe `503` responses and recovery), but it is uncommitted and not accepted.
+safe `503` responses and recovery). The same suite passed in CI run
+`47622254409` on `3860273` (`43 passed (1.9m)`), but QA has not accepted it.
 Reviewed screenshots are retained under `docs/quality/evidence/s3.4/`; full
-sanitized evidence, a green CI browser run and QA acceptance remain outstanding.
-Multiple simultaneous `Set-Cookie` headers remain unexercised. A CI
-`Browser E2E checks` job was added on 2026-12-06 but has not run.
+sanitized evidence, a sanitized evidence-retention decision and QA acceptance
+remain outstanding.
+Multiple simultaneous `Set-Cookie` headers remain unexercised.
 `PCP-WEB-01`/`PCP-WEB-02` remain `NOT IMPLEMENTED / NOT VERIFIED`
 because no platform routes exist.
 

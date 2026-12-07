@@ -1,6 +1,6 @@
 # Release 0.2A Architecture Closure
 
-**Status: NOT READY for Release 0.2 implementation or acceptance. This verdict is explicitly retained (not cleared, softened, or superseded) by the 2026-11-26 reconciliation described below.** This closure record was originally written as design-only on 2026-11-24 and corrected on 2026-11-26 after repository inspection. At that 2026-11-26 snapshot the worktree contained a **partial, unapproved** Release 0.2 implementation: auth configuration fields, a tenant-context helper, a draft migration `0003_identity_control_plane.sql`, an init-script auth role, Compose/`.env.example` auth credential plumbing, a Next.js auth workspace, and a same-origin API proxy; at that time there was no OIDC flow, session HTTP implementation, permission enforcement, platform schema, or working authenticated API. See the 2026-12-06 reconciliation below for the current worktree state. The Managing Director (MD) has approved the Platform Control Plane as a first-class Release 0.2 component; platform implementation has not started. MD retains final release authority.
+**Status: NOT READY for Release 0.2 implementation or acceptance. This verdict is explicitly retained (not cleared, softened, or superseded) by the 2026-11-26 reconciliation described below.** This closure record was originally written as design-only on 2026-11-24 and corrected on 2026-11-26 after repository inspection. At that 2026-11-26 snapshot the worktree contained a **partial, unapproved** Release 0.2 implementation: auth configuration fields, a tenant-context helper, a draft migration `0003_identity_control_plane.sql`, an init-script auth role, Compose/`.env.example` auth credential plumbing, a Next.js auth workspace, and a same-origin API proxy; at that time there was no OIDC flow, session HTTP implementation, permission enforcement, platform schema, or working authenticated API. See the 2026-12-07 reconciliation below for the current state. The Managing Director (MD) has approved the Platform Control Plane as a first-class Release 0.2 component; platform implementation has not started. MD retains final release authority.
 
 **Current gate status:** see [RELEASE-0.2A-GATE-RECONCILIATION.md](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md) for the current gate register and the reconciliation of the non-production audit acceptance with the retained NOT READY verdict.
 
@@ -8,20 +8,21 @@
 
 **Reconciliation 2026-11-30 (historical state; verdict unchanged):** the worktree now contains a fuller but still **unapproved** Release 0.2A identity/session implementation: provider-neutral OIDC Authorization Code + PKCE, PostgreSQL-backed opaque sessions with rotation/revocation, CSRF and Origin enforcement, `GET /api/v1/auth/session`, `POST /api/v1/auth/logout`, `GET /api/v1/me`, `GET /api/v1/me/organisations`, a Next.js proxy, migrations `0003_identity_session_foundation.sql` and `0004_oidc_transaction_store.sql`, and opt-in disposable-PostgreSQL tests. The draft `0003_identity_control_plane.sql` described in the body below is **archived unapproved** at `docs/architecture/archive/0003_identity_control_plane.unapproved.sql` and is not executed. No platform schema or platform API exists, no real identity provider is selected, and no independent review has approved this boundary. The body below is retained as the historical 2026-11-26 record; its statements about "no OIDC flow" and "0003" refer to that historical snapshot. **Release 0.2A remains NOT READY.**
 
-**Reconciliation 2026-12-06 (local only; verdict unchanged):** the uncommitted
-worktree now adds `POST /api/v1/auth/renew`, a tenant-scoped
+**Reconciliation 2026-12-07 (committed; verdict unchanged):** the release
+branches now commit `POST /api/v1/auth/renew`, a tenant-scoped
 `GET /api/v1/organisations/{organisation_id}/inventory/access` route, the
 Inventory Core `0005` migration with sites/assets routes, the S3.4 organisation
 inventory web experience, a local Nginx reverse-proxy foundation, a
-Playwright/Chromium browser harness and a deterministic OIDC stub. Local checks
-on 2026-12-06 passed (default suite `118 passed, 43 skipped`; inventory API and
+Playwright/Chromium browser harness and a deterministic OIDC stub
+(`release/0.2a-verification` at `3860273`, PR #1 still draft). Local checks on
+2026-12-06/07 passed (default suite `118 passed, 43 skipped`; inventory API and
 constraint mapping `22 passed`; inventory store/DB `5 passed`, including both
-directions of the site-lock race; identity database
-`32 passed`; tenant RLS `6 passed`; browser E2E `43 passed`, including 14
-inventory tests (13 IDs) and `E2E-ERROR-002`; Nginx health/readiness `200`).
-These are local, uncommitted results; they are not CI evidence for a reviewed
-commit, no independent review has accepted them, and **Release 0.2A remains NOT
-READY.**
+directions of the site-lock race; identity database `32 passed`; tenant RLS
+`6 passed`; browser E2E `43 passed`; Nginx health/readiness `200`). GitHub
+Actions run [`47622254409`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/47622254409)
+passed all three jobs on `3860273`, including `43 passed (1.9m)` in the browser
+job. These are implementation results; no independent review has accepted them,
+and **Release 0.2A remains NOT READY.**
 
 ## Closure summary
 
@@ -166,7 +167,7 @@ Legacy `identity_subject` is never assumed to be OIDC `sub`; migrate only with i
 
 The detailed test matrix is in [QA-001](../quality/QA-001-test-strategy.md). Unit, API integration, real-PostgreSQL integration using non-bypass runtime roles, security-negative, deterministic browser E2E and operational/fault tests are distinct layers. Each test records fixture IDs, command, sanitized evidence path and PASS/FAIL/BLOCKED/NOT VERIFIED. Required cases include unauthenticated and malformed sessions; state/nonce/PKCE, issuer/audience/signature failures; unknown/duplicate/disabled identity; expiry/revocation; CSRF; forged organization selectors; cross-tenant read/write; membership removal during session; privilege escalation; connection reuse; missing/malformed context; audit-store failure; redaction; browser login/logout/expiry/outage; and migration interruption/restore. Exact outcomes are asserted in QA-001. Release gate requires every protected route mapped to a named permission and test, zero unresolved Critical/High, no secrets in logs, complete migration/catalog evidence and passing browser E2E.
 
-**Browser E2E gate rule (added 2026-11-26; historical note):** browser E2E is satisfied only by executed browser evidence recorded as PASS with fixture IDs, command, and sanitized evidence path. **BLOCKED and NOT VERIFIED evidence can never be represented as PASS, in any summary row, gate statement, or release note.** At the time of that 2026-11-26 note, the R0.1 browser criterion remained BLOCKED (computer-use URL policy), the R0.1 QA gate remained OPEN / NOT APPROVED, and no R0.2 browser E2E execution had occurred. A later local, uncommitted browser run on 2026-12-06 passed 43 tests (29 auth/tenant + 14 inventory, including owner and mobile a11y and `E2E-ERROR-002` database-outage recovery); it is not accepted and does not change this rule. Passing non-browser checks — HTTP 200 on the readiness proxy, `next build`, lint/typecheck/audit — do not cover this gate and must not be aggregated into it.
+**Browser E2E gate rule (added 2026-11-26; historical note):** browser E2E is satisfied only by executed browser evidence recorded as PASS with fixture IDs, command, and sanitized evidence path. **BLOCKED and NOT VERIFIED evidence can never be represented as PASS, in any summary row, gate statement, or release note.** At the time of that 2026-11-26 note, the R0.1 browser criterion remained BLOCKED (computer-use URL policy), the R0.1 QA gate remained OPEN / NOT APPROVED, and no R0.2 browser E2E execution had occurred. A later browser E2E run on 2026-12-06 passed 43 tests (29 auth/tenant + 14 inventory, including owner and mobile a11y and `E2E-ERROR-002` database-outage recovery) locally and in CI run `47622254409` on `3860273`; it is not accepted and does not change this rule. Passing non-browser checks — HTTP 200 on the readiness proxy, `next build`, lint/typecheck/audit — do not cover this gate and must not be aggregated into it.
 
 ## Independent second reviews and disposition
 

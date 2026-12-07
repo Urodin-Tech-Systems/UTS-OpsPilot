@@ -150,7 +150,8 @@ sessions, CSRF and Origin validation, logout, `/api/v1/me`, and
 client settings are supplied; no identity provider is selected or deployed.
 The database includes migrations `0001`-`0005`, including the one-time OIDC
 transaction store and the Inventory Core `sites`/`assets` tables. The Inventory
-Core DB/API and organisation inventory page exist locally (uncommitted).
+Core DB/API and organisation inventory page are committed on
+`release/0.2a-verification` (PR #1, draft).
 
 Still deferred: a production identity provider, platform-administrator and
 MSP authority, organisation role redesign, invitation and self-service
@@ -161,8 +162,8 @@ release approval.
 Historical evidence on 2026-11-30: default suite `78 passed, 34 skipped`;
 identity database suite `29 passed`; tenant RLS suite `5 passed`.
 
-Fresh local evidence on 2026-12-06 against the uncommitted S3.1-S3.4
-worktree plus remediation:
+Fresh local evidence on 2026-12-06 against the S3.1-S3.4 worktree plus
+remediation (now committed as PR #1):
 
 - `pytest -q`: **118 passed, 43 skipped** in the Linux verify container. The
   skipped tests are the opt-in disposable database suites.
@@ -185,9 +186,10 @@ worktree plus remediation:
 - Local Nginx proxy: image built, `nginx -t` passed, HTTP/HTTPS health and API
   readiness `200`, security headers present.
 
-Browser end-to-end login is now exercised locally, but this is uncommitted local
-evidence, not CI evidence for a reviewed commit and not independent QA
-acceptance. Release 0.2A remains NOT READY; independent review remains required.
+Browser end-to-end login is now exercised both locally and in CI (run
+`47622254409` on `3860273`: `43 passed (1.9m)`), but this is implementation
+evidence, not independent QA acceptance. Release 0.2A remains NOT READY;
+independent review remains required.
 
 For a manual operator pass over the Inventory Core UI against the disposable
 stack, see the

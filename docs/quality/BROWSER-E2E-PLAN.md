@@ -1,16 +1,19 @@
 # Browser E2E plan
 
-- **Status:** `IMPLEMENTED / LOCAL EVIDENCE / UNCOMMITTED; QA REVIEW OPEN`.
+- **Status:** `IMPLEMENTED / LOCAL + CI EVIDENCE; QA REVIEW OPEN`.
   A Playwright harness, deterministic local OIDC fixture and synthetic fixtures
   exist. A local browser run passed `43` tests on 2026-12-06 (29 auth/tenant +
   14 inventory), including the database-outage scenario `E2E-ERROR-002`, desktop
-  and mobile accessibility checks. A CI browser job now exists but has not run.
+  and mobile accessibility checks. CI run
+  [`47622254409`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/47622254409)
+  on commit `3860273` passed the same `43` tests (`43 passed (1.9m)`) in a
+  2m50s `Browser E2E checks` job.
 - **Date:** 2026-12-06 (original plan 2026-12-01).
-- **Release effect:** The browser gate remains **BLOCKED** pending commit, a green
-  CI run or accepted sanitized evidence, sanitized evidence retention and
-  independent QA review. The local run does not satisfy `WEB-01`, `WEB-02`,
-  `PCP-WEB-01` or `PCP-WEB-02` by itself, and it does not change **Release 0.2A
-  NOT READY**.
+- **Release effect:** The browser gate is no longer blocked on execution, but it
+  still requires the committed evidence, a sanitized evidence-retention decision
+  and independent QA acceptance. The runs do not satisfy `WEB-01`, `WEB-02`,
+  `PCP-WEB-01` or `PCP-WEB-02` by themselves, and they do not change **Release
+  0.2A NOT READY**.
 
 ## Why this is a gate
 
@@ -21,10 +24,9 @@ blocked or unverified test can never be summarised as passing.
 
 The repository now has a Next.js workspace, a same-origin proxy, a tenant-scoped
 operational route, an Inventory Core web experience, a Playwright harness, a
-deterministic test-only OIDC fixture and synthetic seed data. The local run
-below is implementation evidence only: it is against uncommitted work, its raw
-artifacts are not retained as sanitized release evidence, and no independent QA
-review has accepted it.
+deterministic test-only OIDC fixture and synthetic seed data. The runs below and
+the CI runs are implementation evidence only: raw artifacts are not retained as
+sanitized release evidence, and no independent QA review has accepted them.
 
 ## Recommended tooling
 
@@ -179,10 +181,12 @@ scenarios.
   strict mode because Next.js also renders a `role="alert"` route announcer. The
   locator is now scoped to the sign-in alert; the product message already warned
   that the account may be disabled or unprovisioned.
-- **Evidence status:** local/uncommitted. Raw traces remain under the gitignored
-  `apps/web/test-results/` and `apps/web/playwright-report/`; five reviewed
-  screenshots are retained under `docs/quality/evidence/s3.4/`. Raw traces are
-  not release evidence until sanitized and accepted by QA.
+- **Evidence status:** committed on `release/0.2a-verification` and CI-verified
+  by run `47622254409` (`43 passed (1.9m)`, 2m50s job). Raw traces remain under the
+  gitignored `apps/web/test-results/` and `apps/web/playwright-report/`; the CI
+  job uploads them as a seven-day artefact. Five reviewed screenshots are
+  retained under `docs/quality/evidence/s3.4/`. Raw traces are not release
+  evidence until sanitized and accepted by QA.
 
 | ID | Local status | Notes |
 |---|---|---|

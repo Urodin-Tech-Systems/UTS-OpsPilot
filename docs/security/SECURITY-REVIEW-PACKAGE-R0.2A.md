@@ -5,8 +5,9 @@ approval, not a QA approval, and not a release acceptance. Release 0.2A remains
 **NOT READY** until an independent reviewer records a verdict and the Managing
 Director retains final release authority.
 
-**Date:** 2026-11-30
-**Scope:** the uncommitted identity/session slice in the worktree
+**Date:** 2026-12-07 (original package 2026-11-30)
+**Scope:** the identity/session and Inventory Core slice committed on
+`release/0.2a-verification` at `3860273` (pull request #1, draft)
 **Base:** `02c5cb8` (Release 0.1)
 **Current gate register:** [Release 0.2A gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md)
 
@@ -88,11 +89,11 @@ were removed; no persistent database was modified.
 
 ## 5. Known limitations and open questions for the reviewer
 
-1. **Session rotation is wired locally but uncommitted.** `POST
-   /api/v1/auth/renew` now exposes `AuthStore.rotate_session` with session,
-   Origin and CSRF checks, and API/browser tests pass locally. It still requires
-   commit, fresh CI and independent review; determine whether the contract is
-   acceptable for 0.2A.
+1. **Session rotation is committed and CI-verified, but unreviewed.** `POST
+   /api/v1/auth/renew` exposes `AuthStore.rotate_session` with session,
+   Origin and CSRF checks. API and browser tests pass locally and in CI run
+   `47622254409`; independent review is still required; determine whether the
+   contract is acceptable for 0.2A.
 2. **OIDC state is not additionally bound to a browser cookie.** Single-use
    state and code delivery only to the app callback mitigate login CSRF; assess
    whether a pre-session browser-bound state cookie is required.

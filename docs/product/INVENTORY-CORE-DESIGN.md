@@ -16,22 +16,23 @@
 
 | Component | Location | Status |
 |---|---|---|
-| Migration (sites, assets, RLS, grants) | `infra/db/migrations/0005_inventory_core.sql` | `IMPLEMENTED / LOCAL EVIDENCE / REVIEW OPEN` |
-| Store/service layer | `apps/api/opspilot_api/inventory_store.py` | `IMPLEMENTED / LOCAL EVIDENCE / REVIEW OPEN` |
-| API routes | `apps/api/opspilot_api/inventory.py` | `IMPLEMENTED / LOCAL EVIDENCE / REVIEW OPEN` |
-| Wiring | `apps/api/opspilot_api/main.py`, `dependencies.py` | `IMPLEMENTED / LOCAL EVIDENCE` |
-| API contract tests | `apps/api/tests/test_inventory.py`, `apps/api/tests/test_inventory_integrity.py` | `22 passed` locally |
-| Store/DB integration tests | `tests/test_inventory_database.py` | `3 passed` locally (opt-in) |
-| RLS catalog tests | `tests/test_database_rls.py` | Includes sites/assets; `6 passed` locally |
+| Migration (sites, assets, RLS, grants) | `infra/db/migrations/0005_inventory_core.sql` | `COMMITTED / CI-VERIFIED / REVIEW OPEN` |
+| Store/service layer | `apps/api/opspilot_api/inventory_store.py` | `COMMITTED / CI-VERIFIED / REVIEW OPEN` |
+| API routes | `apps/api/opspilot_api/inventory.py` | `COMMITTED / CI-VERIFIED / REVIEW OPEN` |
+| Wiring | `apps/api/opspilot_api/main.py`, `dependencies.py` | `COMMITTED / CI-VERIFIED` |
+| API contract tests | `apps/api/tests/test_inventory.py`, `apps/api/tests/test_inventory_integrity.py` | `22 passed` locally; included in the CI default suite |
+| Store/DB integration tests | `tests/test_inventory_database.py` | `5 passed` locally and in CI (opt-in) |
+| RLS catalog tests | `tests/test_database_rls.py` | Includes sites/assets; `6 passed` locally and in CI |
 | E2E fixture/migration | `scripts/e2e/run-e2e.ps1`, `tests/e2e/fixtures.sql` | Updated with migration 0005 and synthetic data |
-| CI migration application | `.github/workflows/ci.yml` | Applies 0005 and runs the store/database suite; CI execution pending |
-| Web/UI | `apps/web/src/app/organisations/[organisationId]/inventory/`, `apps/web/src/components/inventory/`, `apps/web/src/lib/inventory.ts` | `IMPLEMENTED / LOCAL EVIDENCE / REVIEW OPEN` (S3.4) |
-| Browser E2E | `apps/web/e2e/inventory.spec.ts` | `14 passed` locally (incl. owner and mobile a11y) |
+| CI migration application | `.github/workflows/ci.yml` | Applies migrations and runs the database suites; verified by run `47622254409` |
+| Web/UI | `apps/web/src/app/organisations/[organisationId]/inventory/`, `apps/web/src/components/inventory/`, `apps/web/src/lib/inventory.ts` | `COMMITTED / CI-VERIFIED / REVIEW OPEN` (S3.4) |
+| Browser E2E | `apps/web/e2e/inventory.spec.ts` | `14 passed` locally and in CI (incl. owner and mobile a11y) |
 | Visual evidence | `docs/quality/evidence/s3.4/` | 5 reviewed screenshots (desktop, assets, form, mobile, denied) |
 
-The implementation is uncommitted. Local test counts are from 2026-12-06 and are
-not CI results for a reviewed commit. Browser E2E covers inventory flows; the
-evidence is local and independently unreviewed.
+The implementation is committed on `release/0.2a-verification` at `3860273`
+(PR #1, draft). Local test counts are from 2026-12-06/07 and CI counts from run
+`47622254409`. Browser E2E covers inventory flows; the evidence is still
+independently unreviewed.
 
 ## 1. Purpose and approved boundary
 
@@ -60,8 +61,8 @@ Explicitly excluded from this increment:
 - hard deletion, bulk import and production data migration;
 - a general-purpose policy engine.
 
-Implementation proceeded on the uncommitted S3.1/S3.2 worktree (extended by
-S3.3/S3.4) under the
+Implementation proceeded on the S3.1/S3.2 worktree (extended by
+S3.3/S3.4, now committed on the release branch) under the
 MD-approved permission matrix. The identity/session gates in the
 [Release 0.2A reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md)
 and the schema/lifecycle/audit review items below remain **open**; local
@@ -188,7 +189,9 @@ Proposed constraints:
 5. A new or edited asset cannot be assigned to an archived site. Existing
    associations must be handled explicitly during site archival. Site validation
    takes a share lock on the site row so a concurrent site archive cannot leave
-   an active asset beneath an archived site.
+   an active asset beneath an archived site. The database suite exercises both
+   directions deterministically: an in-flight asset write blocks a site archive,
+   and an in-flight archive blocks an asset write.
 6. Restoring a site does not restore its assets. An asset cannot be restored
    while its site is archived: the API returns `409 SITE_ARCHIVED` and the
    operator must restore the site first. This preserves the invariant that an
@@ -326,9 +329,9 @@ It consumes the same-origin proxy and provides:
 The UI calls the same-origin API, preserves the session cookie and sends the CSRF
 token on unsafe methods. Hiding a button is not authorization: every action is
 re-checked by the FastAPI permission matrix. The page, components and client are
-covered by `apps/web/e2e/inventory.spec.ts` (`14 passed` locally) and reviewed
-screenshots under `docs/quality/evidence/s3.4/`. This is local, uncommitted
-evidence; independent QA review remains open.
+covered by `apps/web/e2e/inventory.spec.ts` (`14 passed` locally and in CI) and
+reviewed screenshots under `docs/quality/evidence/s3.4/`. This is
+implementation evidence, not independent review; QA review remains open.
 
 ## 7. Acceptance and test plan
 

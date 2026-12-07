@@ -1,18 +1,20 @@
 # Release 0.2A gate reconciliation
 
 - **Status:** Current reconciliation record. **Release 0.2A remains NOT READY.**
-- **Date:** 2026-12-06 (original reconciliation 2026-12-01).
-- **Baseline commit:** `bfedb22b50770ae25db0de9a91fc002aca1cef89` (S3.0), plus
-  uncommitted S3.1/S3.2/S3.3/S3.4 changes in the worktree.
-- **Baseline state:** `main`, local `main` equal to `origin/main`, tag `v0.1.0`
-  present. The worktree contains uncommitted S3.1/S3.2/S3.3/S3.4 source, tests,
-  the Inventory Core migration `0005`, the inventory web experience and
-  documentation.
-- **Scope of this reconciliation:** repository and document inspection plus the
-  local execution records of 2026-12-03 and 2026-12-06. This update records the
-  uncommitted Inventory Core API/UI, local Nginx work and the 2026-12-06
-  remediation run; it does not accept them. The S3.1-S3.4 source changes remain
-  uncommitted and are not accepted by this record.
+- **Date:** 2026-12-07 (original reconciliation 2026-12-01).
+- **Baseline commit:** `38602735214178c83a20130b75cc9d012c7bdadc` (2026-12-06) on
+  branch `release/0.2a-verification`, five commits ahead of `origin/main`.
+- **Baseline state:** The Inventory Core API/UI, migrations `0001`-`0005`, the
+  local Nginx foundation, the browser harness and the documentation are committed
+  on the release branch. PR [#1](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/1)
+  is open, **draft**, mergeable, and targets `main`; it has not been merged and
+  must stay draft. This reconciliation is a documentation-only follow-up on top
+  of `3860273`; it changes no source, test, migration or workflow file.
+- **Scope of this reconciliation:** source and document inspection, the local
+  execution records of 2026-12-03, 2026-12-06 and 2026-12-07, and GitHub Actions
+  run [`47622254409`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/47622254409).
+  The run is CI evidence for `3860273`; it is not independent review or release
+  approval.
 
 ## Bottom line
 
@@ -37,7 +39,7 @@ readiness verdict. Neither statement overwrites the other.
 | QA-001 | [QA-001](QA-001-test-strategy.md) | R0.1 QA remains OPEN / NOT APPROVED; R0.2A remains NOT READY. Historical executed checks are implementation evidence only. |
 | Architecture closure | [Release 0.2A architecture closure](../architecture/RELEASE-0.2A-ARCHITECTURE-CLOSURE.md) | Design and required controls. Its dated body contains historical snapshots; the current status is not cleared by document completion. |
 | Security package | [Security review package](../security/SECURITY-REVIEW-PACKAGE-R0.2A.md) | Prepared for independent review. It is not a security approval. |
-| Repository inspection | This document and source inspection on 2026-12-01 | Establishes file/route/command presence and absence. It does not establish runtime correctness or security acceptance. |
+| Repository inspection | This document and source inspection on 2026-12-07 | Establishes file/route/command presence and absence. It does not establish runtime correctness or security acceptance. |
 
 ## Current gate register
 
@@ -59,26 +61,26 @@ Status values are intentionally strict:
 
 | ID | Gate | Current status | Evidence / gap | Required to clear |
 |---|---|---|---|---|
-| G-01 | Base commit and worktree integrity | **VERIFIED at current baseline** | HEAD `bfedb22b50770ae25db0de9a91fc002aca1cef89`; local `main` equal to `origin/main`; tag `v0.1.0` present. The worktree contains uncommitted S3.1-S3.4 source, tests, migration `0005`, the inventory UI, screenshots and documentation. | Any later status must cite the commit under review. The `bfedb22` CI run does not cover the uncommitted changes. |
+| G-01 | Base commit and worktree integrity | **VERIFIED at current baseline** | HEAD `38602735214178c83a20130b75cc9d012c7bdadc` on `release/0.2a-verification`; branch is five commits ahead of `origin/main` and `main` is untouched; tag `v0.1.0` present. PR #1 is open, draft and mergeable. This documentation follow-up is the only worktree change. | Any later status must cite the commit under review. The `bfedb22` run `46661290922` does not cover the release branch; each new commit needs its own CI run. |
 | G-02 | Non-production implementation disposition | **ACCEPT WITH CONDITIONS, NON-PRODUCTION** | Independent dynamic audit at `ba3f198`. Conditions remain outstanding. | Explicit disposition of every audit condition by the accountable authority. |
-| G-03 | Backend unit/API/contract suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `46661290922` on commit `bfedb22` ran the default suite successfully. Fresh local run on 2026-12-06: `118 passed, 43 skipped` against the uncommitted S3.1-S3.4 worktree plus remediation. Windows local default collection remains blocked by Application Control, so the run used a Linux container. | Independent QA review of the CI log and a fresh CI run on the reviewed commit. |
-| G-04 | Identity/session PostgreSQL suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `46661290922` ran the identity database suite without skips. Fresh local run on 2026-12-06: `32 passed` (`RUN_IDENTITY_DATABASE_INTEGRATION=1`, disposable PostgreSQL 16), including the provisioning re-run warning test. | Fresh CI run on the reviewed commit plus independent review of fixtures and assertions. |
-| G-05 | Tenant RLS PostgreSQL suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `46661290922` ran the tenant RLS suite without skips. Fresh local run on 2026-12-06: `6 passed` as `opspilot_app` after migration `0005`; the combined RLS + Inventory Core database run was `11 passed`. | Fresh CI run on the reviewed commit plus catalog/ACL verification by the Database reviewer. |
-| G-06 | CI workflow | **CI VERIFIED FOR `bfedb22`; NEW JOBS UNVERIFIED; BRANCH PROTECTION OPEN** | CI run `46661290922` on `bfedb22`: `Backend checks` and `Frontend checks` both `success`. On 2026-12-06 the workflow gained the Inventory Core database suite in the backend no-skips gate and a new `Browser E2E checks` job. Neither change has run in GitHub Actions yet. See [CI guide](../operations/CI.md). | Push the reviewed commit, observe a green run for all three jobs, then configure required checks, branch protection and review policy. |
-| G-07 | Session rotation exposed through API | **LOCAL EVIDENCE / UNCOMMITTED** | `POST /api/v1/auth/renew` is implemented with session, Origin and session-bound CSRF checks; API tests cover rotation, old-session replay, old-CSRF invalidation and CSRF rejection. Browser `E2E-SESSION-002` passed in the 2026-12-06 local run; the disposable PostgreSQL concurrency test passed locally. | Commit, fresh CI on the reviewed commit, route-register review and independent Backend/API review. |
-| G-08 | `authorize_organisation()` wired to an operational route | **LOCAL EVIDENCE / UNCOMMITTED** | `GET /api/v1/organisations/{organisation_id}/inventory/access` calls `authorize_organisation()` with `inventory.read`, sets transaction-local tenant context from the membership row and queries the organisation under RLS. API tests cover allowed roles, missing/inactive membership, unknown role, foreign selector and database failure; browser `E2E-TENANT-002`/`003` passed in the 2026-12-06 local run. | Commit, fresh CI, independent Backend/API and Database review. |
-| G-09 | Complete route-to-permission and QA trace register | **LOCAL EVIDENCE / PENDING REVIEW** | [ROUTE-PERMISSION-REGISTER.md](ROUTE-PERMISSION-REGISTER.md) maps the current surface, including anonymous, session, tenant, proxy and inventory web routes, and now cites the 2026-12-06 browser evidence. | Commit, CI evidence and independent QA review. |
-| G-10 | Browser E2E | **LOCAL EVIDENCE / UNCOMMITTED; QA REVIEW OPEN** | Playwright `1.65.2`/Chromium harness, deterministic OIDC stub and synthetic fixtures exist. Local run on 2026-12-06: `43 passed` (29 auth/tenant + 14 inventory, including owner and mobile a11y). `E2E-ERROR-002` (database outage) executed and passed in `20.7s`: readiness `503` without credential/traceback leakage, safe session `503`, frontend "Service temporarily unavailable", and recovery after restart. A CI browser job now exists but has not run. Five reviewed screenshots are retained under `docs/quality/evidence/s3.4/`; raw traces are not retained. | Commit, a green CI browser run or reproducible sanitized evidence package, and independent QA review. |
-| G-11 | Browser/proxy cookie and header preservation | **LOCAL EVIDENCE / UNCOMMITTED (PARTIAL)** | `E2E-PROXY-001` passed: direct API denial, allowlist rejection, spoofed identity headers ignored, `Set-Cookie` preservation and no permissive CORS header. Multiple simultaneous `Set-Cookie` headers were not exercised because the API sets one session cookie. | Commit, CI/reproducible evidence, a multiple-cookie decision or test, and independent QA review. |
+| G-03 | Backend unit/API/contract suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `47622254409` on `3860273`: default suite `118 passed, 43 skipped, 1 warning in 4.19s` (the skips are the opt-in database suites, which run later in the same job). Fresh local Windows run on 2026-12-06: `118 passed, 43 skipped` in 15.51s. | Independent QA review of the CI log. A new commit requires a new run. |
+| G-04 | Identity/session PostgreSQL suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `47622254409` on `3860273` ran `tests/test_identity_database.py` without skips inside the combined database step (`43 passed in 25.23s` for RLS + identity + inventory). Fresh local run on 2026-12-07 against a disposable PostgreSQL 16: same three suites `43 passed in 75.48s` (6 RLS + 32 identity + 5 inventory). | Independent review of fixtures and assertions. A new commit requires a new run. |
+| G-05 | Tenant RLS PostgreSQL suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `47622254409` on `3860273` ran the tenant RLS suite without skips (combined step `43 passed in 25.23s`). Fresh local run on 2026-12-07 as `opspilot_app` after migration `0005`: 6 RLS tests passed in the combined `43 passed` run. | Catalog/ACL verification by the Database reviewer (G-14). |
+| G-06 | CI workflow | **CI VERIFIED FOR `3860273`; BRANCH PROTECTION OPEN** | Run [`47622254409`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/47622254409) on `3860273`: `Backend checks` (65s), `Frontend checks` (42s) and `Browser E2E checks` (2m50s) all `success`. The backend job provisioned PostgreSQL, applied migrations `0001`-`0005`, ran the database suites and failed the job if any were skipped. The browser job uploaded `browser-e2e-results.zip`. The older run `46661290922` remains scoped to `bfedb22`. | Configure required checks, branch protection and review policy in GitHub. |
+| G-07 | Session rotation exposed through API | **COMMITTED + CI EVIDENCE / REVIEW OPEN** | `POST /api/v1/auth/renew` is committed with session, Origin and session-bound CSRF checks; API tests cover rotation, old-session replay, old-CSRF invalidation and CSRF rejection. Browser `E2E-SESSION-002` passed in CI run `47622254409`; the disposable PostgreSQL rotation test passed locally on 2026-12-07. | Route-register review and independent Backend/API review. |
+| G-08 | `authorize_organisation()` wired to an operational route | **COMMITTED + CI EVIDENCE / REVIEW OPEN** | `GET /api/v1/organisations/{organisation_id}/inventory/access` calls `authorize_organisation()` with `inventory.read`, sets transaction-local tenant context from the membership row and queries the organisation under RLS. API tests cover allowed roles, missing/inactive membership, unknown role, foreign selector and database failure; browser `E2E-TENANT-002`/`003` passed in CI run `47622254409`. | Independent Backend/API and Database review. |
+| G-09 | Complete route-to-permission and QA trace register | **COMMITTED + CI EVIDENCE / PENDING REVIEW** | [ROUTE-PERMISSION-REGISTER.md](ROUTE-PERMISSION-REGISTER.md) maps the committed surface, including anonymous, session, tenant, proxy and inventory web routes, and cites the 2026-12-06 local and CI browser evidence. | Independent QA review. |
+| G-10 | Browser E2E | **COMMITTED + CI EVIDENCE; QA REVIEW OPEN** | Playwright `1.65.2`/Chromium harness, deterministic OIDC stub and synthetic fixtures are committed. CI run `47622254409` on `3860273` executed `43 passed (1.9m)` in a 2m50s job (29 auth/tenant + 14 inventory, including owner and mobile a11y). `E2E-ERROR-002` (database outage) passed in 4.9s in CI and 20.7s locally. Five reviewed screenshots are retained under `docs/quality/evidence/s3.4/`; raw traces are not release evidence. | A sanitized evidence-retention decision and independent QA acceptance. |
+| G-11 | Browser/proxy cookie and header preservation | **COMMITTED + CI EVIDENCE (PARTIAL)** | `E2E-PROXY-001` passed in CI run `47622254409`: direct API denial, allowlist rejection, spoofed identity headers ignored, `Set-Cookie` preservation and no permissive CORS header. Multiple simultaneous `Set-Cookie` headers were not exercised because the API sets one session cookie. | A multiple-cookie decision or test, and independent QA review. |
 | G-12 | Live/production identity provider | **NOT IMPLEMENTED** | No real identity provider is selected or configured. Unit evidence uses an in-process controlled issuer. | Approved provider, region, DPA/data handling, budget and production configuration; independent verification. |
 | G-13 | Independent Security review of current implementation | **OPEN** | Security review package is prepared; no approval recorded. | Fresh independent review verdict with findings dispositioned. |
 | G-14 | Independent Database review of SQL, ACLs and RLS | **OPEN** | Tests exist; no fresh approval of effective grants, function ownership and policy composition recorded. Migration `0005` adds inventory tables, composite FK, forced RLS and grants without `DELETE`. | Catalog-backed review and verdict for migrations `0001`-`0005` and role provisioning. |
 | G-15 | Independent Backend/API review | **OPEN** | Authorization/session boundary not approved. | Review of FastAPI boundary, error contracts, route protection and tenant context. |
-| G-16 | QA acceptance of executable evidence | **OPEN** | QA-001 remains OPEN/NOT APPROVED. Fresh local browser evidence exists (2026-12-06, `43 passed`, `E2E-ERROR-002` included) but has not been accepted. | QA disposition against reproducible evidence; no `BLOCKED`/`NOT VERIFIED` row converted to pass. |
-| G-17 | Inventory Core DB/API and web UI | **LOCAL EVIDENCE / UNCOMMITTED; REVIEW OPEN** | Migration `0005`, `inventory_store.py`, `inventory.py`, the S3.4 inventory page/components and tests exist. Local on 2026-12-06: API/integrity `22 passed`, RLS + store/DB `11 passed`, browser inventory `14 passed`; reviewed screenshots in `docs/quality/evidence/s3.4/`. Remediation on 2026-12-06 closed an asset-restore lifecycle hole (restoring an asset beneath an archived site now returns `409 SITE_ARCHIVED`), added a site-row share lock against a concurrent archive/asset-write race, and narrowed constraint-error mapping so only unique violations are reported as duplicate names. | Independent Database/Backend/Security/QA review, remaining field/lifecycle/audit approvals, commit and fresh CI. G-07/G-08/G-09 remain open. |
+| G-16 | QA acceptance of executable evidence | **OPEN** | QA-001 remains OPEN/NOT APPROVED. Browser evidence exists locally (2026-12-06, `43 passed`, `E2E-ERROR-002` included) and in CI (run `47622254409`, `43 passed (1.9m)`) but has not been accepted. | QA disposition against reproducible evidence; no `BLOCKED`/`NOT VERIFIED` row converted to pass. |
+| G-17 | Inventory Core DB/API and web UI | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Migration `0005`, `inventory_store.py`, `inventory.py`, the S3.4 inventory page/components and tests are committed on `release/0.2a-verification`. CI run `47622254409`: 5 inventory database tests inside the combined `43 passed`, and 14 browser inventory tests inside `43 passed (1.9m)`. Local 2026-12-07: database/concurrency suite `43 passed`, backend lint `All checks passed`, frontend lint/typecheck/build passed. The 2026-12-06 remediation closed an asset-restore lifecycle hole (`409 SITE_ARCHIVED`), added deterministic site-row locking against the archive/asset-write race, and narrowed constraint-error mapping to SQLSTATE `23505` for duplicate names. | Independent Database/Backend/Security/QA review, remaining field/lifecycle/audit approvals. G-07/G-08/G-09 remain open. |
 | G-18 | Platform Control Plane minimum foundation | **NOT IMPLEMENTED** | No platform schema, route, permission, audit or test. | The mandatory identity/session prerequisite sequence, then scoped PCP packages. |
 | G-19 | Release-owner go/no-go | **OPEN** | MD retains final release authority. | Complete gate evidence and an explicit MD disposition. |
-| G-20 | Nginx reverse proxy / deployment foundation | **LOCAL EVIDENCE / UNCOMMITTED; PRODUCTION NOT IMPLEMENTED** | Local image built, `nginx -t` passed, HTTP/HTTPS health and API readiness `200`, security headers present. Hosting, production TLS/DNS, geographic recovery and customer-hosted support are design-only. | Commit, independent Security/Operations review, production hosting/TLS decisions. |
+| G-20 | Nginx reverse proxy / deployment foundation | **COMMITTED (LOCAL EVIDENCE); PRODUCTION NOT IMPLEMENTED** | Committed in `aa74d2f` on `release/0.2a-verification`. Local image built, `nginx -t` passed, HTTP/HTTPS health and API readiness `200`, security headers present; no CI job exercises Nginx. Hosting, production TLS/DNS, geographic recovery and customer-hosted support are design-only. | Independent Security/Operations review and production hosting/TLS decisions. |
 
 ## Current implemented route surface
 
@@ -109,9 +111,10 @@ prevent the current surface from being overstated.
 | Any | `/api/v1/{allowlisted path}` | Next.js same-origin proxy | n/a | Transport only; no identity injection. |
 | GET | `/organisations/{id}/inventory` | Next.js page; upstream API enforces permissions | `inventory.read` upstream | S3.4 inventory web experience; denied state without data. |
 
-The tenant-scoped route and inventory page are present only in the uncommitted
-S3.1/S3.4 work. They are not accepted until committed, CI-verified and
-independently reviewed. The 2026-12-03 and 2026-12-06 local browser runs exercised them.
+The tenant-scoped route and inventory page are committed on
+`release/0.2a-verification` at `3860273`. They are CI-verified but not accepted
+until the remaining reviews close. The 2026-12-03 and 2026-12-06 local browser
+runs and CI run `47622254409` exercised them.
 
 ## 2026-12-03 local execution record
 
@@ -161,7 +164,34 @@ any gate.
 | R-03 | Every `IntegrityError` was reported as `duplicate_name`, including foreign-key and check violations. | **FIXED AND VERIFIED.** Only SQLSTATE `23505` maps to `409 DUPLICATE_NAME`; the composite site foreign key maps to `422 INVALID_SITE`; other constraints map to `422 CONSTRAINT_VIOLATION`. Unit tests cover each branch. |
 | R-04 | The disabled-identity browser test failed under strict-mode because Next.js also renders a `role="alert"` route announcer. The product message was already safe and specific ("account may be disabled or not yet provisioned"). | **FIXED AND VERIFIED** in the browser test; the locator is now scoped to the sign-in alert. Product behaviour unchanged. |
 | R-05 | A finer disabled-vs-unprovisioned login message would require changing the applied `auth.resolve_verified_identity` security-definer function. | **REQUIRES PRODUCT/OWNER DECISION.** The current generic message is safe and does not leak provisioning state. No applied migration was rewritten. |
-| R-06 | The Inventory Core database suite was not part of the CI no-skips gate, and the workflow had no browser job. | **IMPLEMENTED - CI EXECUTION PENDING.** The backend job now runs the inventory database suite with an admin URL; a `Browser E2E checks` job provisions a disposable PostgreSQL, deterministic OIDC stub and API, then runs Playwright. Nothing is claimed until a workflow run succeeds. |
+| R-06 | The Inventory Core database suite was not part of the CI no-skips gate, and the workflow had no browser job. | **FIXED AND CI-VERIFIED.** The backend job now provisions PostgreSQL, applies migrations `0001`-`0005` and runs the database suites with a no-skips grep gate; a `Browser E2E checks` job provisions a disposable stack and runs Playwright. Run `47622254409` on `3860273` executed both: `43 passed in 25.23s` for the database suites and `43 passed (1.9m)` for Playwright. |
+
+## 2026-12-07 independent database re-verification
+
+A fresh local run repeated the database suites against a disposable PostgreSQL
+16 Alpine container after provisioning the cluster roles and applying migrations
+`0001`-`0005`. The temporary review container was removed afterwards; the
+protected verification containers (`opspilot-api-verify`,
+`opspilot-release-verify`, `uts-opspilot-db-1`) were not started or modified.
+
+| Check | Command / environment | Result |
+|---|---|---|
+| RLS + identity + inventory database suites | `RUN_DATABASE_INTEGRATION=1 RUN_IDENTITY_DATABASE_INTEGRATION=1 RUN_INVENTORY_DATABASE_INTEGRATION=1 pytest tests/test_database_rls.py tests/test_identity_database.py tests/test_inventory_database.py -q -p no:cacheprovider` | `43 passed in 75.48s` |
+| Inventory site-lock serialisation | The two concurrency tests, repeated four times | `2 passed` on every run (2.6-3.2s) |
+| Backend lint | `uv run ruff check apps/api tests` | `All checks passed` |
+| Frontend lint/typecheck/build | `npm run lint`, `npm run typecheck`, `npm run build` in `apps/web` | Passed (Next.js 15.5.29) |
+
+GitHub Actions evidence for commit `3860273`:
+
+| Job | Result | Duration |
+|---|---|---|
+| `Backend checks` | success | 65s |
+| `Frontend checks` | success | 42s |
+| `Browser E2E checks` | success, `43 passed (1.9m)`, artifact `browser-e2e-results.zip` | 2m50s |
+
+This re-verification is implementation evidence. It does not grant independent
+Database, Security, Backend/API or QA approval and it does not change the NOT
+READY verdict.
 
 ## What the 2026-11-30 evidence does and does not prove
 

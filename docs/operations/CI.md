@@ -3,9 +3,11 @@
 - **Status:** Workflow added on 2026-12-01. CI run `46661290922` on commit
   `bfedb22` passed `Backend checks` and `Frontend checks`. On 2026-12-06 the
   backend job gained the Inventory Core database suite and a third
-  `Browser E2E checks` job was added; neither change has executed yet. The
-  recorded run predates the uncommitted S3.1-S3.4 work and does not validate it.
-  Branch protection, required checks and review settings remain open.
+  `Browser E2E checks` job was added. Run
+  [`47622254409`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/47622254409)
+  on commit `3860273` (`release/0.2a-verification`) passed all three jobs:
+  backend 65s, frontend 42s, browser job 2m50s with `43 passed (1.9m)`. Branch protection,
+  required checks and review settings remain open.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
   persistent database or request production secrets. All databases, credentials
@@ -90,8 +92,9 @@ Steps:
 ### Browser E2E checks
 
 Environment: `ubuntu-latest`, Python 3.13 with `uv`, Node.js 22, Docker and
-Chromium. Added on 2026-12-06; **not yet executed**, so no CI browser result is
-claimed.
+Chromium. Added on 2026-12-06 and executed by run `47622254409` on commit
+`3860273`: `43 passed (1.9m)` in a 2m50s job, including the database-outage
+scenario.
 
 Steps:
 
@@ -113,10 +116,10 @@ with the runner at job end.
 
 ## What is intentionally absent
 
-- **No executed CI browser result yet.** A local Playwright harness,
-  deterministic OIDC fixture and browser scenarios passed `43` tests on
-  2026-12-06 (29 auth/tenant + 14 inventory), including `E2E-ERROR-002`. The new
-  CI job must run green before that becomes CI evidence. See the
+- **CI browser evidence exists, independent acceptance does not.** Run
+  `47622254409` on `3860273` executed the Playwright suite in CI: `43 passed`
+  (29 auth/tenant + 14 inventory), including `E2E-ERROR-002`. QA has not
+  accepted it as release evidence. See the
   [browser E2E plan](../quality/BROWSER-E2E-PLAN.md).
 - **No deployment or release job.** Hosting, proxy, migration runner and
   production identity decisions remain open.
@@ -173,11 +176,11 @@ approved Linux environment.
 
 ## Required follow-up
 
-1. Record the workflow URL for run `46661290922` and treat the workflow as
-   verified only for commit `bfedb22`.
+1. Record the workflow URL for run `47622254409`, which verified commit
+   `3860273`, and keep the older `46661290922` result scoped to `bfedb22`.
 2. Decide and configure required checks/branch protection in GitHub.
-3. Push the reviewed commit and observe a green `Browser E2E checks` run; the job
-   is implemented but unverified until then.
+3. Treat the `Browser E2E checks` job as CI-verified for `3860273`; rerun it for
+   any later code change.
 4. Add a sanitized evidence-retention decision before treating CI logs or local
    browser artifacts as release evidence.
 5. Revisit the Node.js version policy; the repository does not currently pin a

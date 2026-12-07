@@ -1,6 +1,6 @@
 # UTS Platform Control Plane Architecture
 
-**Status:** Scope approved by the Managing Director for Release 0.2; architecture proposed for independent architecture/security/database/QA review. **Platform Control Plane implementation has not started.** The separate Release 0.2A identity/session boundary is implemented in the uncommitted worktree but is not approved. The superseded draft `0003_identity_control_plane.sql` is archived unapproved and is not an implementation of this document.  
+**Status:** Scope approved by the Managing Director for Release 0.2; architecture proposed for independent architecture/security/database/QA review. **Platform Control Plane implementation has not started.** The separate Release 0.2A identity/session boundary is committed on `release/0.2a-verification` (PR #1, draft) but is not approved. The superseded draft `0003_identity_control_plane.sql` is archived unapproved and is not an implementation of this document.  
 **Date:** 2026-11-26  
 **Reconciliation:** Revised 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**. That review's findings are reviewer opinions; they are distinguished from facts verified by direct repository inspection in this document set, and they confer no approval. Security, Database and QA review gates remain open.  
 **Decision record:** [ADR-006: Platform Control Plane](ADR-006-platform-control-plane.md)  

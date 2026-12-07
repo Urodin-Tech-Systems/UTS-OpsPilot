@@ -101,5 +101,5 @@ Trade-offs and limits:
 - Web-upstream `502` while Next.js was not running is expected and is not a
   proxy failure.
 
-These are local, uncommitted results. Production ingress/TLS remains `NOT
+These are committed local results. Production ingress/TLS remains `NOT
 IMPLEMENTED` and requires separate approval and environment decisions.
