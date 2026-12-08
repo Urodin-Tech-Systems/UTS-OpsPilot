@@ -1,8 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import {
+  evaluateUnsafeOrigin,
+  parsePublicOrigin,
+} from "@/lib/proxy-origin";
+
 export const dynamic = "force-dynamic";
 
 const apiBaseUrl = process.env.OPSPILOT_API_BASE_URL ?? "http://localhost:8000";
+// Public browser origin of this application. Required for unsafe requests;
+// a missing or malformed value fails closed instead of trusting Host or
+// forwarded headers (which a client can influence).
+const publicOrigin = parsePublicOrigin(process.env.OPSPILOT_PUBLIC_ORIGIN);
 const allowedPaths = new Set([
   "auth/oidc/start",
   "auth/oidc/callback",
@@ -50,8 +59,16 @@ function trustedRedirectTarget(
   location: string,
   request: NextRequest,
 ): string | null {
-  const redirect = new URL(location, request.nextUrl.origin);
-  if (redirect.origin === request.nextUrl.origin) {
+  // Resolve relative redirects against the public origin so a browser behind
+  // TLS termination stays on the configured public host. If the public origin
+  // is not configured, keep the previous internal-origin behaviour for GET
+  // flows; unsafe requests already fail closed.
+  const sameOriginBase =
+    publicOrigin.state === "configured"
+      ? publicOrigin.origin
+      : request.nextUrl.origin;
+  const redirect = new URL(location, sameOriginBase);
+  if (redirect.origin === sameOriginBase) {
     return `${redirect.pathname}${redirect.search}${redirect.hash}`;
   }
   if (route !== "auth/oidc/start") return null;
@@ -74,10 +91,16 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
   }
 
   if (request.method !== "GET") {
-    const origin = request.headers.get("origin");
-    const fetchSite = request.headers.get("sec-fetch-site");
-    if (origin !== request.nextUrl.origin || (fetchSite !== null && fetchSite !== "same-origin")) {
-      return NextResponse.json({ code: "CSRF_REJECTED" }, { status: 403 });
+    const decision = evaluateUnsafeOrigin({
+      config: publicOrigin,
+      requestOrigin: request.headers.get("origin"),
+      fetchSite: request.headers.get("sec-fetch-site"),
+    });
+    if (!decision.allowed) {
+      return NextResponse.json(
+        { code: decision.code },
+        { status: decision.status },
+      );
     }
   }
 

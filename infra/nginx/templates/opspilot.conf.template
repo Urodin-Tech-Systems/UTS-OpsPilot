@@ -1,12 +1,17 @@
 # OpsPilot reverse-proxy template.
 #
 # Rendered by the official Nginx image entrypoint using these environment
-# variables (see infra/nginx/README.md):
+# variables (see docs/deployment/DEPLOYMENT-ARCHITECTURE.md and
+# scripts/proxy/run-nginx.ps1):
 #   WEB_UPSTREAM   Next.js upstream, e.g. host.docker.internal:3000
 #   API_UPSTREAM   FastAPI upstream, e.g. host.docker.internal:8000
 #   SERVER_NAME    public server name, e.g. localhost
 #   TLS_CERT_NAME  certificate filename in /etc/nginx/certs
 #   TLS_KEY_NAME   private-key filename in /etc/nginx/certs
+#
+# The Next.js process must set OPSPILOT_PUBLIC_ORIGIN to the public browser
+# origin served here (for example https://localhost:8443). The API must trust
+# the same origin through PUBLIC_WEB_ORIGIN/TRUSTED_ORIGINS.
 #
 # Application API traffic deliberately stays on the Next.js same-origin proxy.
 # Nginx terminates TLS and forwards to Next.js; it does not bypass the backend

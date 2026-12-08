@@ -1,7 +1,8 @@
 # Release 0.2A gate reconciliation
 
 - **Status:** Current reconciliation record. **Release 0.2A remains NOT READY.**
-- **Date:** 2026-12-07 (original reconciliation 2026-12-01).
+- **Date:** 2026-12-08 (original reconciliation 2026-12-01; WEB-01 addendum
+  2026-12-08).
 - **Baseline commit:** `38602735214178c83a20130b75cc9d012c7bdadc` (2026-12-06) on
   branch `release/0.2a-verification`, ahead of `origin/main`.
 - **Baseline state:** The Inventory Core API/UI, migrations `0001`-`0005`, the
@@ -70,7 +71,7 @@ Status values are intentionally strict:
 | G-07 | Session rotation exposed through API | **COMMITTED + CI EVIDENCE / REVIEW OPEN** | `POST /api/v1/auth/renew` is committed with session, Origin and session-bound CSRF checks; API tests cover rotation, old-session replay, old-CSRF invalidation and CSRF rejection. Browser `E2E-SESSION-002` passed in CI run `47622254409`; the disposable PostgreSQL rotation test passed locally on 2026-12-07. | Route-register review and independent Backend/API review. |
 | G-08 | `authorize_organisation()` wired to an operational route | **COMMITTED + CI EVIDENCE / REVIEW OPEN** | `GET /api/v1/organisations/{organisation_id}/inventory/access` calls `authorize_organisation()` with `inventory.read`, sets transaction-local tenant context from the membership row and queries the organisation under RLS. API tests cover allowed roles, missing/inactive membership, unknown role, foreign selector and database failure; browser `E2E-TENANT-002`/`003` passed in CI run `47622254409`. | Independent Backend/API and Database review. |
 | G-09 | Complete route-to-permission and QA trace register | **COMMITTED + CI EVIDENCE / PENDING REVIEW** | [ROUTE-PERMISSION-REGISTER.md](ROUTE-PERMISSION-REGISTER.md) maps the committed surface, including anonymous, session, tenant, proxy and inventory web routes, and cites the 2026-12-06 local and CI browser evidence. | Independent QA review. |
-| G-10 | Browser E2E | **COMMITTED + CI EVIDENCE; QA REVIEW OPEN** | Playwright `1.65.2`/Chromium harness, deterministic OIDC stub and synthetic fixtures are committed. CI run `47622254409` on `3860273` executed `43 passed (1.9m)` in a 2m50s job (29 auth/tenant + 14 inventory, including owner and mobile a11y). `E2E-ERROR-002` (database outage) passed in 4.9s in CI and 20.7s locally. Five reviewed screenshots are retained under `docs/quality/evidence/s3.4/`; raw traces are not release evidence. | A sanitized evidence-retention decision and independent QA acceptance. |
+| G-10 | Browser E2E | **COMMITTED + CI EVIDENCE; QA REVIEW OPEN** | Playwright `1.65.2`/Chromium harness, deterministic OIDC stub and synthetic fixtures are committed. CI run `47622254409` on `3860273` executed `43 passed (1.9m)` in a 2m50s job (29 auth/tenant + 14 inventory, including owner and mobile a11y). `E2E-ERROR-002` (database outage) passed in 4.9s in CI and 20.7s locally. Five reviewed screenshots are retained under `docs/quality/evidence/s3.4/`; raw traces are not release evidence. Local rerun on 2026-12-08 after the WEB-01 origin-policy change: `43 passed, 1 skipped` (the Nginx-only `E2E-PROXY-002`). | A sanitized evidence-retention decision and independent QA acceptance. |
 | G-11 | Browser/proxy cookie and header preservation | **COMMITTED + CI EVIDENCE (PARTIAL)** | `E2E-PROXY-001` passed in CI run `47622254409`: direct API denial, allowlist rejection, spoofed identity headers ignored, `Set-Cookie` preservation and no permissive CORS header. Multiple simultaneous `Set-Cookie` headers were not exercised because the API sets one session cookie. | A multiple-cookie decision or test, and independent QA review. |
 | G-12 | Live/production identity provider | **NOT IMPLEMENTED** | No real identity provider is selected or configured. Unit evidence uses an in-process controlled issuer. | Approved provider, region, DPA/data handling, budget and production configuration; independent verification. |
 | G-13 | Independent Security review of current implementation | **OPEN** | Security review package is prepared; no approval recorded. | Fresh independent review verdict with findings dispositioned. |
@@ -80,7 +81,8 @@ Status values are intentionally strict:
 | G-17 | Inventory Core DB/API and web UI | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Migration `0005`, `inventory_store.py`, `inventory.py`, the S3.4 inventory page/components and tests are committed on `release/0.2a-verification`. CI run `47622254409`: 5 inventory database tests inside the combined `43 passed`, and 14 browser inventory tests inside `43 passed (1.9m)`. Local 2026-12-07: database/concurrency suite `43 passed`, backend lint `All checks passed`, frontend lint/typecheck/build passed. The 2026-12-06 remediation closed an asset-restore lifecycle hole (`409 SITE_ARCHIVED`), added deterministic site-row locking against the archive/asset-write race, and narrowed constraint-error mapping to SQLSTATE `23505` for duplicate names. | Independent Database/Backend/Security/QA review, remaining field/lifecycle/audit approvals. G-07/G-08/G-09 remain open. |
 | G-18 | Platform Control Plane minimum foundation | **NOT IMPLEMENTED** | No platform schema, route, permission, audit or test. | The mandatory identity/session prerequisite sequence, then scoped PCP packages. |
 | G-19 | Release-owner go/no-go | **OPEN** | MD retains final release authority. | Complete gate evidence and an explicit MD disposition. |
-| G-20 | Nginx reverse proxy / deployment foundation | **COMMITTED (LOCAL EVIDENCE); PRODUCTION NOT IMPLEMENTED** | Committed in `aa74d2f` on `release/0.2a-verification`. Local image built, `nginx -t` passed, HTTP/HTTPS health and API readiness `200`, security headers present; no CI job exercises Nginx. Hosting, production TLS/DNS, geographic recovery and customer-hosted support are design-only. | Independent Security/Operations review and production hosting/TLS decisions. |
+| G-20 | Nginx reverse proxy / deployment foundation | **COMMITTED (LOCAL EVIDENCE); PRODUCTION NOT IMPLEMENTED** | Committed in `aa74d2f` on `release/0.2a-verification`. Local image built, `nginx -t` passed, HTTP/HTTPS health and API readiness `200`, security headers present. On 2026-12-08 the unsafe write path was re-verified through Nginx: `E2E-PROXY-002` `1 passed`, public-Origin logout `200`, foreign/missing origins `403`. No CI job exercises Nginx. Hosting, production TLS/DNS, geographic recovery and customer-hosted support are design-only. | Independent Security/Operations review and production hosting/TLS decisions. |
+| G-21 | Next.js proxy public-origin validation (WEB-01) | **COMMITTED (LOCAL EVIDENCE); CI AND REVIEW OPEN** | `apps/web/src/lib/proxy-origin.ts` compares unsafe-request `Origin` with the explicit `OPSPILOT_PUBLIC_ORIGIN`; missing or malformed configuration fails closed with `503 ORIGIN_NOT_CONFIGURED`; `Host`/`X-Forwarded-*` are not used for the decision. Unit suite `13 passed`; manual `next start` checks rejected foreign/missing/internal origins; `E2E-PROXY-002` through Nginx passed. | A CI run on the new commit and independent Security/Backend review of the origin policy and deployment configuration. |
 
 ## Current implemented route surface
 
@@ -196,6 +198,50 @@ READY verdict.
 The documentation-only commit `d8c89ba` that first recorded this reconciliation
 was itself verified by CI run `47868559488` on 2026-12-07: backend, frontend and
 browser jobs all `success`, with `43 passed (2.4m)` for Playwright.
+
+## 2026-12-08 WEB-01 public-origin remediation
+
+WEB-01 was confirmed by running the production Next.js server behind
+proxy-style headers. `POST /api/v1/auth/logout` sent with
+`Host: opspilot.example.com`, `X-Forwarded-Proto: https` and
+`Origin: https://opspilot.example.com` returned `403 CSRF_REJECTED`; only the
+internal bind origin (`http://localhost:3100`) passed. The proxy compared
+`Origin` with `request.nextUrl.origin`, which Next.js derives from the address it
+is bound to, rather than with the browser-visible origin. That made legitimate
+writes through a TLS-terminating proxy impossible.
+
+The fix adds `apps/web/src/lib/proxy-origin.ts` and uses it in
+`apps/web/src/app/api/v1/[...path]/route.ts`. Unsafe requests are accepted only
+when `Origin` exactly equals the explicitly configured
+`OPSPILOT_PUBLIC_ORIGIN`; `Sec-Fetch-Site`, when present, must still be
+`same-origin`. `Host`, `X-Forwarded-Host`, `X-Forwarded-Proto` and other
+client-influenced forwarding headers are not consulted. A missing or malformed
+configuration fails closed with `503 ORIGIN_NOT_CONFIGURED`. Redirect resolution
+uses the configured public origin. FastAPI still enforces its own Origin check,
+session-bound CSRF and tenant authorisation.
+
+| Check | Command / environment | Result |
+|---|---|---|
+| Origin-policy unit tests | `npm run test:unit` in `apps/web`, Windows host | `13 passed (0.5s)` |
+| Frontend lint/typecheck/build | `npm run lint`, `npm run typecheck`, `npm run build` in `apps/web` | Passed (Next.js 15.5.29) |
+| `next start` boundary checks | Production server on `3100`/`3101` with and without `OPSPILOT_PUBLIC_ORIGIN` | Public origin reached the upstream boundary (`503 UPSTREAM_UNAVAILABLE` with no API); foreign, missing and internal origins `403`; unset configuration `503 ORIGIN_NOT_CONFIGURED` |
+| Browser E2E (direct origin) | Playwright/Chromium against a disposable PostgreSQL container with host-run OIDC stub and FastAPI | `43 passed, 1 skipped` (Nginx-only test skipped); `E2E-ERROR-002` passed in 26.6s |
+| Nginx write path | Local Nginx, production `next start`, host FastAPI; `E2E-PROXY-002` | `1 passed (5.9s)`; site row confirmed in PostgreSQL; readiness `200`; public-origin logout `200`; foreign/missing origins `403` |
+
+Limitations:
+
+- The committed `scripts/e2e/run-e2e.ps1` container stack could not start on
+  2026-12-08 because `uv sync` timed out downloading Python packages over the
+  local network. The same disposable database, synthetic fixtures and OIDC stub
+  were used, with the OIDC stub and FastAPI run from the committed `.venv` on
+  the Windows host. The local API URLs used `connect_timeout=5` so a stopped
+  Docker-published port fails within the outage test's 30-second window; the
+  containerised CI harness fails fast without that setting. This is local
+  evidence, not CI evidence.
+- The Nginx run used a host-run web/API stack and the local self-signed proxy
+  container. No CI job exercises Nginx.
+- No independent Security, Backend/API or QA review has assessed this change.
+  Release 0.2A remains **NOT READY**.
 
 ## What the 2026-11-30 evidence does and does not prove
 

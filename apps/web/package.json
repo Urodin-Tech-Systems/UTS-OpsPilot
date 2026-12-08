@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:unit": "playwright test --config playwright.unit.config.ts",
+    "test:e2e": "playwright test",
+    "test:e2e:nginx": "playwright test e2e/nginx-proxy.spec.ts"
   },
   "dependencies": {
     "next": "^15.2.0",

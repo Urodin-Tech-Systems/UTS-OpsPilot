@@ -60,7 +60,15 @@ existing containers.
   `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` and a
   conservative baseline CSP.
 - **Forwarded information:** `Host`, `X-Real-IP`, `X-Forwarded-For`,
-  `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`.
+  `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`. These headers are
+  for upstream logging and routing only. The Next.js proxy does **not** use them
+  to decide whether an unsafe request is same-origin.
+- **Public origin:** the web process must set `OPSPILOT_PUBLIC_ORIGIN` to the
+  browser-visible origin (here `https://localhost:8443`). Unsafe requests are
+  accepted only when their `Origin` exactly matches it; missing or malformed
+  configuration fails closed with `503 ORIGIN_NOT_CONFIGURED`. The API must
+  trust the same origin through `PUBLIC_WEB_ORIGIN`/`TRUSTED_ORIGINS`, and the
+  OIDC callback must return through the same public origin.
 - **Limits and timeouts:** `client_max_body_size 10m`, header/body timeouts,
   proxy connect/send/read timeouts and per-IP rate-limit zones.
 - **Health:** `/nginx-health` on HTTP and HTTPS; `/api/v1/health/` forwarded
@@ -88,7 +96,7 @@ Trade-offs and limits:
   limiter or edge service.
 - Nginx does not provide high availability by itself.
 
-## Verification (local, 2026-12-02)
+## Verification (local, 2026-12-02; write path re-verified 2026-12-08)
 
 - `docker build` of the local image succeeded.
 - `nginx -t` passed on the rendered template.
@@ -100,6 +108,14 @@ Trade-offs and limits:
 - Security headers observed on non-health responses.
 - Web-upstream `502` while Next.js was not running is expected and is not a
   proxy failure.
+
+The 2026-12-02 checks used GET requests only and did not exercise unsafe
+methods. WEB-01 (unsafe requests rejected with `403` because the Next.js proxy
+compared `Origin` with its internal bind origin) was subsequently fixed by
+comparing against `OPSPILOT_PUBLIC_ORIGIN`. The authenticated write path is now
+covered by `E2E-PROXY-002` in `apps/web/e2e/nginx-proxy.spec.ts`, which logs in
+through the deterministic OIDC stub and creates a site through Nginx. The exact
+run results are recorded in the gate reconciliation and the command catalogue.
 
 These are committed local results. Production ingress/TLS remains `NOT
 IMPLEMENTED` and requires separate approval and environment decisions.

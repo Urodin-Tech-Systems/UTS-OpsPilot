@@ -35,10 +35,11 @@ Environment terms are defined in [the documentation index](../README.md#environm
 | `CMD-TEST-002` | Run backend lint | Python 3.11+, repository root | `TESTED` (2026-12-06) |
 | `CMD-TEST-003` | Run tenant RLS integration suite | Linux/Docker or migrated PostgreSQL | `TESTED` (2026-12-06) |
 | `CMD-TEST-004` | Run identity/session database suite | Linux/Docker; disposable container | `TESTED` (2026-12-06) |
-| `CMD-TEST-005` | Run web lint/typecheck/build | `apps/web`, Node.js/npm | `TESTED` (2026-12-06) |
+| `CMD-TEST-005` | Run web lint/typecheck/unit tests/build | `apps/web`, Node.js/npm | `TESTED` (2026-12-08) |
 | `CMD-TEST-006` | Run disposable browser E2E stack and Playwright suite | Windows host, Docker + Node.js | `TESTED` (2026-12-06 local; 2026-12-06 CI) |
 | `CMD-TEST-007` | Run inventory store/DB integration suite | Linux/Docker; migrated disposable database | `TESTED` (2026-12-06/07 local; CI) |
-| `CMD-PROXY-001` | Build, validate and run local Nginx proxy | Windows host, Docker CLI | `TESTED` (2026-12-02 local) |
+| `CMD-TEST-008` | Run the Nginx public-origin write-path integration test | Full disposable stack plus local Nginx | `TESTED` (2026-12-08 local) |
+| `CMD-PROXY-001` | Build, validate and run local Nginx proxy | Windows host, Docker CLI | `TESTED` (2026-12-02 local; write path 2026-12-08) |
 | `CMD-CI-001` | Reproduce the CI backend and frontend checks | Ubuntu runner / WSL2 Ubuntu | `TESTED` (CI run `46661290922`, `bfedb22`) |
 
 ## Local environment
@@ -457,10 +458,10 @@ uv run pytest tests/test_inventory_database.py -q
 Run from `apps/web`. The repository does not currently pin a Node.js version;
 CI selects a version explicitly. Use `npm ci` for a lockfile-faithful install.
 
-### CMD-TEST-005 - Web lint, typecheck and build
+### CMD-TEST-005 - Web lint, typecheck, unit tests and build
 
-- **Purpose:** verify the Next.js source, TypeScript contract and production
-  build.
+- **Purpose:** verify the Next.js source, TypeScript contract, the proxy
+  origin-policy unit tests and the production build.
 - **Environment:** `apps/web`; Node.js/npm with `package-lock.json`.
 - **Prerequisites:** `npm ci` completed; no `.env` secret required for these
   source checks.
@@ -470,22 +471,24 @@ CI selects a version explicitly. Use `npm ci` for a lockfile-faithful install.
 npm ci
 npm run lint
 npm run typecheck
+npm run test:unit
 npm run build
 ```
 
-- **Expected result:** all commands exit `0`; a build artifact is produced under
-  `.next/`.
-- **Classification:** static analysis and production build; creates ignored
-  `.next/` and cache output.
+- **Expected result:** all commands exit `0`; the origin-policy unit suite
+  reports `13 passed` and a build artifact is produced under `.next/`.
+- **Classification:** static analysis, browser-free unit tests and production
+  build; creates ignored `.next/` and test output.
 - **Risks / state changes:** build writes ignored files. It does not prove
   browser behaviour, authenticated flow, accessibility, cookie handling or
-  proxy behaviour.
+  reverse-proxy behaviour.
 - **Failure / recovery:** fix source/config errors and rerun. Stop a concurrently
   running development server if it collides with the build output; record that
   environment collision rather than treating it as a product result.
-- **Verification:** `TESTED` on 2026-12-03 on the Windows host: lint, typecheck
-  and build passed. Historical 2026-11-30, 2026-12-01 and 2026-12-02 evidence
-  remains. The build result is not browser evidence.
+- **Verification:** `TESTED` on 2026-12-03 and re-run on 2026-12-08 on the
+  Windows host: lint, typecheck, `13 passed` unit tests and build passed.
+  Historical 2026-11-30, 2026-12-01 and 2026-12-02 evidence remains. The build
+  result is not browser evidence.
 - **Related:** [Local setup](README.md), [CI guide](../operations/CI.md).
 
 ## Browser E2E
@@ -509,10 +512,11 @@ powershell -ExecutionPolicy Bypass -File scripts/e2e/run-e2e.ps1
   Options: `-SkipRun` provisions and checks the stack without running
   Playwright; `-Keep` leaves the containers/network running for inspection.
 - **Expected result:** the script reports the stack ready (7 roles, 5 migrations,
-  inventory tables and fixtures verified), Playwright reports `43 passed` (29
-  auth/tenant + 14 inventory), including `E2E-ERROR-002` database-outage
-  recovery, and cleanup removes the disposable network/containers. Raw artifacts
-  are written under gitignored `apps/web/test-results/` and
+  inventory tables and fixtures verified), Playwright reports `43 passed, 1
+  skipped` (29 auth/tenant + 14 inventory; `E2E-PROXY-002` skips unless
+  `E2E_NGINX_PROXY=1`), including `E2E-ERROR-002` database-outage recovery, and
+  cleanup removes the disposable network/containers. Raw artifacts are written
+  under gitignored `apps/web/test-results/` and
   `apps/web/playwright-report/`; reviewed screenshots are retained under
   `docs/quality/evidence/s3.4/`.
 - **Classification:** local browser integration test; creates disposable
@@ -530,7 +534,6 @@ powershell -ExecutionPolicy Bypass -File scripts/e2e/run-e2e.ps1
   `ghcr.io/astral-sh/uv:python3.13-bookworm-slim` image, real database readiness
   queries and container logs on failure. Implementation evidence only; not
   independent QA review.
-  independently reviewed.
 - **Related:** [Browser E2E plan](../quality/BROWSER-E2E-PLAN.md),
   [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
 
@@ -560,15 +563,64 @@ powershell -ExecutionPolicy Bypass -File scripts/proxy/run-nginx.ps1
   gitignored certificate files.
 - **Risks / state changes:** self-signed certificate is local-only and must never
   be used in production. A web-upstream `502` while Next.js is not running is
-  expected. Do not commit certificates.
+  expected. Do not commit certificates. The web process must set
+  `OPSPILOT_PUBLIC_ORIGIN` and the API `PUBLIC_WEB_ORIGIN`/`TRUSTED_ORIGINS` to
+  the public proxy origin (`https://localhost:8443`) or unsafe requests are
+  rejected.
 - **Failure / recovery:** inspect the script output and `docker logs
   opspilot-nginx`; verify port availability and certificate generation. Run with
   `-Stop` before retrying.
 - **Verification:** `TESTED` on 2026-12-02 locally: image built, `nginx -t`
   passed, HTTP/HTTPS health and API readiness `200`, security headers present.
+  Re-verified on 2026-12-08 with the public-origin write path (`CMD-TEST-008`).
   Committed in `aa74d2f`; no CI job exercises Nginx.
 - **Related:** [ADR-007](../architecture/ADR-007-nginx-reverse-proxy.md),
   [deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md).
+
+### CMD-TEST-008 - Authenticated write through local Nginx (E2E-PROXY-002)
+
+- **Purpose:** prove that an unsafe, authenticated request carrying the public
+  browser `Origin` passes through Nginx and the Next.js proxy to FastAPI, while
+  cross-site and Origin-less requests are still rejected.
+- **Environment:** Windows host with Docker Desktop and Node.js; a disposable
+  PostgreSQL container plus host-run (or containerised) OIDC stub, FastAPI and
+  production Next.js server; local Nginx on `8443`.
+- **Prerequisites:** the disposable database is provisioned and seeded
+  (`CMD-TEST-006` stack); the API uses `PUBLIC_WEB_ORIGIN`/`TRUSTED_ORIGINS` and
+  `OIDC_CALLBACK_URL` for `https://localhost:8443`; the web process uses
+  `OPSPILOT_PUBLIC_ORIGIN=https://localhost:8443`; `CMD-PROXY-001` is running
+  with the API upstream reachable.
+- **Command:**
+
+```powershell
+$env:E2E_NGINX_PROXY = "1"
+$env:E2E_BASE_URL = "https://localhost:8443"
+$env:E2E_IGNORE_HTTPS_ERRORS = "1"
+$env:E2E_DB_CONTAINER = "<disposable e2e database container>"
+Set-Location apps/web
+npm run test:e2e:nginx
+```
+
+- **Expected result:** `1 passed`. The test signs in through the OIDC stub,
+  creates a site with the public `Origin` through Nginx (`201`), confirms the
+  signed-in UI shows it, and confirms a foreign `Origin` and a missing `Origin`
+  are both rejected with `403`.
+- **Classification:** local browser/TLS/reverse-proxy integration test; synthetic
+  data only.
+- **Risks / state changes:** writes one synthetic site to the disposable
+  database; uses the local self-signed certificate and `ignoreHTTPSErrors`.
+  Never point it at a shared or production environment.
+- **Failure / recovery:** confirm the web/API public-origin configuration, the
+  Nginx upstreams and `docker logs opspilot-nginx`; a `403 CSRF_REJECTED` or
+  `503 ORIGIN_NOT_CONFIGURED` indicates mismatched public origins. Do not weaken
+  the origin check to make the test pass.
+- **Verification:** `TESTED` on 2026-12-08 locally: `1 passed (5.9s)`; readiness
+  through Nginx returned `200`, public-Origin logout returned `200`, and foreign
+  or missing origins returned `403`. Local evidence only; no CI job exercises
+  Nginx.
+- **Related:** [ADR-007](../architecture/ADR-007-nginx-reverse-proxy.md),
+  [deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md),
+  [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
 
 ## CI
 

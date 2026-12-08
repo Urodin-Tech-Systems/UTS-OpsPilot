@@ -121,14 +121,24 @@ In a separate terminal, install the locked frontend dependencies and start Next.
 ```powershell
 Set-Location apps/web
 npm ci
+Copy-Item .env.example .env.local   # once; edit the values if needed
 npm run dev
 ```
 
-The development server prints its local URL when it starts. To check the frontend source, run from `apps/web`:
+The development server prints its local URL when it starts. The proxy reads
+`OPSPILOT_PUBLIC_ORIGIN` from the Next.js server environment: it must match the
+exact public browser origin (scheme, host and port). The example file uses
+`http://localhost:3000` for direct development. If the value is missing or
+malformed, unsafe requests fail closed with `503
+{"code":"ORIGIN_NOT_CONFIGURED"}`; it is never inferred from `Host`,
+`X-Forwarded-Host` or `X-Forwarded-Proto`.
+
+To check the frontend source, run from `apps/web`:
 
 ```powershell
 npm run lint
 npm run typecheck
+npm run test:unit
 ```
 
 These commands are defined by `apps/web/package.json`. The current foundation checks completed successfully: `npm run lint`, `npm run typecheck`, and `npm run build`. Browser-level checks are run by `scripts/e2e/run-e2e.ps1` (Playwright/Chromium) and pass locally; see the verification section below. `npm start` serves a production build locally; production deployment configuration is outside this setup guide.
@@ -137,7 +147,9 @@ These commands are defined by `apps/web/package.json`. The current foundation ch
 
 The web UI calls its same-origin route `GET /api/v1/health/ready`. The Next.js route forwards the request server-side to FastAPI at `http://localhost:8000` by default. Set `OPSPILOT_API_BASE_URL` in the Next.js server environment when the API uses another origin. The route has an eight-second upstream timeout and maps an unreachable API or unexpected response to HTTP 503 with `{"status":"unavailable","reason":"api_unreachable"}`.
 
-The catch-all proxy forwards only the documented `auth/oidc/start`, `auth/oidc/callback`, `auth/session`, `auth/logout`, `me`, `me/organisations`, `organisations/{id}/inventory/access`, and the allowlisted `organisations/{id}/(sites|assets)` paths (with archive/restore). It forwards the session cookie and CSRF header, and it permits the OIDC start redirect only to the configured issuer. Set `OPSPILOT_OIDC_ISSUER` to the same issuer URL used by the API. If it is unset, the proxy permits only HTTPS issuer redirects or loopback HTTP for local development.
+The catch-all proxy forwards only the documented `auth/oidc/start`, `auth/oidc/callback`, `auth/session`, `auth/renew`, `auth/logout`, `me`, `me/organisations`, `organisations/{id}/inventory/access`, and the allowlisted `organisations/{id}/(sites|assets)` paths (with archive/restore). It forwards the session cookie and CSRF header, and it permits the OIDC start redirect only to the configured issuer. Set `OPSPILOT_OIDC_ISSUER` to the same issuer URL used by the API. If it is unset, the proxy permits only HTTPS issuer redirects or loopback HTTP for local development.
+
+Unsafe requests (`POST`, `PATCH`) are accepted only when `Sec-Fetch-Site` is absent or `same-origin`, and when `Origin` exactly equals `OPSPILOT_PUBLIC_ORIGIN`. FastAPI still enforces its own Origin check (`PUBLIC_WEB_ORIGIN`/`TRUSTED_ORIGINS`), the session-bound CSRF token and tenant authorisation, so the proxy is a transport boundary and not the security authority.
 
 The browser calls the web origin, so this readiness flow does not require browser cross-origin access to FastAPI. The FastAPI application has no CORS middleware configured in the current source. If a future browser client calls FastAPI directly from another origin, configure and verify CORS before relying on that flow.
 

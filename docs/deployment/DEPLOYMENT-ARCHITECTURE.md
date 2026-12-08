@@ -115,13 +115,54 @@ approved operations, not automatic multi-region writes.
 ## Nginx local verification
 
 The development proxy can be exercised without touching the existing PostgreSQL
-or verification containers:
+or verification containers. Start the API and web application first with the
+public proxy origin configured:
+
+```powershell
+# API process (excerpt): trust the public Nginx origin for Origin checks and
+# send the OIDC callback back through the proxy.
+$env:PUBLIC_WEB_ORIGIN = "https://localhost:8443"
+$env:TRUSTED_ORIGINS = "https://localhost:8443"
+$env:OIDC_CALLBACK_URL = "https://localhost:8443/api/v1/auth/oidc/callback"
+
+# Web process (excerpt): the same public origin the browser uses.
+$env:OPSPILOT_PUBLIC_ORIGIN = "https://localhost:8443"
+$env:OPSPILOT_API_BASE_URL = "http://localhost:8000"
+$env:OPSPILOT_OIDC_ISSUER = "http://localhost:9000"
+```
+
+Then start and stop the proxy:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/proxy/run-nginx.ps1
 # HTTP health, redirect, HTTPS health, API readiness, security headers
 powershell -ExecutionPolicy Bypass -File scripts/proxy/run-nginx.ps1 -Stop
 ```
+
+`OPSPILOT_PUBLIC_ORIGIN` is the Next.js proxy's only source of truth for the
+expected browser origin. It must equal the public origin exactly (scheme, host
+and port); the proxy does not trust `Host`, `X-Forwarded-Host` or
+`X-Forwarded-Proto` for this decision. A missing or malformed value rejects
+unsafe requests with `503 {"code":"ORIGIN_NOT_CONFIGURED"}`. The API must also
+trust the same origin through `PUBLIC_WEB_ORIGIN`/`TRUSTED_ORIGINS`, otherwise
+its own check rejects the request with `403`.
+
+An authenticated write through the proxy is covered by
+`apps/web/e2e/nginx-proxy.spec.ts` (`E2E-PROXY-002`). With the full disposable
+stack running, point Playwright at the proxy:
+
+```powershell
+$env:E2E_NGINX_PROXY = "1"
+$env:E2E_BASE_URL = "https://localhost:8443"
+$env:E2E_IGNORE_HTTPS_ERRORS = "1"
+$env:E2E_DB_CONTAINER = "<disposable e2e database container>"
+Set-Location apps/web
+npm run test:e2e:nginx
+```
+
+The test logs in through the OIDC stub, creates a site through Nginx, checks
+that the signed-in UI shows it, and confirms that a cross-site Origin and a
+missing Origin are both rejected with `403`.
 
 Production TLS and ingress remain future deployment decisions.
 
