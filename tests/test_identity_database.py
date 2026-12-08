@@ -38,6 +38,7 @@ MIGRATION_FILES = (
     "0002_runtime_role_privileges.sql",
     "0003_identity_session_foundation.sql",
     "0004_oidc_transaction_store.sql",
+    "0006_oidc_browser_binding.sql",
 )
 LEGACY_MIGRATION_FILES = (
     "0001_organisation_members.sql",
@@ -2023,6 +2024,7 @@ def test_oidc_transaction_is_single_use_and_database_expired(
 ) -> None:
     container = database.container
     state_digest = secrets.token_bytes(32)
+    binding_digest = secrets.token_bytes(32)
     nonce = f"nonce-{secrets.token_hex(8)}"
     ciphertext = secrets.token_bytes(64)
     return_path = "/organisations?tab=members"
@@ -2034,8 +2036,8 @@ def test_oidc_transaction_is_single_use_and_database_expired(
         "SELECT transaction_id, "
         "extract(epoch FROM (expires_at - now())) "
         "FROM auth.create_oidc_transaction("
-        f"{_bytea_literal(state_digest)}, {_q(nonce)}, "
-        f"{_bytea_literal(ciphertext)}, {_q(return_path)}, "
+        f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)}, "
+        f"{_q(nonce)}, {_bytea_literal(ciphertext)}, {_q(return_path)}, "
         f"{_uuid_literal(request_id)});",
     )
     assert len(rows) == 1
@@ -2046,7 +2048,8 @@ def test_oidc_transaction_is_single_use_and_database_expired(
         "opspilot_auth_login",
         "SELECT nonce, encode(code_verifier_ciphertext, 'hex'), "
         "return_path, request_id "
-        f"FROM auth.consume_oidc_transaction({_bytea_literal(state_digest)});",
+        "FROM auth.consume_oidc_transaction("
+        f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)});",
     )
     assert consumed == [[nonce, ciphertext.hex(), return_path, str(request_id)]]
 
@@ -2054,17 +2057,20 @@ def test_oidc_transaction_is_single_use_and_database_expired(
         _rows(
             container,
             "opspilot_auth_login",
-            f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(state_digest)});",
+            "SELECT * FROM auth.consume_oidc_transaction("
+            f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)});",
         )
         == []
     )
 
     expired_digest = secrets.token_bytes(32)
+    expired_binding = secrets.token_bytes(32)
     _rows(
         container,
         "opspilot_auth_login",
         "SELECT * FROM auth.create_oidc_transaction("
-        f"{_bytea_literal(expired_digest)}, {_q(f'nonce-{secrets.token_hex(8)}')}, "
+        f"{_bytea_literal(expired_digest)}, {_bytea_literal(expired_binding)}, "
+        f"{_q(f'nonce-{secrets.token_hex(8)}')}, "
         f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
         f"{_uuid_literal(uuid.uuid4())});",
     )
@@ -2080,10 +2086,61 @@ def test_oidc_transaction_is_single_use_and_database_expired(
         _rows(
             container,
             "opspilot_auth_login",
-            f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(expired_digest)});",
+            "SELECT * FROM auth.consume_oidc_transaction("
+            f"{_bytea_literal(expired_digest)}, {_bytea_literal(expired_binding)});",
         )
         == []
     )
+
+
+def test_oidc_transaction_requires_the_matching_browser_binding(
+    database: DisposableDatabase,
+) -> None:
+    container = database.container
+    state_digest = secrets.token_bytes(32)
+    binding_digest = secrets.token_bytes(32)
+    nonce = f"nonce-{secrets.token_hex(8)}"
+    ciphertext = secrets.token_bytes(64)
+    request_id = uuid.uuid4()
+
+    _rows(
+        container,
+        "opspilot_auth_login",
+        "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)}, "
+        f"{_q(nonce)}, {_bytea_literal(ciphertext)}, '/', "
+        f"{_uuid_literal(request_id)});",
+    )
+
+    # A mismatched binding must not consume or reveal the transaction.
+    assert (
+        _rows(
+            container,
+            "opspilot_auth_login",
+            "SELECT * FROM auth.consume_oidc_transaction("
+            f"{_bytea_literal(state_digest)}, {_bytea_literal(secrets.token_bytes(32))});",
+        )
+        == []
+    )
+    assert (
+        _scalar(
+            container,
+            "postgres",
+            "SELECT count(*) FROM auth.oidc_transactions "
+            f"WHERE state_digest = {_bytea_literal(state_digest)} "
+            "AND consumed_at IS NULL;",
+        )
+        == "1"
+    )
+
+    consumed = _rows(
+        container,
+        "opspilot_auth_login",
+        "SELECT nonce, encode(code_verifier_ciphertext, 'hex'), return_path, request_id "
+        "FROM auth.consume_oidc_transaction("
+        f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)});",
+    )
+    assert consumed == [[nonce, ciphertext.hex(), "/", str(request_id)]]
 
 
 def test_oidc_transaction_functions_validate_inputs(
@@ -2094,8 +2151,8 @@ def test_oidc_transaction_functions_validate_inputs(
         container,
         "opspilot_auth_login",
         "SELECT * FROM auth.create_oidc_transaction("
-        f"{_bytea_literal(b'x' * 31)}, 'nonce', "
-        f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
+        f"{_bytea_literal(b'x' * 31)}, {_bytea_literal(secrets.token_bytes(32))}, "
+        f"'nonce', {_bytea_literal(secrets.token_bytes(64))}, '/', "
         f"{_uuid_literal(uuid.uuid4())});",
         "22023",
     )
@@ -2103,6 +2160,16 @@ def test_oidc_transaction_functions_validate_inputs(
         container,
         "opspilot_auth_login",
         "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, {_bytea_literal(b'x' * 31)}, "
+        f"'nonce', {_bytea_literal(secrets.token_bytes(64))}, '/', "
+        f"{_uuid_literal(uuid.uuid4())});",
+        "22023",
+    )
+    _expect_sqlstate(
+        container,
+        "opspilot_auth_login",
+        "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
         f"{_bytea_literal(secrets.token_bytes(32))}, '', "
         f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
         f"{_uuid_literal(uuid.uuid4())});",
@@ -2112,6 +2179,7 @@ def test_oidc_transaction_functions_validate_inputs(
         container,
         "opspilot_auth_login",
         "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
         f"{_bytea_literal(secrets.token_bytes(32))}, 'nonce', "
         f"{_bytea_literal(b'')}, '/', "
         f"{_uuid_literal(uuid.uuid4())});",
@@ -2121,7 +2189,17 @@ def test_oidc_transaction_functions_validate_inputs(
         _rows(
             container,
             "opspilot_auth_login",
-            f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(b'x' * 31)});",
+            "SELECT * FROM auth.consume_oidc_transaction("
+            f"{_bytea_literal(b'x' * 31)}, {_bytea_literal(secrets.token_bytes(32))});",
+        )
+        == []
+    )
+    assert (
+        _rows(
+            container,
+            "opspilot_auth_login",
+            "SELECT * FROM auth.consume_oidc_transaction("
+            f"{_bytea_literal(secrets.token_bytes(32))}, {_bytea_literal(b'x' * 31)});",
         )
         == []
     )
@@ -2144,6 +2222,7 @@ def test_oidc_transaction_store_does_not_keep_raw_state(
     assert columns == {
         "id",
         "state_digest",
+        "binding_digest",
         "nonce",
         "code_verifier_ciphertext",
         "return_path",
@@ -2153,6 +2232,7 @@ def test_oidc_transaction_store_does_not_keep_raw_state(
         "consumed_at",
     }
     assert "state" not in columns
+    assert "binding" not in columns
     assert "code_verifier" not in columns
 
     rls = _rows(
@@ -2174,6 +2254,7 @@ def test_tenant_runtime_cannot_execute_oidc_transaction_functions(
         container,
         "opspilot_app",
         "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
         f"{_bytea_literal(secrets.token_bytes(32))}, 'nonce', "
         f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
         f"{_uuid_literal(uuid.uuid4())});",
@@ -2182,7 +2263,8 @@ def test_tenant_runtime_cannot_execute_oidc_transaction_functions(
     _expect_sqlstate(
         container,
         "opspilot_app",
-        f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(secrets.token_bytes(32))});",
+        "SELECT * FROM auth.consume_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, {_bytea_literal(secrets.token_bytes(32))});",
         "42501",
     )
 
@@ -2194,3 +2276,12 @@ def test_oidc_transaction_migration_is_one_shot(
     result = _run_sql(database.container, sql, check=False)
     assert result.returncode != 0
     assert "0004_oidc_transaction_store is already recorded" in result.stderr
+
+
+def test_oidc_browser_binding_migration_is_one_shot(
+    database: DisposableDatabase,
+) -> None:
+    sql = (MIGRATIONS_DIR / "0006_oidc_browser_binding.sql").read_text(encoding="utf-8")
+    result = _run_sql(database.container, sql, check=False)
+    assert result.returncode != 0
+    assert "0006_oidc_browser_binding is already recorded" in result.stderr

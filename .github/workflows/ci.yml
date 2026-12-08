@@ -96,6 +96,9 @@ jobs:
           psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
             -v ON_ERROR_STOP=1 \
             -f infra/db/migrations/0005_inventory_core.sql
+          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
+            -v ON_ERROR_STOP=1 \
+            -f infra/db/migrations/0006_oidc_browser_binding.sql
 
       - name: Run database integration suites without skips
         env:
@@ -240,7 +243,8 @@ jobs:
             0002_runtime_role_privileges.sql \
             0003_identity_session_foundation.sql \
             0004_oidc_transaction_store.sql \
-            0005_inventory_core.sql; do
+            0005_inventory_core.sql \
+            0006_oidc_browser_binding.sql; do
             psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
               -v ON_ERROR_STOP=1 \
               -f "infra/db/migrations/$migration"

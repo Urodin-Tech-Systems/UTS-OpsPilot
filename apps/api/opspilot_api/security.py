@@ -30,16 +30,24 @@ _CSRF_CONTEXT = b"opspilot-csrf-v1:"
 _PKCE_KEY_INFO = b"opspilot-oidc-pkce-v1"
 _PKCE_AAD = b"opspilot-oidc-pkce"
 _AES_GCM_NONCE_BYTES = 12
+_OIDC_BINDING_MAX_AGE_SECONDS = 10 * 60
 
 
 @dataclass(frozen=True)
 class OidcTransactionSecrets:
-    """One-time OIDC login material generated before redirecting to the issuer."""
+    """One-time OIDC login material generated before redirecting to the issuer.
+
+    ``binding`` is never sent to the identity provider. It is returned to the
+    initiating browser as a short-lived cookie and only its digest is stored with
+    the transaction, so a callback URL replayed into another browser cannot
+    consume the transaction.
+    """
 
     state: str
     nonce: str
     code_verifier: str
     code_challenge: str
+    binding: str
 
 
 def generate_session_token() -> bytes:
@@ -92,16 +100,18 @@ def verify_csrf_token(secret: str, session_token: bytes, provided: str | None) -
 
 
 def generate_oidc_transaction() -> OidcTransactionSecrets:
-    """Generate state, nonce, and PKCE S256 verifier/challenge values."""
+    """Generate state, nonce, PKCE S256 values, and a browser-binding value."""
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     code_verifier = secrets.token_urlsafe(64)
     code_challenge = compute_pkce_challenge(code_verifier)
+    binding = secrets.token_urlsafe(32)
     return OidcTransactionSecrets(
         state=state,
         nonce=nonce,
         code_verifier=code_verifier,
         code_challenge=code_challenge,
+        binding=binding,
     )
 
 
@@ -114,6 +124,23 @@ def compute_pkce_challenge(code_verifier: str) -> str:
 def state_digest(state: str) -> bytes:
     """Return the digest persisted for an OIDC state value."""
     return hashlib.sha256(state.encode("ascii")).digest()
+
+
+def binding_digest(binding: str) -> bytes:
+    """Return the digest persisted for a browser-binding cookie value."""
+    return hashlib.sha256(binding.encode("ascii")).digest()
+
+
+def oidc_binding_cookie_path(settings: Settings) -> str:
+    """Return the narrowest cookie path that still reaches the configured callback.
+
+    The binding cookie only has to accompany the start/callback requests. Deriving
+    the path from ``OIDC_CALLBACK_URL`` keeps it correct whether the callback is
+    reached directly at the API or through the Next.js proxy.
+    """
+    callback_path = urlsplit(settings.oidc_callback_url or "").path or "/"
+    directory = callback_path.rsplit("/", 1)[0] or "/"
+    return directory if directory.startswith("/") else f"/{directory}"
 
 
 def _pkce_key(secret: str) -> bytes:
@@ -192,6 +219,54 @@ def session_cookie_max_age(
         absolute_expires_at = absolute_expires_at.replace(tzinfo=UTC)
     remaining = int((absolute_expires_at - current).total_seconds())
     return max(0, min(remaining, _MAX_SESSION_AGE_SECONDS))
+
+
+def oidc_binding_cookie_max_age(
+    expires_at: datetime,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Return a cookie lifetime bounded by the database transaction expiry."""
+    current = now or datetime.now(UTC)
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    remaining = int((expires_at - current).total_seconds())
+    return max(0, min(remaining, _OIDC_BINDING_MAX_AGE_SECONDS))
+
+
+def set_oidc_binding_cookie(
+    response,
+    settings: Settings,
+    binding: str,
+    expires_at: datetime,
+) -> None:
+    """Set the short-lived browser-binding cookie for an OIDC transaction.
+
+    ``SameSite=Lax`` is required because the identity provider returns to the
+    callback with a cross-site top-level GET. The cookie is host-only, HttpOnly,
+    scoped to the callback directory, and ``Secure`` whenever the session cookie
+    is secure. A ``__Secure-`` name is used outside development.
+    """
+    response.set_cookie(
+        key=settings.resolved_oidc_binding_cookie_name,
+        value=binding,
+        max_age=oidc_binding_cookie_max_age(expires_at),
+        path=oidc_binding_cookie_path(settings),
+        secure=settings.session_cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def clear_oidc_binding_cookie(response, settings: Settings) -> None:
+    """Expire the browser-binding cookie after a transaction is consumed."""
+    response.delete_cookie(
+        key=settings.resolved_oidc_binding_cookie_name,
+        path=oidc_binding_cookie_path(settings),
+        secure=settings.session_cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
 
 
 def set_session_cookie(

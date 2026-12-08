@@ -24,7 +24,7 @@ Director retains final release authority.
 | Profile and organisation discovery | `apps/api/opspilot_api/me.py`, `tenant_store.py` |
 | Configuration validation | `apps/api/opspilot_api/config.py` |
 | Session/auth engines | `apps/api/opspilot_api/db.py` |
-| DB schema, roles, RLS | `infra/db/migrations/0003_identity_session_foundation.sql`, `0004_oidc_transaction_store.sql`, `infra/db/provision/10_provision_roles.sql` |
+| DB schema, roles, RLS | `infra/db/migrations/0003_identity_session_foundation.sql`, `0004_oidc_transaction_store.sql`, `0006_oidc_browser_binding.sql`, `infra/db/provision/10_provision_roles.sql` |
 | Same-origin proxy | `apps/web/src/app/api/v1/[...path]/route.ts` |
 | Tests | `apps/api/tests/test_oidc.py`, `test_auth_api.py`, `test_authz.py`, `tests/test_identity_database.py`, `tests/test_database_rls.py` |
 
@@ -50,6 +50,12 @@ not be executed. Do not review it as the current migration.
 ## 3. Implemented controls
 
 - OIDC Authorization Code + PKCE S256 with single-use, database-backed state.
+- Each transaction is bound to the initiating browser by a 256-bit CSPRNG value
+  returned as a short-lived, host-only, `HttpOnly`, `SameSite=Lax` cookie scoped
+  to the callback directory (`Secure` and a `__Secure-` name outside local HTTP).
+  Only its SHA-256 digest is stored. Consumption is atomic and requires both the
+  state digest and the binding digest; a missing, mismatched, expired or replayed
+  binding fails closed and a mismatch consumes nothing.
 - State stored as a SHA-256 digest; PKCE verifier stored AES-GCM encrypted;
   nonce, safe return path, and request ID persisted; 10-minute DB-derived expiry.
 - ID-token validation: configured issuer, audience/authorized party, signature
@@ -80,9 +86,10 @@ Commands were run from the repository root on 2026-11-30:
 | `$env:RUN_DATABASE_INTEGRATION="1"; uv run pytest tests/test_database_rls.py -q` | **5 passed** against a disposable provisioned PostgreSQL 16 Alpine container |
 | `npm run lint`, `npm run typecheck`, `npm run build` in `apps/web` | passed |
 
-The identity DB suite covers migrations `0001`-`0004`, one-time OIDC transaction
-consumption/expiry, session validation/expiry/rotation/concurrent rotation/
-revocation, duplicate-identity fail-closed behavior, and runtime-role denial.
+The identity DB suite covers migrations `0001`-`0004` and `0006`, one-time OIDC
+transaction consumption/expiry, browser-binding mismatch/replay rejection,
+session validation/expiry/rotation/concurrent rotation/revocation,
+duplicate-identity fail-closed behavior, and runtime-role denial.
 The RLS suite covers missing/empty/malformed context, self-membership discovery,
 cross-tenant denial, and transaction-local GUC cleanup. Disposable containers
 were removed; no persistent database was modified.
@@ -94,9 +101,12 @@ were removed; no persistent database was modified.
    Origin and CSRF checks. API and browser tests pass locally and in CI run
    `47622254409`; independent review is still required; determine whether the
    contract is acceptable for 0.2A.
-2. **OIDC state is not additionally bound to a browser cookie.** Single-use
-   state and code delivery only to the app callback mitigate login CSRF; assess
-   whether a pre-session browser-bound state cookie is required.
+2. **OIDC state browser binding (SEC-01) is implemented, not review-approved.**
+   The callback now requires a short-lived browser-binding cookie as well as the
+   single-use state (migration `0006_oidc_browser_binding`). Missing, mismatched,
+   expired and replayed bindings fail closed, and a mismatched binding does not
+   consume the transaction. Independent Security review of the cookie scope,
+   one-time consumption and failure paths is still required.
 3. **Discovery does not assert `code_challenge_methods_supported` contains
    S256.** Review whether to fail closed when the provider omits/does not
    advertise S256.

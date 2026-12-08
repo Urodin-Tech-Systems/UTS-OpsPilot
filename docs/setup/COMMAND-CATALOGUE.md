@@ -303,6 +303,36 @@ docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /mi
 - **Related:** [Inventory design](../product/INVENTORY-CORE-DESIGN.md),
   [database setup](../../infra/db/README.md#apply-migrations).
 
+### CMD-DB-008 - Apply migration `0006` (OIDC browser binding, SEC-01)
+
+- **Purpose:** bind each OIDC login transaction to the browser that started it,
+  store only a SHA-256 digest of the binding, and require state and binding to
+  match during one-time consumption.
+- **Environment:** Docker host / PostgreSQL client as administrative role.
+- **Prerequisites:** `0001`-`0004` recorded; roles provisioned; disposable or
+  approved non-production database. In-flight OIDC transactions are discarded
+  because they cannot be bound retroactively.
+- **Command:**
+
+```powershell
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0006_oidc_browser_binding.sql
+```
+
+- **Expected result:** `auth.oidc_transactions.binding_digest` is a 32-byte,
+  non-null column; `create_oidc_transaction` and `consume_oidc_transaction` use
+  the extended signatures; `0006_oidc_browser_binding` is recorded.
+- **Classification:** security-sensitive schema and function migration;
+  one-shot.
+- **Risks / state changes:** deletes short-lived unconsumed OIDC transactions and
+  replaces two auth functions. Not approved for production.
+- **Failure / recovery:** stop on the first error; verify the ledger and roles,
+  then use forward correction or an approved restore. Do not insert the ledger
+  entry by hand.
+- **Verification:** see the dated SEC-01 record in the
+  [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
+- **Related:** [database setup](../../infra/db/README.md#apply-migrations),
+  [identity architecture](../architecture/identity-access-architecture.md).
+
 ## Backend tests
 
 Run from the repository root. The Windows host may have Application Control

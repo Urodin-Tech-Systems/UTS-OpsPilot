@@ -34,6 +34,7 @@ docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /mi
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0003_identity_session_foundation.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0004_oidc_transaction_store.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0005_inventory_core.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0006_oidc_browser_binding.sql
 ```
 
 The API must use the `opspilot_app` runtime role from `DATABASE_URL` and the `opspilot_auth_login` role from `AUTH_DATABASE_URL`, never the migration/admin role. The PostgreSQL initialization script creates the runtime, auth, function-owner, and migrator roles only when the data directory is first initialized. See [database setup](../../infra/db/README.md) before using an existing volume; the idempotent provisioning script can be run manually on an existing volume.

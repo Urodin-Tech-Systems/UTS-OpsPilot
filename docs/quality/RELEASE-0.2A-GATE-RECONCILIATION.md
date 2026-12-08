@@ -1,21 +1,21 @@
 # Release 0.2A gate reconciliation
 
 - **Status:** Current reconciliation record. **Release 0.2A remains NOT READY.**
-- **Date:** 2026-12-08 (original reconciliation 2026-12-01; WEB-01 addendum
-  2026-12-08).
+- **Date:** 2026-12-08 (original reconciliation 2026-12-01; WEB-01 and SEC-01
+  addenda 2026-12-08).
 - **Baseline commit:** `38602735214178c83a20130b75cc9d012c7bdadc` (2026-12-06) on
-  branch `release/0.2a-verification`, ahead of `origin/main`.
-- **Baseline state:** The Inventory Core API/UI, migrations `0001`-`0005`, the
+  branch `release/0.2a-verification`, ahead of `origin/main`. The WEB-01 addendum
+  is committed at `98bcee1`; the SEC-01 addendum is committed on top of it.
+- **Baseline state:** The Inventory Core API/UI, migrations `0001`-`0006`, the
   local Nginx foundation, the browser harness and the documentation are committed
   on the release branch. PR [#1](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/1)
   is open, **draft**, mergeable, and targets `main`; it has not been merged and
-  must stay draft. This reconciliation is a documentation-only follow-up on top
-  of `3860273`; it changes no source, test, migration or workflow file.
+  must stay draft.
 - **Scope of this reconciliation:** source and document inspection, the local
-  execution records of 2026-12-03, 2026-12-06 and 2026-12-07, and GitHub Actions
-  run [`47622254409`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/47622254409).
-  The run is CI evidence for `3860273`; it is not independent review or release
-  approval.
+  execution records of 2026-12-03, 2026-12-06, 2026-12-07 and 2026-12-08, and
+  GitHub Actions run [`48005416371`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48005416371)
+  for `98bcee1`. Those runs are CI evidence for their commits; they are not
+  independent review or release approval.
 
 ## Bottom line
 
@@ -40,7 +40,7 @@ readiness verdict. Neither statement overwrites the other.
 | QA-001 | [QA-001](QA-001-test-strategy.md) | R0.1 QA remains OPEN / NOT APPROVED; R0.2A remains NOT READY. Historical executed checks are implementation evidence only. |
 | Architecture closure | [Release 0.2A architecture closure](../architecture/RELEASE-0.2A-ARCHITECTURE-CLOSURE.md) | Design and required controls. Its dated body contains historical snapshots; the current status is not cleared by document completion. |
 | Security package | [Security review package](../security/SECURITY-REVIEW-PACKAGE-R0.2A.md) | Prepared for independent review. It is not a security approval. |
-| Repository inspection | This document and source inspection on 2026-12-07 | Establishes file/route/command presence and absence. It does not establish runtime correctness or security acceptance. |
+| Repository inspection | This document and source inspection on 2026-12-08 | Establishes file/route/command presence and absence. It does not establish runtime correctness or security acceptance. |
 
 ## Current gate register
 
@@ -83,6 +83,7 @@ Status values are intentionally strict:
 | G-19 | Release-owner go/no-go | **OPEN** | MD retains final release authority. | Complete gate evidence and an explicit MD disposition. |
 | G-20 | Nginx reverse proxy / deployment foundation | **COMMITTED (LOCAL EVIDENCE); PRODUCTION NOT IMPLEMENTED** | Committed in `aa74d2f` on `release/0.2a-verification`. Local image built, `nginx -t` passed, HTTP/HTTPS health and API readiness `200`, security headers present. On 2026-12-08 the unsafe write path was re-verified through Nginx: `E2E-PROXY-002` `1 passed`, public-Origin logout `200`, foreign/missing origins `403`. No CI job exercises Nginx. Hosting, production TLS/DNS, geographic recovery and customer-hosted support are design-only. | Independent Security/Operations review and production hosting/TLS decisions. |
 | G-21 | Next.js proxy public-origin validation (WEB-01) | **COMMITTED (LOCAL EVIDENCE); CI AND REVIEW OPEN** | `apps/web/src/lib/proxy-origin.ts` compares unsafe-request `Origin` with the explicit `OPSPILOT_PUBLIC_ORIGIN`; missing or malformed configuration fails closed with `503 ORIGIN_NOT_CONFIGURED`; `Host`/`X-Forwarded-*` are not used for the decision. Unit suite `13 passed`; manual `next start` checks rejected foreign/missing/internal origins; `E2E-PROXY-002` through Nginx passed. | A CI run on the new commit and independent Security/Backend review of the origin policy and deployment configuration. |
+| G-22 | OIDC transaction browser binding (SEC-01) | **IMPLEMENTED + LOCAL EVIDENCE; CI AND REVIEW OPEN** | Migration `0006_oidc_browser_binding` adds a 32-byte `binding_digest`; `auth.consume_oidc_transaction(state, binding)` consumes only on an exact state and binding match, so a mismatched binding consumes nothing. `/auth/oidc/start` returns a 256-bit binding in a short-lived, host-only, `HttpOnly`, `SameSite=Lax` cookie scoped to the callback directory (`Secure`/`__Secure-` outside local HTTP); `/auth/oidc/callback` fails closed on missing, mismatched, expired or replayed bindings. API and disposable-PostgreSQL regression tests were added. | A CI run on the new commit and independent Security/Backend review of the cookie scope, transaction consumption and failure paths. |
 
 ## Current implemented route surface
 
@@ -93,8 +94,8 @@ prevent the current surface from being overstated.
 |---|---|---|---|---|
 | GET | `/api/v1/health/live` | Anonymous | n/a | Process liveness; no database probe. |
 | GET | `/api/v1/health/ready` | Anonymous | n/a | Database readiness; 503 when unavailable. |
-| GET | `/api/v1/auth/oidc/start` | Anonymous | n/a | 503 `AUTH_NOT_CONFIGURED` when OIDC is not configured. |
-| GET | `/api/v1/auth/oidc/callback` | Anonymous transaction | n/a | Single-use state/nonce/PKCE validation. |
+| GET | `/api/v1/auth/oidc/start` | Anonymous | n/a | 503 `AUTH_NOT_CONFIGURED` when OIDC is not configured; sets the short-lived browser-binding cookie (SEC-01). |
+| GET | `/api/v1/auth/oidc/callback` | Anonymous transaction; browser-bound cookie | n/a | Single-use state/nonce/PKCE validation with browser binding (SEC-01). |
 | GET | `/api/v1/auth/session` | Optional session | n/a | Reports safe session state; returns CSRF token when authenticated. |
 | POST | `/api/v1/auth/logout` | Optional session; Origin always; CSRF when authenticated | n/a | Idempotent sign-out. |
 | POST | `/api/v1/auth/renew` | Required session; Origin and session-bound CSRF | n/a | Rotates the opaque session; old digest is revoked. |
@@ -242,6 +243,65 @@ Limitations:
   container. No CI job exercises Nginx.
 - No independent Security, Backend/API or QA review has assessed this change.
   Release 0.2A remains **NOT READY**.
+
+## 2026-12-08 SEC-01 OIDC browser binding
+
+SEC-01 was confirmed by reading the start/callback path: `/api/v1/auth/oidc/start`
+persisted a one-time transaction keyed only by a SHA-256 digest of `state`, and
+`/api/v1/auth/oidc/callback` consumed it from any browser that presented the
+callback URL. A callback URL replayed into a second browser could therefore
+complete a login in that browser (login CSRF / session fixation class).
+
+The fix binds each transaction to the initiating browser:
+
+- `/api/v1/auth/oidc/start` generates a 256-bit `secrets.token_urlsafe(32)`
+  binding, stores only its SHA-256 digest in
+  `auth.oidc_transactions.binding_digest`, and returns the raw value in a
+  short-lived cookie. The cookie is host-only, `HttpOnly`, `SameSite=Lax`
+  (required for the cross-site top-level IdP redirect), scoped to the callback
+  directory derived from `OIDC_CALLBACK_URL` (e.g. `/api/v1/auth/oidc`), and
+  `Secure` whenever the session cookie is secure. It uses the
+  `__Secure-opspilot_oidc_binding` name outside development and
+  `opspilot_oidc_binding` in development. Its max-age is bounded by the
+  database-derived transaction expiry.
+- Migration `0006_oidc_browser_binding` adds a non-null, 32-byte
+  `binding_digest`, recreates `auth.create_oidc_transaction` (now takes the
+  binding digest) and `auth.consume_oidc_transaction(state_digest,
+  binding_digest)`, and preserves the `opspilot_session_fn_owner` ownership,
+  `opspilot_auth` execute grants and `PUBLIC` revokes. In-flight pre-`0006`
+  transactions cannot be bound retroactively and are discarded.
+- Consumption is still a single atomic conditional `UPDATE`, now requiring both
+  digests plus `consumed_at IS NULL` and `expires_at > now()`. A missing,
+  mismatched, expired or replayed binding returns no row and establishes no
+  session. A mismatched binding consumes nothing, so an injected callback cannot
+  burn the legitimate transaction. The binding cookie is cleared once a
+  transaction has been consumed and on post-consumption failure.
+
+| Check | Command / environment | Result |
+|---|---|---|
+| Lint | `uv run ruff check apps/api tests` | All checks passed |
+| Targeted auth/contract tests | `uv run pytest apps/api/tests/test_auth_api.py apps/api/tests/test_oidc.py tests/test_project_contracts.py -q` | `70 passed` |
+| Full default backend suite | `uv run pytest -q` | `124 passed, 45 skipped` (integration suites opt-in) |
+| Disposable-PostgreSQL identity suite | `RUN_IDENTITY_DATABASE_INTEGRATION=1 uv run pytest tests/test_identity_database.py -q` | `34 passed in 44.63s`, including binding mismatch/replay and expired-binding rejection |
+| Upgrade path (`0004` in-flight row -> `0006`) | Disposable `postgres:16-alpine`, roles provisioned, `0001`-`0005` applied, one `0004` transaction created, then `0006` applied | In-flight rows `1 -> 0`; `binding_digest` `is_nullable=NO`; check constraint present; function owner preserved; ledger recorded; mismatched binding returned `0` rows and left the legitimate transaction open; runtime `opspilot_app` denied on `auth` |
+| Browser E2E (direct origin) | `powershell -File scripts/e2e/run-e2e.ps1` (migrations `0001`-`0006`, synthetic fixtures, deterministic OIDC stub) | `43 passed, 1 skipped` (`E2E-PROXY-002` is Nginx-only); all auth cases `E2E-AUTH-001`-`003` passed |
+
+Limitations:
+
+- This is local evidence on commit content not yet run in CI and not yet
+  independently reviewed. Release 0.2A remains **NOT READY**.
+- The binding cookie holds one value per browser. Starting a second login in the
+  same browser before finishing the first replaces the cookie, so the earlier
+  transaction can no longer complete. This fails closed; it is not a
+  cross-browser denial of service and the abandoned row expires within ten
+  minutes.
+- `Secure` and the `__Secure-` name depend on `APP_ENV` and
+  `SESSION_COOKIE_SECURE`. Local HTTP E2E/CI runs use `SESSION_COOKIE_SECURE=false`;
+  production must set it to `true`.
+- Migration `0006` deletes short-lived unconsumed transactions. They expire in ten
+  minutes and cannot be bound retroactively.
+- No CI run yet exercises the reverse-proxy Nginx path for this flow
+  (`E2E-PROXY-002` remains skipped outside the Nginx run).
 
 ## What the 2026-11-30 evidence does and does not prove
 

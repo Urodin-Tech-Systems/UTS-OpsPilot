@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "infra/db/migrations/0001_organisation_members.sql"
 IDENTITY_MIGRATION = ROOT / "infra/db/migrations/0003_identity_session_foundation.sql"
 OIDC_TRANSACTION_MIGRATION = ROOT / "infra/db/migrations/0004_oidc_transaction_store.sql"
+OIDC_BROWSER_BINDING_MIGRATION = ROOT / "infra/db/migrations/0006_oidc_browser_binding.sql"
 PROVISION = ROOT / "infra/db/provision/10_provision_roles.sql"
 COMPOSE = ROOT / "compose.yaml"
 WEB_PROXY = ROOT / "apps/web/src/app/api/v1/[...path]/route.ts"
@@ -224,6 +225,26 @@ def test_oidc_transaction_migration_is_single_use_and_least_privilege() -> None:
         re.I,
     )
     assert not re.search(r"GRANT[^;]*ON\s+auth\.oidc_transactions\s+TO\s+opspilot_app", sql, re.I)
+
+
+def test_oidc_browser_binding_migration_binds_consumption_to_a_digest() -> None:
+    sql = OIDC_BROWSER_BINDING_MIGRATION.read_text(encoding="utf-8")
+    assert re.search(r"ADD COLUMN\s+binding_digest\s+bytea", sql, re.I)
+    assert re.search(r"binding_digest\s+SET NOT NULL", sql, re.I)
+    assert re.search(r"octet_length\(binding_digest\)\s*=\s*32", sql, re.I)
+    assert re.search(r"t\.binding_digest\s*=\s*p_binding_digest", sql, re.I)
+    assert re.search(
+        r"GRANT EXECUTE ON FUNCTION auth\.create_oidc_transaction\([^)]*\)\s+TO opspilot_auth",
+        sql,
+        re.I,
+    )
+    assert re.search(
+        r"GRANT EXECUTE ON FUNCTION auth\.consume_oidc_transaction\([^)]*\)\s+TO opspilot_auth",
+        sql,
+        re.I,
+    )
+    assert not re.search(r"GRANT[^;]*ON\s+auth\.oidc_transactions\s+TO\s+opspilot_app", sql, re.I)
+    assert not re.search(r"\bCREATE\s+ROLE\b", sql, re.I)
 
 
 def test_web_proxy_allows_profile_and_trusted_oidc_redirects() -> None:

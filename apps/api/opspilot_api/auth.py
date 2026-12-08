@@ -26,6 +26,8 @@ from .dependencies import (
 )
 from .oidc import OidcError
 from .security import (
+    binding_digest,
+    clear_oidc_binding_cookie,
     clear_session_cookie,
     decrypt_code_verifier,
     derive_csrf_token,
@@ -35,6 +37,7 @@ from .security import (
     generate_session_token,
     hash_session_token,
     safe_return_path,
+    set_oidc_binding_cookie,
     set_session_cookie,
     state_digest,
 )
@@ -98,6 +101,7 @@ async def oidc_start(
     try:
         created = store.create_oidc_transaction(
             state_digest=state_digest(transaction.state),
+            binding_digest=binding_digest(transaction.binding),
             nonce=transaction.nonce,
             code_verifier_ciphertext=encrypt_code_verifier(
                 settings.oidc_state_secret, transaction.code_verifier
@@ -118,15 +122,30 @@ async def oidc_start(
             detail={"code": "AUTH_UNAVAILABLE"},
         )
 
-    return RedirectResponse(
+    response = RedirectResponse(
         provider.build_authorization_url(metadata, transaction),
         status_code=status.HTTP_302_FOUND,
         headers={"Cache-Control": "no-store"},
     )
+    set_oidc_binding_cookie(
+        response,
+        settings,
+        transaction.binding,
+        created.expires_at,
+    )
+    return response
+
+
+def _consumed_failure(settings: Settings) -> RedirectResponse:
+    """Build a failure response and expire the now-consumed binding cookie."""
+    response = _failure_redirect(settings)
+    clear_oidc_binding_cookie(response, settings)
+    return response
 
 
 @router.get("/oidc/callback")
 async def oidc_callback(
+    request: Request,
     settings: SettingsDep,
     provider: OidcProviderDep,
     store: AuthStoreDep,
@@ -134,13 +153,27 @@ async def oidc_callback(
     state: str | None = None,
     error: str | None = None,
 ) -> RedirectResponse:
-    """Consume the login transaction, validate the response, and start a session."""
+    """Consume the login transaction, validate the response, and start a session.
+
+    The transaction is consumed only when the callback carries both the issued
+    ``state`` and the browser-binding cookie created in the same browser. A
+    callback replayed into a different browser has no matching cookie, so it is
+    rejected without consuming the legitimate transaction.
+    """
     if error is not None or not code or not state:
         logger.info("oidc_callback_rejected", reason="missing_or_error")
         return _failure_redirect(settings)
 
+    binding = request.cookies.get(settings.resolved_oidc_binding_cookie_name)
+    if not binding:
+        logger.info("oidc_callback_rejected", reason="missing_binding")
+        return _failure_redirect(settings)
+
     try:
-        record = store.consume_oidc_transaction(state_digest(state))
+        record = store.consume_oidc_transaction(
+            state_digest(state),
+            binding_digest(binding),
+        )
     except SQLAlchemyError:
         logger.warning("oidc_transaction_consume_failed")
         raise HTTPException(
@@ -149,7 +182,10 @@ async def oidc_callback(
         ) from None
 
     if record is None:
-        logger.info("oidc_callback_rejected", reason="invalid_or_replayed_state")
+        logger.info(
+            "oidc_callback_rejected",
+            reason="invalid_replayed_expired_or_mismatched_state",
+        )
         return _failure_redirect(settings)
 
     try:
@@ -158,7 +194,7 @@ async def oidc_callback(
         )
     except ValueError:
         _record_failure(store, record.request_id, "oidc_transaction_invalid")
-        return _failure_redirect(settings)
+        return _consumed_failure(settings)
 
     try:
         metadata = await provider.discover()
@@ -167,7 +203,7 @@ async def oidc_callback(
     except OidcError:
         logger.info("oidc_callback_rejected", reason="token_validation_failed")
         _record_failure(store, record.request_id, "oidc_validation_failed")
-        return _failure_redirect(settings)
+        return _consumed_failure(settings)
 
     try:
         resolved = store.resolve_identity(identity.issuer, identity.subject)
@@ -181,7 +217,7 @@ async def oidc_callback(
     if resolved is None:
         logger.info("oidc_callback_rejected", reason="identity_not_provisioned")
         _record_failure(store, record.request_id, "identity_not_provisioned")
-        return _failure_redirect(settings)
+        return _consumed_failure(settings)
 
     session_token = generate_session_token()
     try:
@@ -200,7 +236,7 @@ async def oidc_callback(
 
     if session is None:
         logger.info("oidc_callback_rejected", reason="session_not_created")
-        return _failure_redirect(settings)
+        return _consumed_failure(settings)
 
     response = RedirectResponse(
         safe_return_path(record.return_path, settings.oidc_post_login_path),
@@ -213,6 +249,7 @@ async def oidc_callback(
         encode_session_token(session_token),
         session.absolute_expires_at,
     )
+    clear_oidc_binding_cookie(response, settings)
     return response
 
 

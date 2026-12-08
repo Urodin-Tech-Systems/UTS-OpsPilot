@@ -220,6 +220,18 @@ class Settings(BaseSettings):
         return "__Host-opspilot_session"
 
     @property
+    def resolved_oidc_binding_cookie_name(self) -> str:
+        """Return the browser-binding cookie name.
+
+        The ``__Secure-`` prefix requires the Secure attribute, which is enforced
+        outside development. ``__Host-`` is not used because the binding cookie is
+        deliberately scoped to the OIDC callback directory instead of ``Path=/``.
+        """
+        if self.app_env == "development":
+            return "opspilot_oidc_binding"
+        return "__Secure-opspilot_oidc_binding"
+
+    @property
     def trusted_origin_set(self) -> frozenset[str]:
         """Return the exact browser origins allowed to submit unsafe requests."""
         configured = {
