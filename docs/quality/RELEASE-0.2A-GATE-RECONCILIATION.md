@@ -85,6 +85,7 @@ Status values are intentionally strict:
 | G-20 | Nginx reverse proxy / deployment foundation | **COMMITTED (LOCAL EVIDENCE); PRODUCTION NOT IMPLEMENTED** | Committed in `aa74d2f` on `release/0.2a-verification`. Local image built, `nginx -t` passed, HTTP/HTTPS health and API readiness `200`, security headers present. On 2026-12-08 the unsafe write path was re-verified through Nginx: `E2E-PROXY-002` `1 passed`, public-Origin logout `200`, foreign/missing origins `403`. No CI job exercises Nginx. Hosting, production TLS/DNS, geographic recovery and customer-hosted support are design-only. | Independent Security/Operations review and production hosting/TLS decisions. |
 | G-21 | Next.js proxy public-origin validation (WEB-01) | **COMMITTED (LOCAL EVIDENCE); CI AND REVIEW OPEN** | `apps/web/src/lib/proxy-origin.ts` compares unsafe-request `Origin` with the explicit `OPSPILOT_PUBLIC_ORIGIN`; missing or malformed configuration fails closed with `503 ORIGIN_NOT_CONFIGURED`; `Host`/`X-Forwarded-*` are not used for the decision. Unit suite `13 passed`; manual `next start` checks rejected foreign/missing/internal origins; `E2E-PROXY-002` through Nginx passed. | A CI run on the new commit and independent Security/Backend review of the origin policy and deployment configuration. |
 | G-22 | OIDC transaction browser binding (SEC-01) | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Migration `0006_oidc_browser_binding` adds a 32-byte `binding_digest`; `auth.consume_oidc_transaction(state, binding)` consumes only on an exact state and binding match, so a mismatched binding consumes nothing. `/auth/oidc/start` returns a 256-bit binding in a short-lived, host-only, `HttpOnly`, `SameSite=Lax` cookie scoped to the callback directory (`Secure`/`__Secure-` outside local HTTP); `/auth/oidc/callback` fails closed on missing, mismatched, expired or replayed bindings. API and disposable-PostgreSQL regression tests were added. CI run `48013688271` on `3a2af77` passed Backend, Frontend and Browser E2E. | Independent Security/Backend review of the cookie scope, transaction consumption and failure paths. |
+| G-23 | OIDC discovery S256 PKCE enforcement (SEC-02) | **LOCAL EVIDENCE / UNCOMMITTED; CI AND REVIEW OPEN** | `OidcProvider.discover()` now requires `code_challenge_methods_supported` to be a non-empty string list containing the exact value `S256`; missing, malformed, empty, lowercase or non-S256 metadata fails closed before `/auth/oidc/start` persists a transaction or redirects, and `build_authorization_url()` re-checks the advertised method. Discovery transport, status and JSON failures stay generic and expose no provider URL or body. Regression tests cover supported S256, missing field, malformed values, unsupported methods and discovery failures. Local 2026-12-08: targeted `89 passed`; full default suite `143 passed, 45 skipped`; disposable-PostgreSQL identity suite `34 passed`; ruff clean. | A CI run on the SEC-02 commit and independent Security/Backend review of the validation and failure paths. |
 
 ## Current implemented route surface
 
@@ -304,6 +305,51 @@ Limitations:
   minutes and cannot be bound retroactively.
 - No CI run yet exercises the reverse-proxy Nginx path for this flow
   (`E2E-PROXY-002` remains skipped outside the Nginx run).
+
+## 2026-12-08 SEC-02 OIDC discovery S256 enforcement
+
+SEC-02 was confirmed by reading `OidcProvider.discover()`: it validated issuer,
+endpoints and signing algorithms but did not inspect
+`code_challenge_methods_supported`. The login flow always sends
+`code_challenge_method=S256`, so a provider that does not support S256 could
+reject the login, ignore PKCE, or invite a downgrade assumption.
+
+The fix makes S256 advertisement a required discovery property:
+
+- `OidcProvider.discover()` requires `code_challenge_methods_supported` to be a
+  non-empty list containing only strings and the exact value `S256`. A missing
+  field, non-list value, empty list, non-string entry, lowercase `s256`, `plain`,
+  `S512` or any other method fails closed with `OidcDiscoveryError`. There is no
+  configuration switch and no downgrade path.
+- `/api/v1/auth/oidc/start` calls discovery before creating a transaction.
+  Failure returns `503 AUTH_UNAVAILABLE`; no state is persisted, no binding cookie
+  is set and no authorization redirect is emitted.
+- `build_authorization_url()` re-checks the advertised method as defence in
+  depth, and `/auth/oidc/start` converts that failure to the same generic `503`.
+- Discovery transport errors, non-200 responses, invalid JSON, non-object
+  documents and failed trust checks retain the existing generic messages. The
+  provider URL, response body and upstream detail are not returned to the client.
+- Issuer, endpoint, signature, state, nonce, browser-binding, CSRF and session
+  validation are unchanged.
+
+| Check | Command / environment | Result |
+|---|---|---|
+| Lint | `uv run ruff check apps/api tests` | `All checks passed!` |
+| Targeted auth/contract tests | `uv run pytest apps/api/tests/test_oidc.py apps/api/tests/test_auth_api.py tests/test_project_contracts.py -q` | `89 passed, 1 warning in 3.79s` |
+| Full default backend suite | `uv run pytest -q` | `143 passed, 45 skipped, 1 warning in 3.68s` (integration suites opt-in) |
+| Disposable-PostgreSQL identity suite | `$env:RUN_IDENTITY_DATABASE_INTEGRATION="1"; uv run pytest tests/test_identity_database.py -q` | `34 passed in 43.05s` |
+| Browser/frontend | Not rerun for SEC-02; no web, proxy, cookie, schema or stub behaviour changed. The browser job still exercises the S256-advertising OIDC stub in CI. | n/a |
+
+Limitations:
+
+- Discovery metadata is cached for five minutes. A provider that advertised
+  S256 and later removes it can remain usable from cache until the cache expires
+  or a forced refresh occurs. This preserves the existing bounded-cache design;
+  it does not introduce a downgrade path.
+- No real identity provider is configured. All discovery evidence uses the
+  in-process controlled issuer.
+- Independent Security/Backend review has not assessed this change. Release 0.2A
+  remains **NOT READY**.
 
 ## What the 2026-11-30 evidence does and does not prove
 

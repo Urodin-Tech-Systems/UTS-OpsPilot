@@ -99,6 +99,15 @@ async def oidc_start(
     request_id = uuid4()
 
     try:
+        authorization_url = provider.build_authorization_url(metadata, transaction)
+    except OidcError:
+        logger.warning("oidc_authorization_url_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "AUTH_UNAVAILABLE"},
+        ) from None
+
+    try:
         created = store.create_oidc_transaction(
             state_digest=state_digest(transaction.state),
             binding_digest=binding_digest(transaction.binding),
@@ -123,7 +132,7 @@ async def oidc_start(
         )
 
     response = RedirectResponse(
-        provider.build_authorization_url(metadata, transaction),
+        authorization_url,
         status_code=status.HTTP_302_FOUND,
         headers={"Cache-Control": "no-store"},
     )

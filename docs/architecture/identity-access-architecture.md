@@ -42,11 +42,14 @@ The MD delegated technical architecture decisions for this phase to the AI Opera
 The issuer, client ID, client secret, callback URI, scopes, and discovery URL
 are configuration only; no request value is accepted as an issuer or discovery
 URL. Discovery must return the exact configured issuer. Only asymmetric
-signing algorithms are accepted. The ID token signature, issuer, audience,
-authorized party, expiry, issued-at time, subject, and nonce are validated
-against the issuer JWKS with a bounded cache and one forced refresh for key
-rotation. Login stays disabled unless all required OIDC settings are present;
-production rejects HTTP issuer, callback, or web origins and insecure cookies.
+signing algorithms are accepted. Discovery must also advertise `S256` in
+`code_challenge_methods_supported`; a missing, malformed or non-S256 value
+fails closed before any authorization redirect and is never downgraded to
+`plain`. The ID token signature, issuer, audience, authorized party, expiry,
+issued-at time, subject, and nonce are validated against the issuer JWKS with a
+bounded cache and one forced refresh for key rotation. Login stays disabled
+unless all required OIDC settings are present; production rejects HTTP issuer,
+callback, or web origins and insecure cookies.
 
 ### OIDC transaction persistence
 

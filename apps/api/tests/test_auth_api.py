@@ -194,6 +194,7 @@ class FakeProvider:
             token_endpoint=f"{ISSUER}/token",
             jwks_uri=f"{ISSUER}/jwks",
             id_token_signing_alg_values_supported=("RS256",),
+            code_challenge_methods_supported=("S256",),
         )
 
     def build_authorization_url(self, metadata, transaction) -> str:

@@ -23,6 +23,7 @@ from opspilot_api.oidc import (
     OidcProvider,
     OidcTokenError,
     OidcValidationError,
+    ProviderMetadata,
 )
 from opspilot_api.security import (
     compute_pkce_challenge,
@@ -86,6 +87,9 @@ class ControlledIssuer:
         self.token_status = 200
         self.token_requests: list[dict[str, list[str]]] = []
         self.metadata_override: dict | None = None
+        self.metadata_status = 200
+        self.metadata_body: str | None = None
+        self.metadata_error: Exception | None = None
 
     def metadata(self) -> dict:
         if self.metadata_override is not None:
@@ -96,6 +100,7 @@ class ControlledIssuer:
             "token_endpoint": TOKEN_ENDPOINT,
             "jwks_uri": JWKS_URI,
             "id_token_signing_alg_values_supported": ["RS256"],
+            "code_challenge_methods_supported": ["S256"],
         }
 
     def jwks(self) -> dict:
@@ -124,7 +129,11 @@ class ControlledIssuer:
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == "/.well-known/openid-configuration":
-            return httpx.Response(200, json=self.metadata())
+            if self.metadata_error is not None:
+                raise self.metadata_error
+            if self.metadata_body is not None:
+                return httpx.Response(self.metadata_status, text=self.metadata_body)
+            return httpx.Response(self.metadata_status, json=self.metadata())
         if path == "/jwks":
             return httpx.Response(200, json=self.jwks())
         if path == "/token":
@@ -168,6 +177,122 @@ def test_discovery_rejects_issuer_without_permitted_algorithm() -> None:
     }
     with pytest.raises(OidcDiscoveryError):
         asyncio.run(provider_for(issuer).discover())
+
+
+def test_discovery_accepts_and_records_advertised_s256_support() -> None:
+    issuer = ControlledIssuer()
+    metadata = asyncio.run(provider_for(issuer).discover())
+
+    assert metadata.code_challenge_methods_supported == ("S256",)
+
+
+def test_discovery_rejects_metadata_without_pkce_methods() -> None:
+    issuer = ControlledIssuer()
+    metadata = dict(issuer.metadata())
+    metadata.pop("code_challenge_methods_supported")
+    issuer.metadata_override = metadata
+
+    with pytest.raises(OidcDiscoveryError):
+        asyncio.run(provider_for(issuer).discover())
+
+
+@pytest.mark.parametrize(
+    "advertised",
+    [
+        "S256",
+        {"S256": True},
+        None,
+        [],
+        [None],
+        ["S256", 1],
+        [True],
+    ],
+)
+def test_discovery_rejects_malformed_pkce_methods(advertised) -> None:
+    issuer = ControlledIssuer()
+    issuer.metadata_override = {
+        **issuer.metadata(),
+        "code_challenge_methods_supported": advertised,
+    }
+
+    with pytest.raises(OidcDiscoveryError):
+        asyncio.run(provider_for(issuer).discover())
+
+
+@pytest.mark.parametrize(
+    "advertised",
+    [
+        ["plain"],
+        ["s256"],
+        ["S512"],
+        ["plain", "S512"],
+    ],
+)
+def test_discovery_rejects_pkce_methods_without_s256(advertised: list[str]) -> None:
+    issuer = ControlledIssuer()
+    issuer.metadata_override = {
+        **issuer.metadata(),
+        "code_challenge_methods_supported": advertised,
+    }
+
+    with pytest.raises(OidcDiscoveryError):
+        asyncio.run(provider_for(issuer).discover())
+
+
+def test_authorization_url_refuses_metadata_without_s256() -> None:
+    issuer = ControlledIssuer()
+    provider = provider_for(issuer)
+    metadata = asyncio.run(provider.discover())
+    unsupported = ProviderMetadata(
+        issuer=metadata.issuer,
+        authorization_endpoint=metadata.authorization_endpoint,
+        token_endpoint=metadata.token_endpoint,
+        jwks_uri=metadata.jwks_uri,
+        id_token_signing_alg_values_supported=metadata.id_token_signing_alg_values_supported,
+        code_challenge_methods_supported=("plain",),
+    )
+
+    with pytest.raises(OidcDiscoveryError):
+        provider.build_authorization_url(unsupported, generate_oidc_transaction())
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (500, '{"detail": "sensitive-provider-body"}'),
+        (404, '{"error": "sensitive-provider-body"}'),
+        (200, "not-json-sensitive-provider-body"),
+        (200, '["sensitive-provider-body"]'),
+    ],
+)
+def test_discovery_failures_are_generic_and_hide_provider_details(
+    status: int, body: str
+) -> None:
+    issuer = ControlledIssuer()
+    issuer.metadata_status = status
+    issuer.metadata_body = body
+
+    with pytest.raises(OidcDiscoveryError) as error:
+        asyncio.run(provider_for(issuer).discover())
+
+    message = str(error.value)
+    assert ISSUER not in message
+    assert DISCOVERY not in message
+    assert "sensitive-provider-body" not in message
+
+
+def test_discovery_connection_failure_is_generic() -> None:
+    issuer = ControlledIssuer()
+    issuer.metadata_error = httpx.ConnectError(
+        "connection refused to sensitive-provider-body"
+    )
+
+    with pytest.raises(OidcDiscoveryError) as error:
+        asyncio.run(provider_for(issuer).discover())
+
+    message = str(error.value)
+    assert ISSUER not in message
+    assert "sensitive-provider-body" not in message
 
 
 def test_authorization_url_contains_state_nonce_and_pkce_s256() -> None:

@@ -50,6 +50,9 @@ not be executed. Do not review it as the current migration.
 ## 3. Implemented controls
 
 - OIDC Authorization Code + PKCE S256 with single-use, database-backed state.
+  Discovery must advertise `S256` in `code_challenge_methods_supported`; missing,
+  malformed, empty or non-S256 metadata fails closed before an authorization
+  redirect and is never downgraded to `plain` (SEC-02).
 - Each transaction is bound to the initiating browser by a 256-bit CSPRNG value
   returned as a short-lived, host-only, `HttpOnly`, `SameSite=Lax` cookie scoped
   to the callback directory (`Secure` and a `__Secure-` name outside local HTTP).
@@ -94,6 +97,27 @@ The RLS suite covers missing/empty/malformed context, self-membership discovery,
 cross-tenant denial, and transaction-local GUC cleanup. Disposable containers
 were removed; no persistent database was modified.
 
+### SEC-02 addendum (2026-12-08)
+
+SEC-02 changes OIDC discovery only: `OidcProvider.discover()` requires
+`code_challenge_methods_supported` to be a non-empty list of strings containing
+the exact value `S256`. Missing, malformed, empty, lowercase or otherwise
+non-S256 metadata raises `OidcDiscoveryError` before `/auth/oidc/start` persists
+a transaction or redirects, and `build_authorization_url()` re-checks the
+advertised method as defence in depth. Discovery transport, HTTP-status and JSON
+failures remain generic; neither the provider URL nor response body is returned
+to the client. No schema or browser-facing behaviour changed.
+
+| Command | Result |
+|---|---|
+| `uv run pytest apps/api/tests/test_oidc.py apps/api/tests/test_auth_api.py tests/test_project_contracts.py -q` | **89 passed, 1 warning in 3.79s** |
+| `uv run pytest -q` | **143 passed, 45 skipped, 1 warning in 3.68s** (skips are the opt-in database suites) |
+| `$env:RUN_IDENTITY_DATABASE_INTEGRATION="1"; uv run pytest tests/test_identity_database.py -q` | **34 passed in 43.05s** against disposable PostgreSQL 16 |
+| `uv run ruff check apps/api tests` | `All checks passed!` |
+
+These are implementation results, not Security, Backend/API or QA approval.
+Release 0.2A remains **NOT READY**.
+
 ## 5. Known limitations and open questions for the reviewer
 
 1. **Session rotation is committed and CI-verified, but unreviewed.** `POST
@@ -107,9 +131,13 @@ were removed; no persistent database was modified.
    expired and replayed bindings fail closed, and a mismatched binding does not
    consume the transaction. Independent Security review of the cookie scope,
    one-time consumption and failure paths is still required.
-3. **Discovery does not assert `code_challenge_methods_supported` contains
-   S256.** Review whether to fail closed when the provider omits/does not
-   advertise S256.
+3. **OIDC discovery S256 enforcement (SEC-02) is implemented, not
+   review-approved.** Discovery now fails closed unless
+   `code_challenge_methods_supported` is a non-empty string list containing the
+   exact value `S256`; missing, malformed, empty, or non-S256 metadata and
+   discovery transport/JSON failures produce generic errors with no redirect and
+   no provider detail in the response. Independent Security review of the
+   validation and failure paths remains required.
 4. **Custom GUC tenant context remains caller-settable by arbitrary SQL** under
    `opspilot_app`. Accepted as a documented residual for 0.2A; not a substitute
    for authentication. See `SEC-001`.
