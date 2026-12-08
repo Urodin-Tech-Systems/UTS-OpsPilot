@@ -114,6 +114,7 @@ to the client. No schema or browser-facing behaviour changed.
 | `uv run pytest -q` | **143 passed, 45 skipped, 1 warning in 3.68s** (skips are the opt-in database suites) |
 | `$env:RUN_IDENTITY_DATABASE_INTEGRATION="1"; uv run pytest tests/test_identity_database.py -q` | **34 passed in 43.05s** against disposable PostgreSQL 16 |
 | `uv run ruff check apps/api tests` | `All checks passed!` |
+| GitHub Actions run [`48066871011`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48066871011) on `52cb553` | `Backend checks`, `Frontend checks` and `Browser E2E checks` all `success` |
 
 These are implementation results, not Security, Backend/API or QA approval.
 Release 0.2A remains **NOT READY**.

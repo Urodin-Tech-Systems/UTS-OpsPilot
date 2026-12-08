@@ -1,11 +1,13 @@
 # Release 0.2A gate reconciliation
 
 - **Status:** Current reconciliation record. **Release 0.2A remains NOT READY.**
-- **Date:** 2026-12-08 (original reconciliation 2026-12-01; WEB-01 and SEC-01
-  addenda 2026-12-08).
+- **Date:** 2026-12-08 (original reconciliation 2026-12-01; WEB-01, SEC-01 and
+  SEC-02 addenda 2026-12-08).
 - **Baseline commit:** `38602735214178c83a20130b75cc9d012c7bdadc` (2026-12-06) on
   branch `release/0.2a-verification`, ahead of `origin/main`. The WEB-01 addendum
-  is committed at `98bcee1`; the SEC-01 implementation is committed at `3a2af77`.
+  is committed at `98bcee1`; the SEC-01 implementation is committed at `3a2af77`;
+  the SEC-02 implementation is committed at `52cb553`, with CI run
+  [`48066871011`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48066871011).
 - **Baseline state:** The Inventory Core API/UI, migrations `0001`-`0006`, the
   local Nginx foundation, the browser harness and the documentation are committed
   on the release branch. PR [#1](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/1)
@@ -85,7 +87,7 @@ Status values are intentionally strict:
 | G-20 | Nginx reverse proxy / deployment foundation | **COMMITTED (LOCAL EVIDENCE); PRODUCTION NOT IMPLEMENTED** | Committed in `aa74d2f` on `release/0.2a-verification`. Local image built, `nginx -t` passed, HTTP/HTTPS health and API readiness `200`, security headers present. On 2026-12-08 the unsafe write path was re-verified through Nginx: `E2E-PROXY-002` `1 passed`, public-Origin logout `200`, foreign/missing origins `403`. No CI job exercises Nginx. Hosting, production TLS/DNS, geographic recovery and customer-hosted support are design-only. | Independent Security/Operations review and production hosting/TLS decisions. |
 | G-21 | Next.js proxy public-origin validation (WEB-01) | **COMMITTED (LOCAL EVIDENCE); CI AND REVIEW OPEN** | `apps/web/src/lib/proxy-origin.ts` compares unsafe-request `Origin` with the explicit `OPSPILOT_PUBLIC_ORIGIN`; missing or malformed configuration fails closed with `503 ORIGIN_NOT_CONFIGURED`; `Host`/`X-Forwarded-*` are not used for the decision. Unit suite `13 passed`; manual `next start` checks rejected foreign/missing/internal origins; `E2E-PROXY-002` through Nginx passed. | A CI run on the new commit and independent Security/Backend review of the origin policy and deployment configuration. |
 | G-22 | OIDC transaction browser binding (SEC-01) | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Migration `0006_oidc_browser_binding` adds a 32-byte `binding_digest`; `auth.consume_oidc_transaction(state, binding)` consumes only on an exact state and binding match, so a mismatched binding consumes nothing. `/auth/oidc/start` returns a 256-bit binding in a short-lived, host-only, `HttpOnly`, `SameSite=Lax` cookie scoped to the callback directory (`Secure`/`__Secure-` outside local HTTP); `/auth/oidc/callback` fails closed on missing, mismatched, expired or replayed bindings. API and disposable-PostgreSQL regression tests were added. CI run `48013688271` on `3a2af77` passed Backend, Frontend and Browser E2E. | Independent Security/Backend review of the cookie scope, transaction consumption and failure paths. |
-| G-23 | OIDC discovery S256 PKCE enforcement (SEC-02) | **LOCAL EVIDENCE / UNCOMMITTED; CI AND REVIEW OPEN** | `OidcProvider.discover()` now requires `code_challenge_methods_supported` to be a non-empty string list containing the exact value `S256`; missing, malformed, empty, lowercase or non-S256 metadata fails closed before `/auth/oidc/start` persists a transaction or redirects, and `build_authorization_url()` re-checks the advertised method. Discovery transport, status and JSON failures stay generic and expose no provider URL or body. Regression tests cover supported S256, missing field, malformed values, unsupported methods and discovery failures. Local 2026-12-08: targeted `89 passed`; full default suite `143 passed, 45 skipped`; disposable-PostgreSQL identity suite `34 passed`; ruff clean. | A CI run on the SEC-02 commit and independent Security/Backend review of the validation and failure paths. |
+| G-23 | OIDC discovery S256 PKCE enforcement (SEC-02) | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | `OidcProvider.discover()` now requires `code_challenge_methods_supported` to be a non-empty string list containing the exact value `S256`; missing, malformed, empty, lowercase or non-S256 metadata fails closed before `/auth/oidc/start` persists a transaction or redirects, and `build_authorization_url()` re-checks the advertised method. Discovery transport, status and JSON failures stay generic and expose no provider URL or body. Regression tests cover supported S256, missing field, malformed values, unsupported methods and discovery failures. Local 2026-12-08: targeted `89 passed`; full default suite `143 passed, 45 skipped`; disposable-PostgreSQL identity suite `34 passed`; ruff clean. CI run [`48066871011`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48066871011) on `52cb553` passed Backend, Frontend and Browser E2E. | Independent Security/Backend review of the validation and failure paths. |
 
 ## Current implemented route surface
 
@@ -338,7 +340,8 @@ The fix makes S256 advertisement a required discovery property:
 | Targeted auth/contract tests | `uv run pytest apps/api/tests/test_oidc.py apps/api/tests/test_auth_api.py tests/test_project_contracts.py -q` | `89 passed, 1 warning in 3.79s` |
 | Full default backend suite | `uv run pytest -q` | `143 passed, 45 skipped, 1 warning in 3.68s` (integration suites opt-in) |
 | Disposable-PostgreSQL identity suite | `$env:RUN_IDENTITY_DATABASE_INTEGRATION="1"; uv run pytest tests/test_identity_database.py -q` | `34 passed in 43.05s` |
-| Browser/frontend | Not rerun for SEC-02; no web, proxy, cookie, schema or stub behaviour changed. The browser job still exercises the S256-advertising OIDC stub in CI. | n/a |
+| CI | GitHub Actions run [`48066871011`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48066871011) on `52cb553` | `Backend checks`, `Frontend checks` and `Browser E2E checks` all `success` |
+| Browser/frontend | Not rerun locally for SEC-02; no web, proxy, cookie, schema or stub behaviour changed. The CI browser job exercises the S256-advertising OIDC stub. | n/a |
 
 Limitations:
 
