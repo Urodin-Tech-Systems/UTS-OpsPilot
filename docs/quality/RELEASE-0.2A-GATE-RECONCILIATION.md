@@ -5,7 +5,7 @@
   addenda 2026-12-08).
 - **Baseline commit:** `38602735214178c83a20130b75cc9d012c7bdadc` (2026-12-06) on
   branch `release/0.2a-verification`, ahead of `origin/main`. The WEB-01 addendum
-  is committed at `98bcee1`; the SEC-01 addendum is committed on top of it.
+  is committed at `98bcee1`; the SEC-01 implementation is committed at `3a2af77`.
 - **Baseline state:** The Inventory Core API/UI, migrations `0001`-`0006`, the
   local Nginx foundation, the browser harness and the documentation are committed
   on the release branch. PR [#1](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/1)
@@ -14,7 +14,8 @@
 - **Scope of this reconciliation:** source and document inspection, the local
   execution records of 2026-12-03, 2026-12-06, 2026-12-07 and 2026-12-08, and
   GitHub Actions run [`48005416371`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48005416371)
-  for `98bcee1`. Those runs are CI evidence for their commits; they are not
+  for `98bcee1` and run [`48013688271`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48013688271)
+  for `3a2af77`. Those runs are CI evidence for their commits; they are not
   independent review or release approval.
 
 ## Bottom line
@@ -83,7 +84,7 @@ Status values are intentionally strict:
 | G-19 | Release-owner go/no-go | **OPEN** | MD retains final release authority. | Complete gate evidence and an explicit MD disposition. |
 | G-20 | Nginx reverse proxy / deployment foundation | **COMMITTED (LOCAL EVIDENCE); PRODUCTION NOT IMPLEMENTED** | Committed in `aa74d2f` on `release/0.2a-verification`. Local image built, `nginx -t` passed, HTTP/HTTPS health and API readiness `200`, security headers present. On 2026-12-08 the unsafe write path was re-verified through Nginx: `E2E-PROXY-002` `1 passed`, public-Origin logout `200`, foreign/missing origins `403`. No CI job exercises Nginx. Hosting, production TLS/DNS, geographic recovery and customer-hosted support are design-only. | Independent Security/Operations review and production hosting/TLS decisions. |
 | G-21 | Next.js proxy public-origin validation (WEB-01) | **COMMITTED (LOCAL EVIDENCE); CI AND REVIEW OPEN** | `apps/web/src/lib/proxy-origin.ts` compares unsafe-request `Origin` with the explicit `OPSPILOT_PUBLIC_ORIGIN`; missing or malformed configuration fails closed with `503 ORIGIN_NOT_CONFIGURED`; `Host`/`X-Forwarded-*` are not used for the decision. Unit suite `13 passed`; manual `next start` checks rejected foreign/missing/internal origins; `E2E-PROXY-002` through Nginx passed. | A CI run on the new commit and independent Security/Backend review of the origin policy and deployment configuration. |
-| G-22 | OIDC transaction browser binding (SEC-01) | **IMPLEMENTED + LOCAL EVIDENCE; CI AND REVIEW OPEN** | Migration `0006_oidc_browser_binding` adds a 32-byte `binding_digest`; `auth.consume_oidc_transaction(state, binding)` consumes only on an exact state and binding match, so a mismatched binding consumes nothing. `/auth/oidc/start` returns a 256-bit binding in a short-lived, host-only, `HttpOnly`, `SameSite=Lax` cookie scoped to the callback directory (`Secure`/`__Secure-` outside local HTTP); `/auth/oidc/callback` fails closed on missing, mismatched, expired or replayed bindings. API and disposable-PostgreSQL regression tests were added. | A CI run on the new commit and independent Security/Backend review of the cookie scope, transaction consumption and failure paths. |
+| G-22 | OIDC transaction browser binding (SEC-01) | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Migration `0006_oidc_browser_binding` adds a 32-byte `binding_digest`; `auth.consume_oidc_transaction(state, binding)` consumes only on an exact state and binding match, so a mismatched binding consumes nothing. `/auth/oidc/start` returns a 256-bit binding in a short-lived, host-only, `HttpOnly`, `SameSite=Lax` cookie scoped to the callback directory (`Secure`/`__Secure-` outside local HTTP); `/auth/oidc/callback` fails closed on missing, mismatched, expired or replayed bindings. API and disposable-PostgreSQL regression tests were added. CI run `48013688271` on `3a2af77` passed Backend, Frontend and Browser E2E. | Independent Security/Backend review of the cookie scope, transaction consumption and failure paths. |
 
 ## Current implemented route surface
 
@@ -285,11 +286,12 @@ The fix binds each transaction to the initiating browser:
 | Disposable-PostgreSQL identity suite | `RUN_IDENTITY_DATABASE_INTEGRATION=1 uv run pytest tests/test_identity_database.py -q` | `34 passed in 44.63s`, including binding mismatch/replay and expired-binding rejection |
 | Upgrade path (`0004` in-flight row -> `0006`) | Disposable `postgres:16-alpine`, roles provisioned, `0001`-`0005` applied, one `0004` transaction created, then `0006` applied | In-flight rows `1 -> 0`; `binding_digest` `is_nullable=NO`; check constraint present; function owner preserved; ledger recorded; mismatched binding returned `0` rows and left the legitimate transaction open; runtime `opspilot_app` denied on `auth` |
 | Browser E2E (direct origin) | `powershell -File scripts/e2e/run-e2e.ps1` (migrations `0001`-`0006`, synthetic fixtures, deterministic OIDC stub) | `43 passed, 1 skipped` (`E2E-PROXY-002` is Nginx-only); all auth cases `E2E-AUTH-001`-`003` passed |
+| CI | GitHub Actions run [`48013688271`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48013688271) on `3a2af77` | Backend, Frontend and Browser E2E jobs all `success` |
 
 Limitations:
 
-- This is local evidence on commit content not yet run in CI and not yet
-  independently reviewed. Release 0.2A remains **NOT READY**.
+- Independent Security/Backend review has not assessed this change. Release
+  0.2A remains **NOT READY**.
 - The binding cookie holds one value per browser. Starting a second login in the
   same browser before finishing the first replaces the cookie, so the earlier
   transaction can no longer complete. This fails closed; it is not a
