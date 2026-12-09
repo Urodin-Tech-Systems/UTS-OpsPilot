@@ -29,6 +29,7 @@ from opspilot_api.security import (
     compute_pkce_challenge,
     derive_csrf_token,
     generate_oidc_transaction,
+    is_well_formed_oidc_value,
     safe_return_path,
     session_cookie_max_age,
     verify_csrf_token,
@@ -356,6 +357,7 @@ def test_audience_list_without_matching_authorized_party_is_rejected() -> None:
         {"iss": "http://localhost:9999"},
         {"aud": "another-client"},
         {"exp": int(time.time()) - 120},
+        {"nbf": int(time.time()) + 120},
         {"nonce": "wrong-nonce"},
         {"sub": ""},
         {"aud": [CLIENT_ID, "another-client"], "azp": "another-client"},
@@ -480,6 +482,19 @@ def test_csrf_token_is_session_bound_and_verified_in_constant_time() -> None:
     assert verify_csrf_token(secret, b"b" * 32, first) is False
     assert verify_csrf_token(secret, b"a" * 32, None) is False
     assert verify_csrf_token(secret, b"a" * 32, "") is False
+    # A non-ASCII or oversized header must be rejected, not raise TypeError.
+    assert verify_csrf_token(secret, b"a" * 32, "caf\u00e9") is False
+    assert verify_csrf_token(secret, b"a" * 32, "A" * 4096) is False
+
+
+def test_oidc_transaction_values_must_be_bounded_ascii() -> None:
+    assert is_well_formed_oidc_value("synthetic-state") is True
+    assert is_well_formed_oidc_value("a" * 256) is True
+    assert is_well_formed_oidc_value("a" * 257) is False
+    assert is_well_formed_oidc_value("caf\u00e9") is False
+    assert is_well_formed_oidc_value("line\nbreak") is False
+    assert is_well_formed_oidc_value("") is False
+    assert is_well_formed_oidc_value(None) is False
 
 
 def test_session_cookie_max_age_is_bounded_by_absolute_expiry() -> None:

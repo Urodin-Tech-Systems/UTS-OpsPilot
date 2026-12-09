@@ -172,6 +172,77 @@ is point-in-time and must be repeated before release. Independent Security revie
 of the dependency disposition remains outstanding. Release 0.2A remains
 **NOT READY**.
 
+### OIDC callback and CSRF input hardening (2026-12-09)
+
+Two malformed-input defects were reproduced and corrected. Neither allowed a
+session to be issued and neither bypassed a control; both turned hostile or
+corrupt client input into an unhandled exception and HTTP 500 response.
+
+1. **Non-ASCII or unbounded callback values raised before validation.**
+   `/api/v1/auth/oidc/callback` passed the request `state` and the
+   browser-binding cookie through `state_digest()` / `binding_digest()`, which
+   called `.encode("ascii")`. Because digest arguments are evaluated before the
+   database call, an unauthenticated request with `state=caf\u00e9` (or a
+   non-ASCII binding cookie) raised `UnicodeEncodeError` and produced HTTP 500
+   instead of the generic failure redirect. The values were also unbounded
+   before hashing. The same request could not authenticate and did not consume a
+   legitimate transaction, so the defect was availability/robustness only.
+2. **Non-ASCII CSRF header raised inside the constant-time compare.**
+   `verify_csrf_token()` passed the `X-CSRF-Token` header directly to
+   `hmac.compare_digest()`, which raises `TypeError` for non-ASCII text. An
+   authenticated client sending a malformed token therefore received HTTP 500
+   from an unsafe request instead of HTTP 403 `CSRF_REJECTED`.
+
+Correction:
+
+- Added `is_well_formed_oidc_value()`, which accepts only non-empty, bounded
+  (256 characters), printable ASCII. Generated state and binding values are
+  43-character `secrets.token_urlsafe(32)` strings, so valid traffic is
+  unaffected and the bound is far above the real value. The callback rejects
+  malformed `state` or binding before hashing and returns the existing generic
+  failure redirect; the legitimate transaction remains unconsumed.
+- `verify_csrf_token()` now rejects empty, over-128-character or non-ASCII
+  tokens before `compare_digest`, so malformed headers fail closed as 403.
+  Valid tokens are 43 characters, unchanged comparison remains constant-time,
+  and the digest comparison was not weakened.
+- No dependency, schema, cookie or route change was made. Logging stays a fixed
+  reason code and never includes the submitted value.
+
+Deterministic regression coverage:
+
+- Parameterised callback test with `caf\u00e9`, an embedded newline and a
+  4096-character state: expects HTTP 303 with `auth_error=1`, no session cookie,
+  the legitimate transaction still present, and a subsequent legitimate
+  callback succeeding.
+- Unit matrix for `is_well_formed_oidc_value()` (valid, boundary, oversized,
+  non-ASCII, newline, empty, `None`) and non-ASCII/oversized CSRF tokens.
+- A future-dated `nbf` ID token is now asserted rejected. `joserfc` already
+  validated `nbf`; this is coverage only, not a code change.
+
+| Command | Result |
+|---|---|
+| `uv run pytest apps/api/tests/test_auth_api.py apps/api/tests/test_oidc.py -q` | **78 passed, 1 warning in 3.41s** |
+| `uv run pytest -q` | **148 passed, 45 skipped, 1 warning in 3.88s** (skips are the opt-in database suites) |
+| `uv run ruff check apps/api tests` | `All checks passed!` |
+| `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run build` in `apps/web` | passed; unit suite `17 passed`; production build succeeded |
+| Browser E2E | `scripts/e2e/run-e2e.ps1`: **45 passed, 1 skipped** (the Nginx-only `E2E-PROXY-002`) |
+| Nginx E2E | `bash scripts/ci/run-nginx-e2e.sh`: `E2E-PROXY-002` **1 passed**; fail-closed origin checks passed |
+| CI | Recorded after push; see the gate reconciliation G-25 row. |
+
+Residual risks and limitations not changed by this correction:
+
+- Expired `auth.oidc_transactions` rows are still retained with no cleanup job.
+- `/api/v1/auth/oidc/start` remains anonymous and inserts one row per call, and
+  no auth-specific rate limit exists (Nginx has only the generic `20r/s` API
+  zone). Availability/abuse exposure is documented, not resolved.
+- The malformed-callback path returns the generic failure redirect without
+  clearing the binding cookie (only the consumed path does). The cookie is a
+  short-lived, host-only, non-credential binding value; no transaction is
+  consumed on that path.
+
+These are implementation results, not independent Security approval. Release
+0.2A remains **NOT READY**.
+
 ## 5. Known limitations and open questions for the reviewer
 
 1. **Session rotation is committed and CI-verified, but unreviewed.** `POST
@@ -215,6 +286,12 @@ of the dependency disposition remains outstanding. Release 0.2A remains
    lockfile update, but CI has no automated audit/SCA gate and no production
    dependency or container scan is approved. Re-run the audit before each
    release and during routine dependency maintenance.
+9. **Auth-specific abuse limits and transaction retention remain open.**
+   Malformed OIDC/CSRF input now fails closed instead of erroring (see the
+   2026-12-09 addendum), but `/auth/oidc/start` is still anonymous and unthrottled
+   beyond the generic Nginx API zone, and expired transaction rows have no
+   cleanup job. Both remain documented availability/retention risks for the
+   independent reviewer.
 
 ## 6. Suggested review questions
 

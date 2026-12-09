@@ -120,11 +120,16 @@ migration `0004`. See [local setup](../setup/README.md).
 - No production identity provider is selected, registered, or deployed.
 - No platform-administrator, MSP, billing, invitation, or self-service
   organisation capability is included.
-- Session rotation exists in the database and auth store but no renewal route
-  is exposed in this slice; login creates a new session.
+- Session rotation exists in the database, auth store and `POST
+  /api/v1/auth/renew`; it remains subject to independent review.
 - Expired OIDC transaction rows are retained; a future retention/cleanup job is
   required before production.
-- Browser end-to-end login and the Next.js proxy remain non-browser-verified.
+- Browser end-to-end login through the Next.js proxy is exercised by the
+  deterministic-stub Playwright suite but remains subject to independent QA
+  acceptance.
+- The callback rejects malformed (non-ASCII, non-printable or oversized) state
+  and binding values before hashing so they fail closed; auth-specific rate
+  limiting and transaction retention are still unimplemented.
 - Tenant GUCs remain forgeable by arbitrary SQL under the tenant runtime
   credential; the residual is accepted only for Release 0.2A non-production
   implementation.

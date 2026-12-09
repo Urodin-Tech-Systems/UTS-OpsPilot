@@ -36,6 +36,7 @@ from .security import (
     generate_oidc_transaction,
     generate_session_token,
     hash_session_token,
+    is_well_formed_oidc_value,
     safe_return_path,
     set_oidc_binding_cookie,
     set_session_cookie,
@@ -174,8 +175,9 @@ async def oidc_callback(
         return _failure_redirect(settings)
 
     binding = request.cookies.get(settings.resolved_oidc_binding_cookie_name)
-    if not binding:
-        logger.info("oidc_callback_rejected", reason="missing_binding")
+    if not is_well_formed_oidc_value(state) or not is_well_formed_oidc_value(binding):
+        # Never hash request text that is not a bounded ASCII transaction value.
+        logger.info("oidc_callback_rejected", reason="malformed_transaction_value")
         return _failure_redirect(settings)
 
     try:

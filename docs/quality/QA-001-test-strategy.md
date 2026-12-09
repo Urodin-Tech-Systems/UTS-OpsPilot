@@ -100,6 +100,7 @@ Statuses use **PASS**, **FAIL**, **BLOCKED**, and **NOT VERIFIED**. PASS is limi
 | Web typecheck | `npm run typecheck` from `apps/web` | **PASS**. |
 | Web build | `npm run build` from `apps/web` | **PASS** — build succeeded with webpack cache warnings. |
 | npm audit | `npm audit` from `apps/web` | **PASS** — historical Release 0.1 result: zero findings at that time. The current Release 0.2A audit and the `cross-spawn`/`minimatch` remediation are recorded in the [security review package](../security/SECURITY-REVIEW-PACKAGE-R0.2A.md). |
+| Malformed OIDC/CSRF input hardening (local, 2026-12-09) | Backend targeted and full suites, Ruff, frontend lint/typecheck/unit/build, browser E2E and Nginx E2E | **PASS for the executed checks** — targeted `78 passed`; full `148 passed, 45 skipped`; Ruff clean; unit `17 passed`; build succeeded; browser `45 passed, 1 skipped`; Nginx gate passed. Implementation evidence only, recorded in the [security review package](../security/SECURITY-REVIEW-PACKAGE-R0.2A.md); independent QA/Security acceptance remains **NOT VERIFIED**. |
 | Startup locale warning | Startup logs | Warning observed; impact/disposition **NOT VERIFIED**. |
 | Auth/session/RBAC/organization workflows | Release scope | **NOT VERIFIED** — moved by MD to Release 0.2; outside R0.1 gate. |
 

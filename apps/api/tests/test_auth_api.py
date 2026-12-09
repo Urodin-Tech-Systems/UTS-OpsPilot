@@ -676,6 +676,45 @@ def test_callback_rejects_invalid_replayed_and_expired_state(
     assert "auth_error=1" in expired.headers["location"]
 
 
+@pytest.mark.parametrize(
+    "malformed_state",
+    [
+        "caf\u00e9",
+        "synthetic-state\ninjected",
+        "a" * 4096,
+    ],
+)
+def test_callback_rejects_malformed_state_without_consuming_or_erroring(
+    auth_context: AuthContext,
+    malformed_state: str,
+) -> None:
+    """Malformed state must fail closed, not raise, and must not burn the transaction."""
+    account_id = uuid4()
+    auth_context.store.identities[(ISSUER, "synthetic-subject-1")] = ResolvedIdentity(
+        account_id=account_id, account_status="active"
+    )
+    state, _ = _start_login(auth_context)
+
+    response = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "synthetic-code", "state": malformed_state},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303, response.text
+    assert "auth_error=1" in response.headers["location"]
+    assert not _has_session_cookie(response)
+    assert state_digest(state) in auth_context.store.transactions
+
+    legitimate = auth_context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "synthetic-code", "state": state},
+        follow_redirects=False,
+    )
+    assert legitimate.status_code == 303
+    assert _has_session_cookie(legitimate)
+
+
 def test_login_start_sets_browser_binding_cookie(
     auth_context: AuthContext,
 ) -> None:
