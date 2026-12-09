@@ -212,7 +212,7 @@ Reviewed screenshots are retained under `docs/quality/evidence/s3.4/`; full
 sanitized evidence, a sanitized evidence-retention decision and QA acceptance
 remain outstanding.
 Multiple simultaneous `Set-Cookie` headers are now exercised by
-`E2E-PROXY-003` (local run 2026-12-09; CI evidence pending for that commit) and
+`E2E-PROXY-003` (local 2026-12-09; CI run `48270423502` on `1849319`) and
 by a route-handler integration matrix covering zero, one and three cookies plus
 `Secure` and comma-bearing `Expires`. This closes the coverage gap but does not
 convert `WEB-02` to `PASS`; independent QA acceptance remains outstanding.

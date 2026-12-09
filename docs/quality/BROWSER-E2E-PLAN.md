@@ -10,7 +10,9 @@
   2m50s `Browser E2E checks` job.
   A 2026-12-09 local run added `E2E-PROXY-003` (multiple `Set-Cookie`
   forwarding) and passed `45` tests with the Nginx-only `E2E-PROXY-002`
-  skipped; CI evidence for that commit is pending.
+  skipped. CI run
+  [`48270423502`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48270423502)
+  on `1849319` passed the `Browser E2E checks` job.
 - **Date:** 2026-12-09 (original plan 2026-12-01).
 - **Release effect:** The browser gate is no longer blocked on execution, but it
   still requires the committed evidence, a sanitized evidence-retention decision
@@ -215,7 +217,10 @@ scenarios.
 - **Limitation:** the local HTTP stack sets `SESSION_COOKIE_SECURE=false`, so
   `Secure` is not present on these wire-level cookies. Preservation of `Secure`
   is covered by the route-handler integration suite, which uses a synthetic
-  upstream. CI evidence and independent QA review remain open.
+  upstream. CI run
+  [`48270423502`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48270423502)
+  on `1849319` passed Backend, Frontend (including the unit matrix) and Browser
+  E2E; independent QA review remains open.
 
 | ID | Local status | Notes |
 |---|---|---|
@@ -233,7 +238,7 @@ scenarios.
 | `E2E-ERROR-001` | `PASS` | Session-lookup failure simulated at the browser boundary shows a safe retry state. Not a full API-process outage test. |
 | `E2E-ERROR-002` | `PASS` | Database stopped mid-session: readiness/session `503` without secrets or traces, safe UI, recovery after restart. |
 | `E2E-PROXY-001` | `PASS` | Direct denial, allowlist rejection, spoofed identity headers ignored, single `Set-Cookie` preserved, no permissive CORS header. |
-| `E2E-PROXY-003` | `PASS (LOCAL)` | Two cookies on the real OIDC callback (session plus binding clear) stay separate; the comma-bearing `Expires` survives; one-cookie and no-cookie responses behave correctly; the response-header allowlist holds. CI evidence and QA review pending. |
+| `E2E-PROXY-003` | `PASS` | Two cookies on the real OIDC callback (session plus binding clear) stay separate; the comma-bearing `Expires` survives; one-cookie and no-cookie responses behave correctly; the response-header allowlist holds. Local 2026-12-09; CI run `48270423502` on `1849319` passed. QA review pending. |
 | `E2E-A11Y-001` | `PASS` | axe serious/critical checks across sign-in, authenticated and empty states, plus keyboard operation. The run found a real colour-contrast defect, which was fixed. |
 | `E2E-INV-001` | `PASS` | Inventory sign-in prompt; no protected data. |
 | `E2E-INV-002` | `PASS` | No-membership and forged-selector denied without data. |

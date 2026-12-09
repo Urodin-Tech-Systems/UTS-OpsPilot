@@ -150,7 +150,8 @@ Release 0.2A remains **NOT READY**.
    executed and passed, but raw artifacts were not retained/sanitized and
    independent QA review is outstanding. Multiple simultaneous `Set-Cookie`
    headers are now covered locally by `E2E-PROXY-003` and a route-handler
-   integration matrix (2026-12-09; CI evidence pending for that commit).
+   integration matrix, with CI run `48270423502` on `1849319` passing Backend,
+   Frontend and Browser E2E (2026-12-09).
 6. **`SESSION_COOKIE_SECURE=true` is the fail-safe default**, so local HTTP
    browser login requires explicitly setting it to `false`. Production
    configuration rejects `false` and non-`__Host-` cookie names.

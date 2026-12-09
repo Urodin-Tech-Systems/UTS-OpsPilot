@@ -10,7 +10,10 @@
   release-branch commits also passed all three jobs on 2026-12-08: run
   `48013688271` on `3a2af77`, run `48066871011` on `52cb553` and run
   [`48067488238`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48067488238)
-  on `b0b091a`. Branch protection, required checks and review settings remain
+  on `b0b091a`. Run
+  [`48270423502`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48270423502)
+  on `1849319` passed all three jobs on 2026-12-09, including the new frontend
+  unit step. Branch protection, required checks and review settings remain
   open.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
