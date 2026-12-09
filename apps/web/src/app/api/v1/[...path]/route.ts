@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   evaluateUnsafeOrigin,
   parsePublicOrigin,
-} from "@/lib/proxy-origin";
+} from "../../../../lib/proxy-origin";
 
 export const dynamic = "force-dynamic";
 
