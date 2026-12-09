@@ -227,7 +227,7 @@ Deterministic regression coverage:
 | `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run build` in `apps/web` | passed; unit suite `17 passed`; production build succeeded |
 | Browser E2E | `scripts/e2e/run-e2e.ps1`: **45 passed, 1 skipped** (the Nginx-only `E2E-PROXY-002`) |
 | Nginx E2E | `bash scripts/ci/run-nginx-e2e.sh`: `E2E-PROXY-002` **1 passed**; fail-closed origin checks passed |
-| CI | Recorded after push; see the gate reconciliation G-25 row. |
+| CI | GitHub Actions run [`48340768503`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48340768503) on `06967af`: `Backend checks`, `Frontend checks`, `Browser E2E checks` and `Nginx E2E checks` all `success` |
 
 Residual risks and limitations not changed by this correction:
 
