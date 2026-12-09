@@ -164,6 +164,7 @@ Remediation:
 | Browser E2E | `scripts/e2e/run-e2e.ps1` | `45 passed, 1 skipped` (the Nginx-only `E2E-PROXY-002`) |
 | Nginx E2E | `bash scripts/ci/run-nginx-e2e.sh` | `E2E-PROXY-002` `1 passed`; fail-closed origin checks passed |
 | Backend guards | `uv run ruff check apps/api tests`; `uv run pytest -q` | Ruff clean; `143 passed, 45 skipped` |
+| CI | GitHub Actions run [`48329141416`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48329141416) on `b70f98d` | `Backend checks`, `Frontend checks`, `Browser E2E checks` and `Nginx E2E checks` all `success` |
 
 Remaining limitations: there is no automated `npm audit` gate in CI and no
 approved dependency-audit or production container-scanning policy. This result

@@ -552,7 +552,8 @@ npm ls cross-spawn minimatch --all
 - **Verification:** `TESTED` on 2026-12-09 on the Windows host. Before: 2
   findings (critical `cross-spawn@7.0.6`, low `minimatch@11.0.9`). A lockfile-only
   `npm update cross-spawn minimatch` resolved them to 7.1.2 and 11.0.12; after:
-  0 findings, and `npm audit --omit=dev` also 0. See the
+  0 findings, and `npm audit --omit=dev` also 0. CI run `48329141416` on
+  `b70f98d` passed Backend, Frontend, Browser E2E and Nginx E2E. See the
   [security review package](../security/SECURITY-REVIEW-PACKAGE-R0.2A.md).
 - **Related:** [CI guide](../operations/CI.md),
   [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).

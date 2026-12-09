@@ -18,8 +18,10 @@
   on `81a6be9` passed all four jobs (backend 70s, frontend 46s, browser 3m06s,
   Nginx 1m22s). A manual frontend `npm audit` on 2026-12-09 resolved the two
   recorded development-tooling findings (`cross-spawn`, `minimatch`) to zero;
-  no automated audit gate is approved. Branch protection, required checks and
-  review settings remain open.
+  no automated audit gate is approved. Run
+  [`48329141416`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48329141416)
+  on `b70f98d` passed all four jobs with the updated lockfile. Branch protection,
+  required checks and review settings remain open.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
   persistent database or request production secrets. All databases, credentials
