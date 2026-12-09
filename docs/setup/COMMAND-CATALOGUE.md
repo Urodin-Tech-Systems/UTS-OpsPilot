@@ -506,7 +506,7 @@ npm run build
 ```
 
 - **Expected result:** all commands exit `0`; the origin-policy unit suite
-  reports `13 passed` and a build artifact is produced under `.next/`.
+  reports `17 passed` and a build artifact is produced under `.next/`.
 - **Classification:** static analysis, browser-free unit tests and production
   build; creates ignored `.next/` and test output.
 - **Risks / state changes:** build writes ignored files. It does not prove
@@ -515,11 +515,47 @@ npm run build
 - **Failure / recovery:** fix source/config errors and rerun. Stop a concurrently
   running development server if it collides with the build output; record that
   environment collision rather than treating it as a product result.
-- **Verification:** `TESTED` on 2026-12-03 and re-run on 2026-12-08 on the
-  Windows host: lint, typecheck, `13 passed` unit tests and build passed.
-  Historical 2026-11-30, 2026-12-01 and 2026-12-02 evidence remains. The build
-  result is not browser evidence.
+- **Verification:** `TESTED` on 2026-12-03 and re-run on 2026-12-08 and
+  2026-12-09 on the Windows host: lint, typecheck, `17 passed` unit tests and
+  build passed. Historical 2026-11-30, 2026-12-01 and 2026-12-02 evidence
+  remains. The build result is not browser evidence.
 - **Related:** [Local setup](README.md), [CI guide](../operations/CI.md).
+
+### CMD-TEST-009 - Frontend dependency audit
+
+- **Purpose:** detect known npm advisories in the locked frontend dependency
+  tree and distinguish production from development-only exposure.
+- **Environment:** `apps/web`; Node.js/npm with `package-lock.json` and network
+  access to the npm registry.
+- **Prerequisites:** `npm ci` completed from the committed lockfile. No secret
+  is required.
+- **Commands:**
+
+```powershell
+npm ci
+npm audit
+npm audit --omit=dev
+npm ls cross-spawn minimatch --all
+```
+
+- **Expected result:** `npm ci` and both audits exit `0` with
+  `found 0 vulnerabilities`. `npm ls` shows the resolved tooling versions and
+  the dependency paths.
+- **Classification:** read-only registry audit plus a lockfile-faithful install.
+  It does not scan container images or the Python dependency tree.
+- **Risks / state changes:** `npm ci` replaces `node_modules`; audits query the
+  registry and are point-in-time. Do not use `npm audit fix --force` or add
+  overrides solely to silence output.
+- **Failure / recovery:** inspect the advisory, dependency path and whether the
+  package is `dev` or production. Update within the parent's semver range where
+  possible; otherwise document exposure, mitigation and the decision required.
+- **Verification:** `TESTED` on 2026-12-09 on the Windows host. Before: 2
+  findings (critical `cross-spawn@7.0.6`, low `minimatch@11.0.9`). A lockfile-only
+  `npm update cross-spawn minimatch` resolved them to 7.1.2 and 11.0.12; after:
+  0 findings, and `npm audit --omit=dev` also 0. See the
+  [security review package](../security/SECURITY-REVIEW-PACKAGE-R0.2A.md).
+- **Related:** [CI guide](../operations/CI.md),
+  [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
 
 ## Browser E2E
 

@@ -99,7 +99,7 @@ Statuses use **PASS**, **FAIL**, **BLOCKED**, and **NOT VERIFIED**. PASS is limi
 | Web lint | `npm run lint` from `apps/web` | **PASS**. |
 | Web typecheck | `npm run typecheck` from `apps/web` | **PASS**. |
 | Web build | `npm run build` from `apps/web` | **PASS** — build succeeded with webpack cache warnings. |
-| npm audit | `npm audit` from `apps/web` | **PASS** — zero findings reported. |
+| npm audit | `npm audit` from `apps/web` | **PASS** — historical Release 0.1 result: zero findings at that time. The current Release 0.2A audit and the `cross-spawn`/`minimatch` remediation are recorded in the [security review package](../security/SECURITY-REVIEW-PACKAGE-R0.2A.md). |
 | Startup locale warning | Startup logs | Warning observed; impact/disposition **NOT VERIFIED**. |
 | Auth/session/RBAC/organization workflows | Release scope | **NOT VERIFIED** — moved by MD to Release 0.2; outside R0.1 gate. |
 

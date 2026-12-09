@@ -119,6 +119,58 @@ to the client. No schema or browser-facing behaviour changed.
 These are implementation results, not Security, Backend/API or QA approval.
 Release 0.2A remains **NOT READY**.
 
+### Dependency audit remediation (2026-12-09)
+
+A fresh `npm audit` from `apps/web` reported two findings at the start of this
+task. Both were development-only tooling; neither is part of the Next.js
+production runtime bundle. They were resolved by a lockfile-only update.
+`package.json`, its dependency ranges and the existing `postcss` override were
+not changed.
+
+| Package | Before | Dependency path | Advisories | Severity | Fixed in | After |
+|---|---|---|---|---|---|---|
+| `cross-spawn` | 7.0.6 | `eslint@9.39.5` (direct dev dependency) -> `cross-spawn@7.0.6` | CVE-2026-137199 / GHSA-ghv9-86vm-4v8m; CVE-2026-137198 / GHSA-m6qr-m48x-3xhh; CVE-2026-137197 / GHSA-w3gc-668g-rf8f | npm audit reports **critical** (one critical and two high advisories) | 7.1.0 for the first two; 7.1.1 for the third | 7.1.2 |
+| `minimatch` | 11.0.9 | `eslint-config-next@15.5.29` -> `@typescript-eslint/parser@8.74.0` -> `@typescript-eslint/typescript-estree@8.74.0` -> `minimatch@11.0.9` | CVE-2026-141514 / GHSA-3924-r96c-gp9w | **low** (CVSS 3.7) | 11.0.10 | 11.0.12 |
+
+The `cross-spawn` advisories concern command/argument injection on Windows when
+spawning batch files, backslash-before-quote handling, and commands that are not
+plain program names or paths. ESLint can spawn processes during lint/build, so
+the finding is relevant to developer and CI machines even though it is not a
+deployed server dependency. The `minimatch` advisory concerns shared matcher
+cache-key weighting in the TypeScript ESLint parser's file matching; it is a
+low-impact development-tooling issue.
+
+Remediation:
+
+- Ran `npm update cross-spawn minimatch` in `apps/web`; npm resolved
+  `cross-spawn` to 7.1.2 within ESLint's `^7.0.6` range and the nested
+  `minimatch` to 11.0.12 within `@typescript-eslint/typescript-estree`'s
+  `^11.0.1` range.
+- The lockfile changes only those two resolved versions and their integrity
+  hashes. No `npm audit fix --force`, no new override/resolution and no
+  major-version change was used.
+- The top-level `minimatch@3.1.5` used by ESLint and `@eslint/eslintrc` is
+  outside the advisory range and was left unchanged.
+- Both affected packages are marked `dev: true` in the lockfile. The production
+  dependency audit (`npm audit --omit=dev`) reports zero findings.
+
+| Check | Command | Result |
+|---|---|---|
+| Audit before | `npm audit` in `apps/web` | 2 findings: 1 critical (`cross-spawn`), 1 low (`minimatch`) |
+| Audit after | `npm audit` in `apps/web` | **0 findings** |
+| Production audit after | `npm audit --omit=dev` in `apps/web` | **0 findings** |
+| Lockfile-consistent install | `npm ci` in `apps/web` | 308 packages installed; `found 0 vulnerabilities` |
+| Frontend checks | `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run build` | passed; unit suite `17 passed`; production build succeeded |
+| Browser E2E | `scripts/e2e/run-e2e.ps1` | `45 passed, 1 skipped` (the Nginx-only `E2E-PROXY-002`) |
+| Nginx E2E | `bash scripts/ci/run-nginx-e2e.sh` | `E2E-PROXY-002` `1 passed`; fail-closed origin checks passed |
+| Backend guards | `uv run ruff check apps/api tests`; `uv run pytest -q` | Ruff clean; `143 passed, 45 skipped` |
+
+Remaining limitations: there is no automated `npm audit` gate in CI and no
+approved dependency-audit or production container-scanning policy. This result
+is point-in-time and must be repeated before release. Independent Security review
+of the dependency disposition remains outstanding. Release 0.2A remains
+**NOT READY**.
+
 ## 5. Known limitations and open questions for the reviewer
 
 1. **Session rotation is committed and CI-verified, but unreviewed.** `POST
@@ -157,6 +209,11 @@ Release 0.2A remains **NOT READY**.
    configuration rejects `false` and non-`__Host-` cookie names.
 7. **No real identity provider is configured.** All OIDC evidence uses a
    controlled in-process issuer with generated keys and `httpx.MockTransport`.
+8. **Frontend dependency audit is point-in-time.** A fresh `npm audit` on
+   2026-12-09 reported zero findings after the `cross-spawn` and `minimatch`
+   lockfile update, but CI has no automated audit/SCA gate and no production
+   dependency or container scan is approved. Re-run the audit before each
+   release and during routine dependency maintenance.
 
 ## 6. Suggested review questions
 

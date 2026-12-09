@@ -2,7 +2,7 @@
 
 - **Status:** Current reconciliation record. **Release 0.2A remains NOT READY.**
 - **Date:** 2026-12-08 (original reconciliation 2026-12-01; WEB-01, SEC-01 and
-  SEC-02 addenda 2026-12-08).
+  SEC-02 addenda 2026-12-08; dependency audit addendum 2026-12-09).
 - **Baseline commit:** `38602735214178c83a20130b75cc9d012c7bdadc` (2026-12-06) on
   branch `release/0.2a-verification`, ahead of `origin/main`. The WEB-01 addendum
   is committed at `98bcee1`; the SEC-01 implementation is committed at `3a2af77`;
@@ -90,6 +90,7 @@ Status values are intentionally strict:
 | G-21 | Next.js proxy public-origin validation (WEB-01) | **COMMITTED (LOCAL EVIDENCE); CI AND REVIEW OPEN** | `apps/web/src/lib/proxy-origin.ts` compares unsafe-request `Origin` with the explicit `OPSPILOT_PUBLIC_ORIGIN`; missing or malformed configuration fails closed with `503 ORIGIN_NOT_CONFIGURED`; `Host`/`X-Forwarded-*` are not used for the decision. Unit suite `13 passed`; manual `next start` checks rejected foreign/missing/internal origins; `E2E-PROXY-002` through Nginx passed. | A CI run on the new commit and independent Security/Backend review of the origin policy and deployment configuration. |
 | G-22 | OIDC transaction browser binding (SEC-01) | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Migration `0006_oidc_browser_binding` adds a 32-byte `binding_digest`; `auth.consume_oidc_transaction(state, binding)` consumes only on an exact state and binding match, so a mismatched binding consumes nothing. `/auth/oidc/start` returns a 256-bit binding in a short-lived, host-only, `HttpOnly`, `SameSite=Lax` cookie scoped to the callback directory (`Secure`/`__Secure-` outside local HTTP); `/auth/oidc/callback` fails closed on missing, mismatched, expired or replayed bindings. API and disposable-PostgreSQL regression tests were added. CI run `48013688271` on `3a2af77` passed Backend, Frontend and Browser E2E. | Independent Security/Backend review of the cookie scope, transaction consumption and failure paths. |
 | G-23 | OIDC discovery S256 PKCE enforcement (SEC-02) | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | `OidcProvider.discover()` now requires `code_challenge_methods_supported` to be a non-empty string list containing the exact value `S256`; missing, malformed, empty, lowercase or non-S256 metadata fails closed before `/auth/oidc/start` persists a transaction or redirects, and `build_authorization_url()` re-checks the advertised method. Discovery transport, status and JSON failures stay generic and expose no provider URL or body. Regression tests cover supported S256, missing field, malformed values, unsupported methods and discovery failures. Local 2026-12-08: targeted `89 passed`; full default suite `143 passed, 45 skipped`; disposable-PostgreSQL identity suite `34 passed`; ruff clean. CI run [`48066871011`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48066871011) on `52cb553` passed Backend, Frontend and Browser E2E. | Independent Security/Backend review of the validation and failure paths. |
+| G-24 | Frontend dependency audit | **COMMITTED (LOCAL EVIDENCE); CI AND REVIEW OPEN** | Fresh `npm audit` on 2026-12-09 found two development-only advisories: critical `cross-spawn@7.0.6` through `eslint@9.39.5` (CVE-2026-137199 / GHSA-ghv9-86vm-4v8m; CVE-2026-137198 / GHSA-m6qr-m48x-3xhh; CVE-2026-137197 / GHSA-w3gc-668g-rf8f) and low `minimatch@11.0.9` through `eslint-config-next@15.5.29` -> `@typescript-eslint/typescript-estree@8.74.0` (CVE-2026-141514 / GHSA-3924-r96c-gp9w). A lockfile-only `npm update cross-spawn minimatch` resolved them to 7.1.2 and 11.0.12 within existing parent ranges; no manifest, override or major-version change. After: full audit and `npm audit --omit=dev` both report zero; `npm ci` is lockfile-consistent; lint, typecheck, unit `17 passed`, build, browser E2E `45 passed, 1 skipped` and Nginx `E2E-PROXY-002` `1 passed` all pass. A later CI run on the commit carrying this change is required. | Independent Security review of the disposition and an approved audit/SCA cadence. |
 
 ## Current implemented route surface
 
@@ -357,6 +358,43 @@ Limitations:
   in-process controlled issuer.
 - Independent Security/Backend review has not assessed this change. Release 0.2A
   remains **NOT READY**.
+
+## 2026-12-09 dependency audit remediation
+
+A fresh `npm audit` from `apps/web` found two advisories, both in
+development-only tooling. The production runtime bundle was unaffected.
+
+| Package | Before | Path | Advisories | Severity | After |
+|---|---|---|---|---|---|
+| `cross-spawn` | 7.0.6 | `eslint@9.39.5` -> `cross-spawn` | CVE-2026-137199 / GHSA-ghv9-86vm-4v8m; CVE-2026-137198 / GHSA-m6qr-m48x-3xhh; CVE-2026-137197 / GHSA-w3gc-668g-rf8f | critical (one critical, two high) | 7.1.2 |
+| `minimatch` | 11.0.9 | `eslint-config-next@15.5.29` -> `@typescript-eslint/parser@8.74.0` -> `@typescript-eslint/typescript-estree@8.74.0` -> `minimatch` | CVE-2026-141514 / GHSA-3924-r96c-gp9w | low (CVSS 3.7) | 11.0.12 |
+
+The `cross-spawn` advisories cover Windows command/argument injection when
+spawning batch files or non-plain commands. ESLint can spawn processes during
+lint/build, so this affected developer and CI hosts, not the deployed server.
+The `minimatch` advisory is a low-impact matcher cache-key issue in the
+TypeScript ESLint parser.
+
+Remediation was limited to the lockfile: `npm update cross-spawn minimatch`
+resolved `cross-spawn` to 7.1.2 inside ESLint's `^7.0.6` range and the nested
+`minimatch` to 11.0.12 inside `@typescript-eslint/typescript-estree`'s
+`^11.0.1` range. No manifest, override or major-version change was made. The
+top-level `minimatch@3.1.5` is outside the advisory range and is unchanged.
+
+| Check | Result |
+|---|---|
+| `npm audit` before | 2 findings: 1 critical, 1 low |
+| `npm audit` after | **0 findings** |
+| `npm audit --omit=dev` after | **0 findings** |
+| `npm ci` | Lockfile-consistent; 308 packages; zero vulnerabilities |
+| `npm run lint`, `typecheck`, `test:unit`, `build` | Passed; unit `17 passed`; build succeeded |
+| Browser E2E | `45 passed, 1 skipped` (Nginx-only test) |
+| Nginx E2E | `E2E-PROXY-002` `1 passed`; fail-closed origin checks passed |
+| Backend guards | Ruff clean; `143 passed, 45 skipped` |
+
+Residual risk: CI has no automated audit/SCA gate, no production dependency or
+container scan is approved, and this result is point-in-time. Independent
+Security review remains outstanding. Release 0.2A remains **NOT READY**.
 
 ## What the 2026-11-30 evidence does and does not prove
 

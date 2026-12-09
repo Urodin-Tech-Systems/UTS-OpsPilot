@@ -16,8 +16,10 @@
   unit step. A fourth `Nginx E2E checks` job was added on 2026-12-09; run
   [`48282933591`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48282933591)
   on `81a6be9` passed all four jobs (backend 70s, frontend 46s, browser 3m06s,
-  Nginx 1m22s). Branch protection, required checks and review settings remain
-  open.
+  Nginx 1m22s). A manual frontend `npm audit` on 2026-12-09 resolved the two
+  recorded development-tooling findings (`cross-spawn`, `minimatch`) to zero;
+  no automated audit gate is approved. Branch protection, required checks and
+  review settings remain open.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
   persistent database or request production secrets. All databases, credentials
@@ -174,8 +176,9 @@ pre-existing container. Run `48282933591` on `81a6be9` passed this job in 1m22s.
   migration runner and production identity decisions remain open.
 - **No production database or real identity provider.** All CI database work is
   disposable.
-- **No `npm audit` gate.** The last recorded audit result is historical; a
-  dependency audit policy has not been approved for CI.
+- **No automated `npm audit` gate.** The 2026-12-09 manual audit after the
+  `cross-spawn` and `minimatch` lockfile update reported zero findings, but no
+  dependency-audit or SCA policy is approved for CI. The result is point-in-time.
 - **No sanitized release evidence package.** The browser job uploads raw
   `test-results` for short-term debugging only; QA has not accepted it as release
   evidence.
@@ -208,6 +211,11 @@ For the Nginx integration gate, `bash scripts/ci/run-nginx-e2e.sh` is the same
 script the `Nginx E2E checks` job runs. It requires Docker, Node.js, the locked
 frontend dependencies and Playwright Chromium, and it removes its disposable
 resources on exit.
+
+For the frontend dependency audit, use
+[`CMD-TEST-009`](../setup/COMMAND-CATALOGUE.md#cmd-test-009---frontend-dependency-audit).
+It runs `npm ci`, the full audit and the production-only audit from `apps/web`.
+CI does not currently run this check automatically.
 
 On the Windows host, Application Control may block SQLAlchemy compiled `.pyd`
 extensions. Do not rename or patch installed extension files and do not convert
