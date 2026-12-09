@@ -603,7 +603,8 @@ powershell -ExecutionPolicy Bypass -File scripts/proxy/run-nginx.ps1
 - **Verification:** `TESTED` on 2026-12-02 locally: image built, `nginx -t`
   passed, HTTP/HTTPS health and API readiness `200`, security headers present.
   Re-verified on 2026-12-08 with the public-origin write path (`CMD-TEST-008`).
-  Committed in `aa74d2f`; no CI job exercises Nginx.
+  Committed in `aa74d2f`. Since 2026-12-09 a dedicated `Nginx E2E checks` CI job
+  runs the same reverse-proxy gate through `scripts/ci/run-nginx-e2e.sh`.
 - **Related:** [ADR-007](../architecture/ADR-007-nginx-reverse-proxy.md),
   [deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md).
 
@@ -646,8 +647,10 @@ npm run test:e2e:nginx
   the origin check to make the test pass.
 - **Verification:** `TESTED` on 2026-12-08 locally: `1 passed (5.9s)`; readiness
   through Nginx returned `200`, public-Origin logout returned `200`, and foreign
-  or missing origins returned `403`. Local evidence only; no CI job exercises
-  Nginx.
+  or missing origins returned `403`. Re-run on 2026-12-09 by
+  `bash scripts/ci/run-nginx-e2e.sh` (`1 passed (5.1s)`) together with Nginx
+  configuration, security-header and missing/malformed-origin fail-closed
+  checks. The same script runs in the `Nginx E2E checks` CI job.
 - **Related:** [ADR-007](../architecture/ADR-007-nginx-reverse-proxy.md),
   [deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md),
   [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).

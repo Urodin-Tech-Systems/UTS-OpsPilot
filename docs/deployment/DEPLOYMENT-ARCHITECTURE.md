@@ -162,7 +162,10 @@ npm run test:e2e:nginx
 
 The test logs in through the OIDC stub, creates a site through Nginx, checks
 that the signed-in UI shows it, and confirms that a cross-site Origin and a
-missing Origin are both rejected with `403`.
+missing Origin are both rejected with `403`. The same gate runs in the
+`Nginx E2E checks` CI job via `scripts/ci/run-nginx-e2e.sh`, together with
+configuration validation and missing/malformed `OPSPILOT_PUBLIC_ORIGIN`
+fail-closed checks.
 
 Production TLS and ingress remain future deployment decisions.
 

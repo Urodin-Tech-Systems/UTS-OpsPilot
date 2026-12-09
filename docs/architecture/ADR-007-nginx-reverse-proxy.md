@@ -118,4 +118,7 @@ through the deterministic OIDC stub and creates a site through Nginx. The exact
 run results are recorded in the gate reconciliation and the command catalogue.
 
 These are committed local results. Production ingress/TLS remains `NOT
-IMPLEMENTED` and requires separate approval and environment decisions.
+IMPLEMENTED` and requires separate approval and environment decisions. Since
+2026-12-09 the `Nginx E2E checks` CI job runs the same reverse-proxy gate through
+`scripts/ci/run-nginx-e2e.sh`, including configuration validation and
+missing/malformed public-origin fail-closed checks.

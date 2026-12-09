@@ -13,6 +13,9 @@
   skipped. CI run
   [`48270423502`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48270423502)
   on `1849319` passed the `Browser E2E checks` job.
+  A separate `Nginx E2E checks` job now runs `E2E-PROXY-002` through the real
+  Nginx reverse proxy. The local 2026-12-09 run passed; CI evidence for that
+  commit is pending.
 - **Date:** 2026-12-09 (original plan 2026-12-01).
 - **Release effect:** The browser gate is no longer blocked on execution, but it
   still requires the committed evidence, a sanitized evidence-retention decision
@@ -46,8 +49,8 @@ sanitized release evidence, and no independent QA review has accepted them.
 
 Adopted for the local harness on 2026-12-02: `@playwright/test` `1.65.2` and
 `axe-core` were added to `apps/web`, and Chromium was installed locally. On
-2026-12-06 a `Browser E2E checks` job was added to `.github/workflows/ci.yml`;
-it is not yet executed, so no CI browser result is claimed.
+2026-12-06 a `Browser E2E checks` job was added to `.github/workflows/ci.yml`; it
+has since executed successfully (first by run `47622254409` on `3860273`).
 
 Alternative: a manual browser checklist may produce useful exploratory notes,
 but it is not a substitute for repeatable release-gate evidence.
@@ -144,6 +147,7 @@ status.
 | `E2E-ERROR-001` | API unavailable | Workspace shows a non-sensitive service-unavailable state with retry; no protected data; recovery reload works. | Harness plus controllable API process. |
 | `E2E-ERROR-002` | Database unavailable | Readiness/session-dependent UI fails safely; no secrets or stack traces; recovery is observable. | Controllable database and API. |
 | `E2E-PROXY-001` | Proxy header/cookie behavior | A proxied `Set-Cookie` keeps its attributes; spoofed identity headers do not reach upstream; only allowlisted paths are forwarded; direct API call without a cookie is denied. | Harness; browser-level header observation. |
+| `E2E-PROXY-002` | Authenticated write through local Nginx | A public-Origin write traverses Nginx, Next.js and FastAPI (`201`) and appears in the UI; the session cookie survives with its attributes; foreign, missing, internal-bind and forwarded-header-spoofed origins and a cross-site `Sec-Fetch-Site` are rejected; security headers are present and the Nginx version is not advertised. | Nginx image, TLS certificate, production Next.js server and disposable stack. |
 | `E2E-PROXY-003` | Multiple `Set-Cookie` forwarding | Zero, one and two simultaneous `Set-Cookie` headers are forwarded independently: no comma-joining, dropping or attribute bleed; paths, `Max-Age`, comma-bearing `Expires`, `HttpOnly` and `SameSite` survive; no CORS or authentication header leakage. | Implemented 2026-12-09; see execution record. |
 | `E2E-A11Y-001` | Keyboard and semantic states | Sign-in, loading, empty, error, denied and signed-in states are reachable by keyboard and expose appropriate roles/labels. | Harness plus review criteria. |
 | `E2E-INV-001` | Inventory unauthenticated state | Sign-in prompt; no site/asset data. | S3.4 UI implemented locally. |
@@ -222,6 +226,34 @@ scenarios.
   on `1849319` passed Backend, Frontend (including the unit matrix) and Browser
   E2E; independent QA review remains open.
 
+### Nginx reverse-proxy execution record (2026-12-09)
+
+- **Command:** `bash scripts/ci/run-nginx-e2e.sh` (the same script the
+  `Nginx E2E checks` CI job runs).
+- **Environment:** disposable PostgreSQL 16 container, FastAPI and the
+  deterministic OIDC stub on loopback, a production `next start` server, the
+  reviewed Nginx image with a generated local self-signed certificate, and
+  Playwright `1.65.2`/Chromium. `SESSION_COOKIE_SECURE=true`, so the session
+  cookie is `Secure` on the HTTPS wire.
+- **Preconditions and configuration checks:** the rendered template passes
+  `nginx -t`; the same check fails visibly when a required certificate is
+  missing; HTTP `/nginx-health` returns `200` and `/` returns `308` to HTTPS;
+  HTTPS health and `/api/v1/health/ready` return `200`; the baseline security
+  headers are present and `Server` advertises no version.
+- **Result:** `E2E-PROXY-002` `1 passed (5.1s)`. The test creates a site through
+  Nginx with the public `Origin` (`201`), confirms the proxy-backed UI shows it,
+  confirms the session cookie survives (`HttpOnly`, `Secure`, `SameSite=Lax`,
+  `Path=/`), and confirms foreign, missing, internal-bind and
+  forwarded-header-spoofed origins and a cross-site `Sec-Fetch-Site` all return
+  `403`. No `access-control-allow-origin`, `authorization` or
+  `www-authenticate` header leaks.
+- **Fail-closed configuration:** separate Nginx-fronted Next servers started
+  with a missing (empty) and a malformed (path-bearing) `OPSPILOT_PUBLIC_ORIGIN`
+  both returned `503 {"code":"ORIGIN_NOT_CONFIGURED"}` for an unsafe request.
+- **Limitation:** the certificate is local-only and the environment is
+  synthetic. This is development evidence; production TLS, DNS, hosting and
+  independent Security/Operations review remain open.
+
 | ID | Local status | Notes |
 |---|---|---|
 | `E2E-AUTH-001` | `PASS` | Sign-in state, no protected data, no cookie. |
@@ -238,6 +270,7 @@ scenarios.
 | `E2E-ERROR-001` | `PASS` | Session-lookup failure simulated at the browser boundary shows a safe retry state. Not a full API-process outage test. |
 | `E2E-ERROR-002` | `PASS` | Database stopped mid-session: readiness/session `503` without secrets or traces, safe UI, recovery after restart. |
 | `E2E-PROXY-001` | `PASS` | Direct denial, allowlist rejection, spoofed identity headers ignored, single `Set-Cookie` preserved, no permissive CORS header. |
+| `E2E-PROXY-002` | `PASS (LOCAL)` | Authenticated `201` write through Nginx and the signed-in UI; session cookie attributes preserved; foreign, missing, internal-bind, forwarded-header-spoofed and cross-site-fetch origins `403`; security headers present; missing/malformed `OPSPILOT_PUBLIC_ORIGIN` returns `503 ORIGIN_NOT_CONFIGURED`. CI run pending; Security/Operations review open. |
 | `E2E-PROXY-003` | `PASS` | Two cookies on the real OIDC callback (session plus binding clear) stay separate; the comma-bearing `Expires` survives; one-cookie and no-cookie responses behave correctly; the response-header allowlist holds. Local 2026-12-09; CI run `48270423502` on `1849319` passed. QA review pending. |
 | `E2E-A11Y-001` | `PASS` | axe serious/critical checks across sign-in, authenticated and empty states, plus keyboard operation. The run found a real colour-contrast defect, which was fixed. |
 | `E2E-INV-001` | `PASS` | Inventory sign-in prompt; no protected data. |
@@ -280,21 +313,25 @@ The 2026-12-06 run retained five reviewed screenshots under
 `docs/quality/evidence/s3.4/` but did not commit raw traces. The sanitized
 artifact gap for full release evidence remains open until QA accepts it.
 
-## CI browser job (added 2026-12-06, not yet executed)
+## CI browser and Nginx jobs
 
-The `Browser E2E checks` job in `.github/workflows/ci.yml` is intended to remove
-the "local only" blocker without paid services:
+The `.github/workflows/ci.yml` workflow runs two stack-level jobs:
 
-- starts a disposable `postgres:16-alpine` container with a fixed name so the
-  outage scenario can stop and restart it;
-- provisions the reviewed roles, applies migrations `0001`-`0005`, and seeds
-  only synthetic fixtures;
-- starts the deterministic OIDC stub and FastAPI on loopback;
-- runs the same Playwright suite through Next dev on `:3000`;
-- uploads `apps/web/test-results` as a short-retention artifact.
+- `Browser E2E checks` starts a disposable `postgres:16-alpine` container with a
+  fixed name, provisions roles, applies migrations `0001`-`0006`, and seeds only
+  synthetic fixtures. It starts the deterministic OIDC stub and FastAPI on
+  loopback, runs the same Playwright suite through Next dev on `:3000`, and
+  uploads `apps/web/test-results` for seven days. Run `47622254409` on
+  `3860273` executed it.
+- `Nginx E2E checks` runs `scripts/ci/run-nginx-e2e.sh`. The script builds the
+  reviewed Nginx image, validates the rendered configuration (including a
+  deliberate negative check), starts a production Next.js server, starts
+  Nginx-fronted servers with missing and malformed public-origin configuration,
+  and runs `E2E-PROXY-002` through Nginx. CI evidence is pending for the commit
+  that adds the job.
 
-It is **not** evidence until a recorded GitHub Actions run passes. Until then the
-browser gate stays `BLOCKED`.
+Both jobs are CI execution evidence only. They do not satisfy independent
+Security/Operations or QA review and do not change Release 0.2A **NOT READY**.
 
 ## Execution sequence
 
@@ -309,7 +346,10 @@ browser gate stays `BLOCKED`.
 7. `[~]` Run the suite for determinism and retain reviewed screenshots (done);
    full sanitized evidence retention and independent QA review remain
    outstanding.
-8. `[~]` CI browser job: added to the workflow on 2026-12-06, execution pending.
+8. `[x]` CI browser job: added to the workflow on 2026-12-06 and executed by run
+   `47622254409` on `3860273`.
+9. `[~]` Nginx CI job: added on 2026-12-09; the same script runs locally and in
+   CI, with CI execution pending.
 
 ## Exit criteria
 

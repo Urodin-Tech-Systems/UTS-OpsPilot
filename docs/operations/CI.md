@@ -13,8 +13,9 @@
   on `b0b091a`. Run
   [`48270423502`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48270423502)
   on `1849319` passed all three jobs on 2026-12-09, including the new frontend
-  unit step. Branch protection, required checks and review settings remain
-  open.
+  unit step. A fourth `Nginx E2E checks` job was added on 2026-12-09; its first
+  CI run is pending. Branch protection, required checks and review settings
+  remain open.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
   persistent database or request production secrets. All databases, credentials
@@ -32,9 +33,12 @@ run without a browser or a real identity provider:
   PostgreSQL container.
 - The Inventory Core store/database suite runs as the runtime role with a
   separate administrative seeding connection.
-- Frontend lint, TypeScript checking and production build pass.
+- Frontend lint, TypeScript checking, the route/helper unit suite and production
+  build pass.
 - The browser E2E suite runs against a disposable PostgreSQL instance, the
   deterministic OIDC stub, FastAPI and Next dev.
+- The Nginx integration suite runs `E2E-PROXY-002` through the reviewed reverse
+  proxy, including configuration validation and fail-closed origin checks.
 
 It deliberately does **not** close Release 0.2A gates by itself. See the
 [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md) and
@@ -70,7 +74,7 @@ Steps:
 7. Install `postgresql-client`.
 8. Provision the disposable PostgreSQL service with
    `infra/db/provision/10_provision_roles.sql`.
-9. Apply migrations `0001`-`0005` in order.
+9. Apply migrations `0001`-`0006` in order.
 10. Run `tests/test_database_rls.py`, `tests/test_identity_database.py` and
     `tests/test_inventory_database.py` with the integration switches enabled. The
     identity suite starts and removes its own disposable PostgreSQL container. The
@@ -122,6 +126,41 @@ container through the Docker CLI, which is why the job uses a plain container
 rather than a GitHub service container. The container and its data are removed
 with the runner at job end.
 
+### Nginx E2E checks
+
+Environment: `ubuntu-latest`, Python 3.13 with `uv`, Node.js 22, Docker and
+Chromium. Added on 2026-12-09. The job deliberately runs in its own runner so it
+can use different public-origin configuration from the direct browser job.
+
+Steps:
+
+1. Check out the repository and install locked Python/frontend dependencies.
+2. Install Chromium with `npx playwright install --with-deps chromium`.
+3. Run `bash scripts/ci/run-nginx-e2e.sh`.
+4. Upload `apps/web/test-results` for seven days on every outcome.
+
+The script is self-contained and creates only `opspilot-nginx-e2e*` resources:
+a disposable PostgreSQL container on `127.0.0.1:55434`, FastAPI and the
+deterministic OIDC stub, a production `next start` server, the local-only
+certificate and Nginx containers. It:
+
+- validates the rendered configuration with `nginx -t` and proves a missing
+  required certificate fails visibly;
+- checks the HTTP health endpoint, the `308` HTTPS redirect, HTTPS health and
+  API readiness, the baseline security headers and that `Server` carries no
+  version;
+- runs `E2E-PROXY-002` through Nginx: a public-Origin authenticated write
+  returns `201`, the session cookie keeps its attributes, and foreign, missing,
+  internal-bind, forwarded-header-spoofed and cross-site-fetch requests return
+  `403`;
+- starts Nginx-fronted Next servers with missing and malformed
+  `OPSPILOT_PUBLIC_ORIGIN` and proves they fail closed with
+  `503 ORIGIN_NOT_CONFIGURED`.
+
+All credentials, users, certificates and data are synthetic and disposable. The
+job removes its containers and processes on exit and does not touch any
+pre-existing container.
+
 ## What is intentionally absent
 
 - **CI browser evidence exists, independent acceptance does not.** Run
@@ -129,8 +168,8 @@ with the runner at job end.
   (29 auth/tenant + 14 inventory), including `E2E-ERROR-002`. QA has not
   accepted it as release evidence. See the
   [browser E2E plan](../quality/BROWSER-E2E-PLAN.md).
-- **No deployment or release job.** Hosting, proxy, migration runner and
-  production identity decisions remain open.
+- **No deployment or release job.** Hosting, production proxy deployment,
+  migration runner and production identity decisions remain open.
 - **No production database or real identity provider.** All CI database work is
   disposable.
 - **No `npm audit` gate.** The last recorded audit result is historical; a
@@ -163,6 +202,11 @@ For the local browser suite, use
 It runs the same Playwright suite locally that the CI `Browser E2E checks` job
 runs on Ubuntu.
 
+For the Nginx integration gate, `bash scripts/ci/run-nginx-e2e.sh` is the same
+script the `Nginx E2E checks` job runs. It requires Docker, Node.js, the locked
+frontend dependencies and Playwright Chromium, and it removes its disposable
+resources on exit.
+
 On the Windows host, Application Control may block SQLAlchemy compiled `.pyd`
 extensions. Do not rename or patch installed extension files and do not convert
 database tests into skips to avoid the policy. Use the Linux runner or an
@@ -193,3 +237,5 @@ approved Linux environment.
    browser artifacts as release evidence.
 5. Revisit the Node.js version policy; the repository does not currently pin a
    version, while CI uses Node.js 22.
+6. Record the first successful `Nginx E2E checks` run, then keep G-20 open for
+   independent Security/Operations review and production hosting/TLS decisions.

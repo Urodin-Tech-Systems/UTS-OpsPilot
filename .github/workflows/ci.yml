@@ -294,3 +294,52 @@ jobs:
           path: apps/web/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+  nginx-e2e:
+    name: Nginx E2E checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install locked Python dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Install locked frontend dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Nginx origin and proxy integration
+        run: bash scripts/ci/run-nginx-e2e.sh
+
+      - name: Upload Nginx E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nginx-e2e-results
+          path: apps/web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
