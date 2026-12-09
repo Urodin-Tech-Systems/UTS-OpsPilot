@@ -648,9 +648,10 @@ npm run test:e2e:nginx
 - **Verification:** `TESTED` on 2026-12-08 locally: `1 passed (5.9s)`; readiness
   through Nginx returned `200`, public-Origin logout returned `200`, and foreign
   or missing origins returned `403`. Re-run on 2026-12-09 by
-  `bash scripts/ci/run-nginx-e2e.sh` (`1 passed (5.1s)`) together with Nginx
+  `bash scripts/ci/run-nginx-e2e.sh` (`1 passed (4.6s)`) together with Nginx
   configuration, security-header and missing/malformed-origin fail-closed
-  checks. The same script runs in the `Nginx E2E checks` CI job.
+  checks. The same script runs in the `Nginx E2E checks` CI job, which passed in
+  run `48281286191` on `2041b2a` and fails if the test is skipped.
 - **Related:** [ADR-007](../architecture/ADR-007-nginx-reverse-proxy.md),
   [deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md),
   [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).

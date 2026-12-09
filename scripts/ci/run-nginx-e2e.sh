@@ -358,6 +358,28 @@ say "Running E2E-PROXY-002 through Nginx"
     npx playwright test e2e/nginx-proxy.spec.ts
 )
 
+say "Asserting E2E-PROXY-002 executed and passed (not skipped)"
+(
+  cd apps/web
+  "$PYTHON_BIN" - test-results/results.json <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    stats = json.load(handle).get("stats", {})
+
+expected = stats.get("expected", 0)
+skipped = stats.get("skipped", 0)
+unexpected = stats.get("unexpected", 0)
+if (expected, skipped, unexpected) != (1, 0, 0):
+    raise SystemExit(
+        "expected exactly one passed test, got "
+        f"expected={expected} skipped={skipped} unexpected={unexpected}"
+    )
+print("ok: E2E-PROXY-002 passed and was not skipped")
+PY
+)
+
 say "Starting misconfigured web servers for fail-closed checks"
 (
   cd apps/web

@@ -13,9 +13,11 @@
   on `b0b091a`. Run
   [`48270423502`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48270423502)
   on `1849319` passed all three jobs on 2026-12-09, including the new frontend
-  unit step. A fourth `Nginx E2E checks` job was added on 2026-12-09; its first
-  CI run is pending. Branch protection, required checks and review settings
-  remain open.
+  unit step. A fourth `Nginx E2E checks` job was added on 2026-12-09; run
+  [`48281286191`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48281286191)
+  on `2041b2a` passed all four jobs (backend 65s, frontend 42s, browser 2m52s,
+  Nginx 1m35s). Branch protection, required checks and review settings remain
+  open.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
   persistent database or request production secrets. All databases, credentials
@@ -152,14 +154,14 @@ certificate and Nginx containers. It:
 - runs `E2E-PROXY-002` through Nginx: a public-Origin authenticated write
   returns `201`, the session cookie keeps its attributes, and foreign, missing,
   internal-bind, forwarded-header-spoofed and cross-site-fetch requests return
-  `403`;
+  `403`; it inspects Playwright's JSON result and fails if the test was skipped;
 - starts Nginx-fronted Next servers with missing and malformed
   `OPSPILOT_PUBLIC_ORIGIN` and proves they fail closed with
   `503 ORIGIN_NOT_CONFIGURED`.
 
 All credentials, users, certificates and data are synthetic and disposable. The
 job removes its containers and processes on exit and does not touch any
-pre-existing container.
+pre-existing container. Run `48281286191` on `2041b2a` passed this job in 1m35s.
 
 ## What is intentionally absent
 
@@ -237,5 +239,6 @@ approved Linux environment.
    browser artifacts as release evidence.
 5. Revisit the Node.js version policy; the repository does not currently pin a
    version, while CI uses Node.js 22.
-6. Record the first successful `Nginx E2E checks` run, then keep G-20 open for
-   independent Security/Operations review and production hosting/TLS decisions.
+6. Keep G-20 open for independent Security/Operations review and production
+   hosting/TLS decisions; the first successful `Nginx E2E checks` run is
+   `48281286191` on `2041b2a`.
