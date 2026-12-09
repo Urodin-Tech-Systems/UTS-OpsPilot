@@ -14,9 +14,9 @@
   [`48270423502`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48270423502)
   on `1849319` passed all three jobs on 2026-12-09, including the new frontend
   unit step. A fourth `Nginx E2E checks` job was added on 2026-12-09; run
-  [`48281286191`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48281286191)
-  on `2041b2a` passed all four jobs (backend 65s, frontend 42s, browser 2m52s,
-  Nginx 1m35s). Branch protection, required checks and review settings remain
+  [`48282933591`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48282933591)
+  on `81a6be9` passed all four jobs (backend 70s, frontend 46s, browser 3m06s,
+  Nginx 1m22s). Branch protection, required checks and review settings remain
   open.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
@@ -161,7 +161,7 @@ certificate and Nginx containers. It:
 
 All credentials, users, certificates and data are synthetic and disposable. The
 job removes its containers and processes on exit and does not touch any
-pre-existing container. Run `48281286191` on `2041b2a` passed this job in 1m35s.
+pre-existing container. Run `48282933591` on `81a6be9` passed this job in 1m22s.
 
 ## What is intentionally absent
 
@@ -241,4 +241,4 @@ approved Linux environment.
    version, while CI uses Node.js 22.
 6. Keep G-20 open for independent Security/Operations review and production
    hosting/TLS decisions; the first successful `Nginx E2E checks` run is
-   `48281286191` on `2041b2a`.
+   `48282933591` on `81a6be9`.

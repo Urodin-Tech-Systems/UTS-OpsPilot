@@ -14,8 +14,8 @@
   [`48270423502`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48270423502)
   on `1849319` passed the `Browser E2E checks` job.
   A separate `Nginx E2E checks` job runs `E2E-PROXY-002` through the real Nginx
-  reverse proxy. The local 2026-12-09 run passed, and CI run `48281286191` on
-  `2041b2a` passed all four jobs.
+  reverse proxy. The local 2026-12-09 run passed, and CI run `48282933591` on
+  `81a6be9` passed all four jobs.
 - **Date:** 2026-12-09 (original plan 2026-12-01).
 - **Release effect:** The browser gate is no longer blocked on execution, but it
   still requires the committed evidence, a sanitized evidence-retention decision
@@ -250,9 +250,9 @@ scenarios.
   and fails unless exactly one test is `expected` and none are `skipped`, so a
   skipped proxy test cannot pass the gate.
 - **CI evidence:** run
-  [`48281286191`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48281286191)
-  on `2041b2a` passed `Backend checks`, `Frontend checks`, `Browser E2E checks`
-  and `Nginx E2E checks` (1m35s), including the run step and artifact upload.
+  [`48282933591`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48282933591)
+  on `81a6be9` passed `Backend checks`, `Frontend checks`, `Browser E2E checks`
+  and `Nginx E2E checks` (1m22s), including the run step and artifact upload.
 - **Fail-closed configuration:** separate Nginx-fronted Next servers started
   with a missing (empty) and a malformed (path-bearing) `OPSPILOT_PUBLIC_ORIGIN`
   both returned `503 {"code":"ORIGIN_NOT_CONFIGURED"}` for an unsafe request.
@@ -276,7 +276,7 @@ scenarios.
 | `E2E-ERROR-001` | `PASS` | Session-lookup failure simulated at the browser boundary shows a safe retry state. Not a full API-process outage test. |
 | `E2E-ERROR-002` | `PASS` | Database stopped mid-session: readiness/session `503` without secrets or traces, safe UI, recovery after restart. |
 | `E2E-PROXY-001` | `PASS` | Direct denial, allowlist rejection, spoofed identity headers ignored, single `Set-Cookie` preserved, no permissive CORS header. |
-| `E2E-PROXY-002` | `PASS (LOCAL + CI)` | Authenticated `201` write through Nginx and the signed-in UI; session cookie attributes preserved; foreign, missing, internal-bind, forwarded-header-spoofed and cross-site-fetch origins `403`; security headers present; missing/malformed `OPSPILOT_PUBLIC_ORIGIN` returns `503 ORIGIN_NOT_CONFIGURED`; a skipped test fails the gate. CI run `48281286191` on `2041b2a` passed; Security/Operations review open. |
+| `E2E-PROXY-002` | `PASS (LOCAL + CI)` | Authenticated `201` write through Nginx and the signed-in UI; session cookie attributes preserved; foreign, missing, internal-bind, forwarded-header-spoofed and cross-site-fetch origins `403`; security headers present; missing/malformed `OPSPILOT_PUBLIC_ORIGIN` returns `503 ORIGIN_NOT_CONFIGURED`; a skipped test fails the gate. CI run `48282933591` on `81a6be9` passed; Security/Operations review open. |
 | `E2E-PROXY-003` | `PASS` | Two cookies on the real OIDC callback (session plus binding clear) stay separate; the comma-bearing `Expires` survives; one-cookie and no-cookie responses behave correctly; the response-header allowlist holds. Local 2026-12-09; CI run `48270423502` on `1849319` passed. QA review pending. |
 | `E2E-A11Y-001` | `PASS` | axe serious/critical checks across sign-in, authenticated and empty states, plus keyboard operation. The run found a real colour-contrast defect, which was fixed. |
 | `E2E-INV-001` | `PASS` | Inventory sign-in prompt; no protected data. |
@@ -334,8 +334,8 @@ The `.github/workflows/ci.yml` workflow runs two stack-level jobs:
   deliberate negative check), starts a production Next.js server, starts
   Nginx-fronted servers with missing and malformed public-origin configuration,
   and runs `E2E-PROXY-002` through Nginx. It parses Playwright's JSON result and
-  fails if the test was skipped. CI run `48281286191` on `2041b2a` passed this
-  job in 1m35s.
+  fails if the test was skipped. CI run `48282933591` on `81a6be9` passed this
+  job in 1m22s.
 
 Both jobs are CI execution evidence only. They do not satisfy independent
 Security/Operations or QA review and do not change Release 0.2A **NOT READY**.
@@ -355,7 +355,7 @@ Security/Operations or QA review and do not change Release 0.2A **NOT READY**.
    outstanding.
 8. `[x]` CI browser job: added to the workflow on 2026-12-06 and executed by run
    `47622254409` on `3860273`.
-9. `[x]` Nginx CI job: added on 2026-12-09; run `48281286191` on `2041b2a`
+9. `[x]` Nginx CI job: added on 2026-12-09; run `48282933591` on `81a6be9`
    executed and passed it. Independent Security/Operations review remains open.
 
 ## Exit criteria
