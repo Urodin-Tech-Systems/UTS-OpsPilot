@@ -16,6 +16,15 @@ import {
   setStubIdentity,
 } from "./helpers";
 
+function setCookieHeaders(response: {
+  headersArray: () => { name: string; value: string }[];
+}): string[] {
+  return response
+    .headersArray()
+    .filter((header) => header.name.toLowerCase() === "set-cookie")
+    .map((header) => header.value);
+}
+
 test.beforeEach(() => {
   resetDatabase();
 });
@@ -189,6 +198,105 @@ test.describe("tenant isolation, CSRF, proxy and accessibility", () => {
     });
     expect(direct.status()).toBe(200);
     expect(direct.headers()["access-control-allow-origin"]).toBeUndefined();
+  });
+
+  test("E2E-PROXY-003 the proxy forwards multiple independent Set-Cookie headers", async ({
+    context,
+  }) => {
+    await setStubIdentity(context, USERS.active);
+
+    // Walk the real OIDC flow through the Next.js proxy without following
+    // redirects so each response's raw headers can be inspected.
+    const start = await context.request.get("/api/v1/auth/oidc/start", {
+      maxRedirects: 0,
+    });
+    expect(start.status()).toBe(302);
+    const authorizeUrl = start.headers()["location"];
+    expect(authorizeUrl, "start response did not redirect to the issuer").toBeTruthy();
+
+    const authorize = await context.request.get(authorizeUrl, {
+      maxRedirects: 0,
+    });
+    expect(authorize.status()).toBe(302);
+    const callbackLocation = new URL(authorize.headers()["location"]);
+    expect(callbackLocation.origin).toBe(ORIGIN);
+    expect(callbackLocation.pathname).toBe("/api/v1/auth/oidc/callback");
+
+    const callback = await context.request.get(
+      `${callbackLocation.pathname}${callbackLocation.search}`,
+      { maxRedirects: 0 },
+    );
+    expect(callback.status()).toBe(303);
+
+    const cookies = setCookieHeaders(callback);
+    // The API sets the new session cookie and expires the binding cookie in
+    // one response. A comma-joined implementation would produce one header.
+    expect(cookies).toHaveLength(2);
+
+    const session = cookies.find((value) => value.startsWith("opspilot_session="));
+    const binding = cookies.find((value) =>
+      value.startsWith("opspilot_oidc_binding="),
+    );
+    expect(session, "session cookie was dropped").toBeDefined();
+    expect(binding, "binding-clearing cookie was dropped").toBeDefined();
+
+    expect(session).toMatch(/;\s*Path=\//i);
+    expect(session).toMatch(/;\s*HttpOnly/i);
+    expect(session).toMatch(/;\s*SameSite=lax/i);
+    expect(binding).toMatch(/;\s*Path=\/api\/v1\/auth\/oidc/i);
+    expect(binding).toMatch(/;\s*Max-Age=0/i);
+    expect(binding).toMatch(/;\s*HttpOnly/i);
+    expect(binding).toMatch(/;\s*SameSite=lax/i);
+    // The expiry date contains a comma; it must survive as one cookie value.
+    // Starlette's delete_cookie emits the deletion timestamp (now) with
+    // Max-Age=0; browsers delete on either attribute.
+    expect(binding).toMatch(
+      /;\s*expires=[A-Za-z]{3}, \d{1,2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT/i,
+    );
+
+    // No attribute bleed or comma-joining between the two cookies.
+    expect(session).not.toContain("opspilot_oidc_binding");
+    expect(binding).not.toContain("opspilot_session");
+
+    // No upstream headers or authentication material leak through the proxy.
+    expect(callback.headers()["access-control-allow-origin"]).toBeUndefined();
+    expect(callback.headers()["authorization"]).toBeUndefined();
+    expect(callback.headers()["www-authenticate"]).toBeUndefined();
+    expect(await callback.text()).toBe("");
+  });
+
+  test("E2E-PROXY-003 the proxy forwards one cookie and none when the upstream sets none", async ({
+    browser,
+  }) => {
+    const anonymous = await browser.newContext();
+    try {
+      const session = await anonymous.request.get(
+        `${ORIGIN}/api/v1/auth/session`,
+      );
+      expect(session.status()).toBe(200);
+      expect(setCookieHeaders(session)).toEqual([]);
+    } finally {
+      await anonymous.close();
+    }
+
+    const context = await browser.newContext();
+    try {
+      await setStubIdentity(context, USERS.active);
+      const start = await context.request.get(
+        `${ORIGIN}/api/v1/auth/oidc/start`,
+        { maxRedirects: 0 },
+      );
+      expect(start.status()).toBe(302);
+
+      const cookies = setCookieHeaders(start);
+      expect(cookies).toHaveLength(1);
+      expect(cookies[0]).toContain("opspilot_oidc_binding=");
+      expect(cookies[0]).toMatch(/;\s*Path=\/api\/v1\/auth\/oidc/i);
+      expect(cookies[0]).toMatch(/;\s*HttpOnly/i);
+      expect(cookies[0]).toMatch(/;\s*SameSite=lax/i);
+    } finally {
+      await context.close();
+    }
   });
 
   test("E2E-ERROR-001 session lookup failure shows a safe retry state and recovers", async ({

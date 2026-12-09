@@ -8,7 +8,10 @@
   [`47622254409`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/47622254409)
   on commit `3860273` passed the same `43` tests (`43 passed (1.9m)`) in a
   2m50s `Browser E2E checks` job.
-- **Date:** 2026-12-06 (original plan 2026-12-01).
+  A 2026-12-09 local run added `E2E-PROXY-003` (multiple `Set-Cookie`
+  forwarding) and passed `45` tests with the Nginx-only `E2E-PROXY-002`
+  skipped; CI evidence for that commit is pending.
+- **Date:** 2026-12-09 (original plan 2026-12-01).
 - **Release effect:** The browser gate is no longer blocked on execution, but it
   still requires the committed evidence, a sanitized evidence-retention decision
   and independent QA acceptance. The runs do not satisfy `WEB-01`, `WEB-02`,
@@ -138,7 +141,8 @@ status.
 | `E2E-CSRF-001` | Missing/wrong CSRF and Origin on logout | Request is rejected without state change; a valid token plus exact trusted Origin succeeds. | Harness plus current logout route. |
 | `E2E-ERROR-001` | API unavailable | Workspace shows a non-sensitive service-unavailable state with retry; no protected data; recovery reload works. | Harness plus controllable API process. |
 | `E2E-ERROR-002` | Database unavailable | Readiness/session-dependent UI fails safely; no secrets or stack traces; recovery is observable. | Controllable database and API. |
-| `E2E-PROXY-001` | Proxy header/cookie behavior | Two `Set-Cookie` headers remain separate; spoofed identity headers do not reach upstream; only allowlisted paths are forwarded; direct API call without a cookie is denied. | Harness; browser-level header observation. |
+| `E2E-PROXY-001` | Proxy header/cookie behavior | A proxied `Set-Cookie` keeps its attributes; spoofed identity headers do not reach upstream; only allowlisted paths are forwarded; direct API call without a cookie is denied. | Harness; browser-level header observation. |
+| `E2E-PROXY-003` | Multiple `Set-Cookie` forwarding | Zero, one and two simultaneous `Set-Cookie` headers are forwarded independently: no comma-joining, dropping or attribute bleed; paths, `Max-Age`, comma-bearing `Expires`, `HttpOnly` and `SameSite` survive; no CORS or authentication header leakage. | Implemented 2026-12-09; see execution record. |
 | `E2E-A11Y-001` | Keyboard and semantic states | Sign-in, loading, empty, error, denied and signed-in states are reachable by keyboard and expose appropriate roles/labels. | Harness plus review criteria. |
 | `E2E-INV-001` | Inventory unauthenticated state | Sign-in prompt; no site/asset data. | S3.4 UI implemented locally. |
 | `E2E-INV-002` | Inventory no-membership and forged selector | Denied state; no protected data; foreign selector rejected. | S3.4 UI implemented locally. |
@@ -188,6 +192,31 @@ scenarios.
   retained under `docs/quality/evidence/s3.4/`. Raw traces are not release
   evidence until sanitized and accepted by QA.
 
+### Set-Cookie forwarding execution record (2026-12-09)
+
+- **Command:** `powershell -ExecutionPolicy Bypass -File scripts/e2e/run-e2e.ps1`
+  for the browser suite, then `npx playwright test --config
+  playwright.unit.config.ts` from `apps/web` for the browser-free integration
+  matrix.
+- **Scope:** `E2E-PROXY-003` walks the real Next.js proxy and FastAPI through
+  OIDC start -> stub authorize -> callback with redirects disabled, so each
+  response's raw headers are inspected. `route.unit.spec.ts` calls the exported
+  route handler against a stubbed upstream response.
+- **Result:** browser suite `45 passed, 1 skipped` in 2.9 minutes (the skip is
+  the Nginx-only `E2E-PROXY-002`); both `E2E-PROXY-003` cases passed (324 ms and
+  303 ms). Frontend unit suite `17 passed`, including four new proxy
+  `Set-Cookie` cases.
+- **What it proves:** the OIDC callback response carries the new session cookie
+  and the binding-clearing cookie as two separate headers. Their paths, `Max-Age`,
+  comma-bearing `Expires`, `HttpOnly` and `SameSite` attributes survive without
+  comma-joining or cross-cookie bleed; a single-cookie response and a response
+  with no `Set-Cookie` are forwarded correctly; and only allowlisted upstream
+  headers are copied.
+- **Limitation:** the local HTTP stack sets `SESSION_COOKIE_SECURE=false`, so
+  `Secure` is not present on these wire-level cookies. Preservation of `Secure`
+  is covered by the route-handler integration suite, which uses a synthetic
+  upstream. CI evidence and independent QA review remain open.
+
 | ID | Local status | Notes |
 |---|---|---|
 | `E2E-AUTH-001` | `PASS` | Sign-in state, no protected data, no cookie. |
@@ -203,7 +232,8 @@ scenarios.
 | `E2E-CSRF-001` | `PASS` | Missing/wrong CSRF and wrong Origin rejected; valid token accepted. |
 | `E2E-ERROR-001` | `PASS` | Session-lookup failure simulated at the browser boundary shows a safe retry state. Not a full API-process outage test. |
 | `E2E-ERROR-002` | `PASS` | Database stopped mid-session: readiness/session `503` without secrets or traces, safe UI, recovery after restart. |
-| `E2E-PROXY-001` | `PASS` | Direct denial, allowlist rejection, spoofed identity headers ignored, `Set-Cookie` preserved, no permissive CORS header. Multiple simultaneous `Set-Cookie` headers are not exercised because the API sets one session cookie. |
+| `E2E-PROXY-001` | `PASS` | Direct denial, allowlist rejection, spoofed identity headers ignored, single `Set-Cookie` preserved, no permissive CORS header. |
+| `E2E-PROXY-003` | `PASS (LOCAL)` | Two cookies on the real OIDC callback (session plus binding clear) stay separate; the comma-bearing `Expires` survives; one-cookie and no-cookie responses behave correctly; the response-header allowlist holds. CI evidence and QA review pending. |
 | `E2E-A11Y-001` | `PASS` | axe serious/critical checks across sign-in, authenticated and empty states, plus keyboard operation. The run found a real colour-contrast defect, which was fixed. |
 | `E2E-INV-001` | `PASS` | Inventory sign-in prompt; no protected data. |
 | `E2E-INV-002` | `PASS` | No-membership and forged-selector denied without data. |

@@ -143,6 +143,10 @@ jobs:
         working-directory: apps/web
         run: npm run typecheck
 
+      - name: Run frontend unit checks
+        working-directory: apps/web
+        run: npm run test:unit
+
       - name: Build frontend
         working-directory: apps/web
         env:

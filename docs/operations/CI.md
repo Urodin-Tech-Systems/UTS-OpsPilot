@@ -91,7 +91,8 @@ Steps:
 3. Run `npm ci` in `apps/web`.
 4. Run `npm run lint`.
 5. Run `npm run typecheck`.
-6. Run `npm run build` with Next.js telemetry disabled.
+6. Run `npm run test:unit` (Playwright-driven route/helper unit tests; no browser).
+7. Run `npm run build` with Next.js telemetry disabled.
 
 ### Browser E2E checks
 
@@ -106,7 +107,7 @@ Steps:
 2. Install Chromium with `npx playwright install --with-deps chromium`.
 3. Start a named disposable `postgres:16-alpine` container
    (`opspilot-e2e-db`) on `127.0.0.1:5432`.
-4. Provision roles, apply migrations `0001`-`0005` and seed `tests/e2e/fixtures.sql`.
+4. Provision roles, apply migrations `0001`-`0006` and seed `tests/e2e/fixtures.sql`.
 5. Start the deterministic OIDC stub on `:9000` and FastAPI on `:8000`; wait for
    `/health` and `/api/v1/health/ready`.
 6. Run `npx playwright test` from `apps/web`. Playwright starts Next dev on

@@ -146,10 +146,11 @@ Release 0.2A remains **NOT READY**.
    against the deterministic OIDC stub passed `28` auth/tenant tests twice on
    2026-12-02. A later local run on 2026-12-06 passed `43` tests (29 auth/tenant
    + 14 inventory, including owner and mobile accessibility and the
-   `E2E-ERROR-002` database-outage recovery). Raw artifacts were not
-   retained/sanitized, no CI browser run has executed, and independent QA review
-   is outstanding. Multiple simultaneous `Set-Cookie` headers were not exercised
-   because the API sets one session cookie.
+   `E2E-ERROR-002` database-outage recovery). CI browser runs have since
+   executed and passed, but raw artifacts were not retained/sanitized and
+   independent QA review is outstanding. Multiple simultaneous `Set-Cookie`
+   headers are now covered locally by `E2E-PROXY-003` and a route-handler
+   integration matrix (2026-12-09; CI evidence pending for that commit).
 6. **`SESSION_COOKIE_SECURE=true` is the fail-safe default**, so local HTTP
    browser login requires explicitly setting it to `false`. Production
    configuration rejects `false` and non-`__Host-` cookie names.

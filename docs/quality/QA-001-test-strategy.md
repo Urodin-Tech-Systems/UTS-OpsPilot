@@ -211,7 +211,11 @@ safe `503` responses and recovery). The same suite passed in CI run
 Reviewed screenshots are retained under `docs/quality/evidence/s3.4/`; full
 sanitized evidence, a sanitized evidence-retention decision and QA acceptance
 remain outstanding.
-Multiple simultaneous `Set-Cookie` headers remain unexercised.
+Multiple simultaneous `Set-Cookie` headers are now exercised by
+`E2E-PROXY-003` (local run 2026-12-09; CI evidence pending for that commit) and
+by a route-handler integration matrix covering zero, one and three cookies plus
+`Secure` and comma-bearing `Expires`. This closes the coverage gap but does not
+convert `WEB-02` to `PASS`; independent QA acceptance remains outstanding.
 `PCP-WEB-01`/`PCP-WEB-02` remain `NOT IMPLEMENTED / NOT VERIFIED`
 because no platform routes exist.
 
