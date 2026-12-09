@@ -1,38 +1,305 @@
 # UTS OpsPilot
 
-UTS OpsPilot is an early-stage IT operations and infrastructure management platform. The repository includes a Next.js web application, a FastAPI API with liveness/readiness endpoints, a local PostgreSQL Compose service, and versioned SQL migrations for the tenant domain. Release 0.2A adds a provider-neutral OIDC Authorization Code + PKCE login foundation with PostgreSQL-backed opaque sessions and tenant-scoped authorisation checks; OIDC login remains disabled until an issuer and client are configured. Operational data features such as infrastructure inventory and remediation are not implemented yet, and no production identity provider is configured.
+[![CI](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/workflows/ci.yml/badge.svg?branch=release%2F0.2a-verification)](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/workflows/ci.yml)
 
-## Intended technology stack
+**A multi-tenant IT operations and infrastructure management platform, built as a security-first modular monolith.**
 
-- Web application: Next.js and TypeScript
-- API: Python and FastAPI
-- Database: PostgreSQL
-- Local database container: Docker Compose
-- Optional components described in project instructions: PostGIS, pgvector, Redis, and Ollama
+UTS OpsPilot is an actively developed engineering project from [Urodin Tech Systems](https://github.com/Urodin-Tech-Systems). It brings a Next.js operations workspace, a FastAPI application boundary and PostgreSQL-backed tenant isolation into one runnable foundation. The current milestone focuses on the parts that every later operations capability depends on: identity, sessions, authorisation, tenant context, auditability and a first organisation-scoped inventory domain.
 
-The web application, API health endpoints, PostgreSQL development service, and authentication/session foundation are present. See [Local setup](docs/setup/README.md) for install, run, lint, and typecheck commands and current limitations.
+> **Release status: Release 0.2A is NOT READY.**
+> The identity/session and Inventory Core slices are implemented and CI-verified on `release/0.2a-verification` (PR #1, draft), but this is **not** a production release, security approval or QA acceptance. Independent Security, Database, Backend/API and QA reviews remain open, no production identity provider or hosting is selected, and the Platform Control Plane is deferred. See the [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
 
-**Release 0.2A remains NOT READY.** The identity/session slice is
-non-production implementation evidence, not a release or security approval. See
-the [gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
+## What this project demonstrates
 
-## Setup
+- A server-enforced multi-tenant trust boundary rather than client-side tenant selection.
+- OIDC Authorization Code + PKCE with strict discovery, state, nonce, signature and browser-binding validation.
+- PostgreSQL row-level security used as defence in depth alongside explicit FastAPI authorisation.
+- An organisation-scoped Inventory Core domain with permissions, archive/restore lifecycle rules and concurrency protection.
+- A frontend-to-API same-origin boundary that avoids exposing identity or provider tokens to browser JavaScript.
+- Repeatable engineering evidence: migrations, API/contract tests, disposable-PostgreSQL integration suites, Playwright browser tests and GitHub Actions.
+- Explicit release gates instead of presenting unapproved work as production-ready.
 
-See [Local setup](docs/setup/README.md) for the current repository status, configuration, and available setup commands.
+## Product context
+
+The long-term product direction is a multi-tenant platform for managing infrastructure and IT operations, including future inventory, monitoring, incident and AI-assisted workflows. The repository currently implements the **foundation and first operational slice**, not the full product.
+
+| Area | Current state |
+|---|---|
+| Web application | Next.js 15 and React 19 workspace with session-aware UI, health feedback and an organisation inventory experience. |
+| API | FastAPI modular monolith with versioned `/api/v1` routes, typed request/response models and structured errors. |
+| Identity | Provider-neutral OIDC Authorization Code + PKCE login foundation. Login stays disabled until issuer and client settings are supplied. |
+| Sessions | Opaque 256-bit PostgreSQL-backed sessions, digest-only storage, idle/absolute expiry, rotation, revocation, CSRF and exact Origin checks. |
+| Tenancy | Server-derived tenant context, named permissions and PostgreSQL row-level security. A documented GUC residual remains non-production only. |
+| Inventory Core | Organisation-scoped sites and assets with archive/restore, bounded pagination, permission checks and audit events. |
+| Platform Control Plane | **Deferred / not implemented.** No platform schema, route, permission or test exists. |
+| Monitoring, incident response, AI operations | **Deferred.** These are product-direction items, not implemented features in this repository. |
+
+## Current milestone and roadmap
+
+**Current milestone: Release 0.2A verification** on `release/0.2a-verification`.
+
+| Milestone | Status |
+|---|---|
+| Release 0.1 — application foundation, PostgreSQL, migrations and tenant RLS | Declared complete by the Managing Director at tag `v0.1.0`; the historical independent QA record remains separate. |
+| Release 0.2A — identity/session boundary and Inventory Core | **Implemented and CI-verified; NOT READY.** Independent reviews and operational gates remain open. |
+| Remaining Release 0.2 — Platform Control Plane and remaining product scope | **Deferred.** Architecture exists; implementation is not started. |
+| Later — monitoring, incident workflows, integrations and AI-assisted operations | **Design direction only.** No production features or provider commitments. |
+
+The branch is intentionally kept in a verification state: PR #1 remains draft until independent reviewers assess the implementation and the release owner records a go/no-go decision.
+
+## Engineering highlights
+
+### Identity and session security
+
+- OIDC Authorization Code flow with PKCE `S256`.
+- Discovery must advertise `S256`; missing, malformed or non-S256 metadata fails closed.
+- Exact configured issuer, audience, callback and discovery URL; no request-supplied provider URL.
+- Single-use `state` and `nonce`, encrypted PKCE verifier and a browser-binding cookie.
+- ID-token signature, issuer, audience/authorized party, expiry, issued-at and nonce validation.
+- Asymmetric signing algorithms only; JWKS cache with bounded refresh for key rotation.
+
+### Multi-tenant authorisation
+
+- FastAPI is the enforcement point; the browser and Next.js proxy are not security authorities.
+- Tenant context is derived from the verified identity plus an active membership row, never from a request selector.
+- Named permissions such as `inventory.read`, `inventory.write` and `inventory.manage` are checked server-side.
+- PostgreSQL RLS adds defence in depth using transaction-local context.
+- Separate runtime, auth and function-owner database roles reduce standing privilege.
+- The residual custom-GUC risk is explicitly documented and accepted only for non-production implementation.
+
+### Inventory Core
+
+- Organisation-scoped **sites** and **infrastructure assets**.
+- Optional asset-to-site association constrained within the same tenant.
+- Archive/restore instead of hard delete; assets cannot be restored under an archived site.
+- Deterministic row locking protects the asset-write versus site-archive race.
+- Bounded pagination, status/site filters and conflict handling.
+- Audit events for inventory mutations.
+
+### Delivery engineering
+
+- PostgreSQL 16 with ordered SQL migrations and provisioned roles.
+- Docker Compose for local PostgreSQL; local Nginx HTTPS proxy foundation.
+- Playwright/Chromium browser E2E with a deterministic OIDC stub and synthetic fixtures.
+- GitHub Actions runs separate backend (including PostgreSQL integration), frontend and browser E2E jobs.
+- Backend lint and tests use `uv`; frontend uses locked npm dependencies.
+
+## Architecture overview
+
+```mermaid
+flowchart LR
+  Browser[Browser] -->|HTTPS + host-only session cookie| Web[Next.js 15 web application]
+  Web -->|same-origin /api/v1 proxy| API[FastAPI modular monolith]
+  API --> Identity[OIDC + session + CSRF boundary]
+  API --> Authz[Authorisation + tenant context]
+  Authz --> DB[(PostgreSQL 16<br/>RLS + least-privilege roles)]
+  Identity --> AuthDB[(Auth schema<br/>opaque sessions + one-time OIDC transactions)]
+  API --> Audit[Audit events]
+  Identity -.->|configured issuer only| IdP[External OIDC provider<br/>not selected or deployed]
+```
+
+**Trust boundary:** FastAPI authenticates and authorises every protected request, including direct API calls. The Next.js proxy forwards an explicit allowlist and never injects identity headers. PostgreSQL RLS is a second layer, not a substitute for application authorisation.
+
+More detail:
+
+- [Identity and access architecture](docs/architecture/identity-access-architecture.md)
+- [Modular monolith ADR](docs/architecture/ADR-001-modular-monolith.md)
+- [Verified tenant context and RBAC ADR](docs/architecture/ADR-002-verified-tenant-context-and-rbac.md)
+- [Identity provider and session boundary ADR](docs/architecture/ADR-005-identity-provider-and-session-boundary.md)
+- [Release 0.2A architecture closure](docs/architecture/RELEASE-0.2A-ARCHITECTURE-CLOSURE.md)
+
+## Security and engineering principles
+
+- **Server-side authority.** The browser is untrusted; no tenant, role or identity decision is accepted from client input.
+- **Fail closed.** Missing configuration, invalid discovery metadata, invalid sessions, replayed state and authorisation errors deny access.
+- **Least privilege.** Runtime database roles cannot read auth tables directly or assume function-owner privileges.
+- **No token exposure.** Provider tokens and raw session values are never returned to browser JavaScript or written to logs.
+- **Synthetic data only.** Local demos, fixtures and screenshots use reserved domains and made-up organisations.
+- **Human-controlled operations.** Autonomous production remediation is explicitly out of scope.
+- **Migrations and tests are part of the product.** Schema, roles, policies and negative security cases are reviewed and exercised.
+- **Evidence before claims.** A green check is evidence for a specific commit and scope, not release approval.
+
+The current residual tenant-GUC risk and its non-production scope are recorded in [SEC-001](docs/security/SEC-001-tenant-guc-residual-risk.md). The independent-review package is in [SECURITY-REVIEW-PACKAGE-R0.2A.md](docs/security/SECURITY-REVIEW-PACKAGE-R0.2A.md).
+
+## Screenshots
+
+The images below are genuine captures from the local Playwright/Chromium stack using synthetic `E2E` fixtures. They contain no customer, patient or production data.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/quality/evidence/s3.4/inventory-sites-desktop.png" alt="Inventory sites view with synthetic data">
+      <br><em>Inventory sites: permission-aware workspace with archive/restore.</em>
+    </td>
+    <td width="50%">
+      <img src="docs/quality/evidence/s3.4/inventory-assets-desktop.png" alt="Inventory assets view with synthetic data">
+      <br><em>Inventory assets: tenant-scoped records and lifecycle actions.</em>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/quality/evidence/s3.4/inventory-site-form-desktop.png" alt="Inventory site form with synthetic data">
+      <br><em>Validated site form with synthetic input.</em>
+    </td>
+    <td width="50%">
+      <img src="docs/quality/evidence/s3.4/inventory-access-denied.png" alt="Access denied state for inventory">
+      <br><em>Denied state without protected data.</em>
+    </td>
+  </tr>
+</table>
+
+Additional reviewed screenshots, including mobile accessibility evidence, are under [`docs/quality/evidence/s3.4/`](docs/quality/evidence/s3.4/). These captures are implementation evidence, not independent QA acceptance.
+
+## Testing and CI evidence
+
+The repository uses layered checks rather than a single green build:
+
+| Layer | What it covers |
+|---|---|
+| Backend lint | Ruff over API code and tests. |
+| Default backend suite | OIDC, sessions, CSRF/Origin, authorisation, health, inventory contracts and project configuration checks. Opt-in database suites are skipped in this mode. |
+| PostgreSQL integration | Identity/session, tenant RLS and Inventory Core store tests against disposable PostgreSQL 16; CI fails if these suites are skipped. |
+| Frontend checks | ESLint, TypeScript and production Next.js build. |
+| Browser E2E | Playwright/Chromium with a deterministic OIDC stub, synthetic fixtures, session/CSRF/tenant cases, inventory flows, denied states, mobile accessibility and database-outage recovery. |
+
+Recorded local evidence on 2026-12-08:
+
+| Check | Result |
+|---|---|
+| `uv run pytest -q` | **143 passed, 45 skipped** (skips are the opt-in database suites) |
+| Targeted auth/contract suite | **89 passed** |
+| `RUN_IDENTITY_DATABASE_INTEGRATION=1` identity suite | **34 passed** against disposable PostgreSQL 16 |
+| `uv run ruff check apps/api tests` | **All checks passed** |
+
+CI evidence:
+
+- GitHub Actions run [`48067488238`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48067488238) on `b0b091a`: Backend, Frontend and Browser E2E jobs all **success**.
+- GitHub Actions run [`48066871011`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48066871011) on `52cb553`: Backend, Frontend and Browser E2E jobs all **success**.
+- The documented browser suite at `3860273` ran **43 Playwright tests** (29 auth/tenant + 14 inventory), including `E2E-ERROR-002` database-outage recovery.
+
+CI is necessary but not sufficient. The current gate status, exact evidence and remaining approvals are tracked in the [gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md) and [QA-001](docs/quality/QA-001-test-strategy.md).
+
+## Project structure
+
+```text
+apps/
+  api/                 FastAPI application, auth/session boundary, authorisation and inventory services
+  web/                 Next.js application, same-origin API proxy, inventory UI, Playwright E2E
+infra/
+  db/                  Ordered migrations, role provisioning, runbooks and database documentation
+  nginx/               Local HTTPS reverse-proxy foundation
+docs/
+  architecture/        ADRs, identity/access design, tenant model and platform-control-plane design
+  security/            Security review package and documented residual risks
+  quality/             Test strategy, route register, gate reconciliation and reviewed screenshots
+  product/             MVP scope, implementation plan and Inventory Core design
+  operations/          CI, operational readiness and administrator runbooks
+scripts/
+  e2e/                 Disposable local browser-E2E stack
+  proxy/               Local Nginx/certificate helpers
+tests/
+  e2e/                 Deterministic OIDC stub and synthetic fixtures
+  test_*_database.py   Opt-in PostgreSQL integration suites
+```
+
+## Local development
+
+Full instructions are in [Local setup](docs/setup/README.md). The short path is:
+
+### Prerequisites
+
+- Python 3.11 or later.
+- Node.js and npm (Node.js 20+ recommended; the repository does not pin a Node version).
+- Docker Compose for local PostgreSQL.
+
+### 1. Configure the environment
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Replace the local database password placeholders in `.env` with distinct random values. Never commit `.env`; it is ignored by Git.
+
+### 2. Start PostgreSQL and apply migrations
+
+```powershell
+docker compose up -d db
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0001_organisation_members.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0002_runtime_role_privileges.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0003_identity_session_foundation.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0004_oidc_transaction_store.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0005_inventory_core.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0006_oidc_browser_binding.sql
+```
+
+The API must connect with `opspilot_app` and `opspilot_auth_login`, never the migration/admin role. See [database setup](infra/db/README.md).
+
+### 3. Run the API
+
+```powershell
+uv sync --locked --extra dev
+uv run uvicorn opspilot_api.main:app --app-dir apps/api --reload
+```
+
+Health and API documentation:
+
+- `GET http://localhost:8000/api/v1/health/live`
+- `GET http://localhost:8000/api/v1/health/ready`
+- `http://localhost:8000/docs`
+
+OIDC login remains disabled until `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_CALLBACK_URL` are configured. No real provider is included or selected.
+
+### 4. Run the web application
+
+```powershell
+Set-Location apps/web
+npm ci
+Copy-Item .env.example .env.local
+npm run dev
+```
+
+The web application calls FastAPI through its same-origin `/api/v1` proxy. No provider or session tokens are exposed to browser JavaScript.
+
+### 5. Run checks
+
+```powershell
+uv run ruff check apps/api tests
+uv run pytest -q
+```
+
+Opt-in database suites and browser E2E commands are documented in [Local setup](docs/setup/README.md), [CI](docs/operations/CI.md) and [Command catalogue](docs/setup/COMMAND-CATALOGUE.md).
 
 ## Documentation
 
-- [Documentation index and conventions](docs/README.md)
+Start here:
+
+- [Documentation index](docs/README.md)
+- [Local setup](docs/setup/README.md)
 - [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md)
-- [Command catalogue](docs/setup/COMMAND-CATALOGUE.md)
-- [CI guide](docs/operations/CI.md)
-- [Browser E2E plan](docs/quality/BROWSER-E2E-PLAN.md)
+- [QA test strategy](docs/quality/QA-001-test-strategy.md)
+- [Route-to-permission register](docs/quality/ROUTE-PERMISSION-REGISTER.md)
+- [Security review package](docs/security/SECURITY-REVIEW-PACKAGE-R0.2A.md)
 - [Inventory Core design](docs/product/INVENTORY-CORE-DESIGN.md)
-- [Sprint 3 plan](docs/product/SPRINT-3-PLAN.md)
+- [Release 0.2 implementation plan](docs/product/RELEASE-0.2-IMPLEMENTATION-PLAN.md)
+- [Platform Control Plane architecture](docs/architecture/platform-control-plane-architecture.md) — design only, not implemented
+- [Long-range system architecture](docs/architecture/UTS%20OpsPilot%20Official%20System%20Architecture.md) — product direction, not current implementation status
+
+## Public repository and data handling
+
+- `.env` is git-ignored; `.env.example` contains placeholders only.
+- Test fixtures use reserved `.invalid` email addresses and synthetic organisations.
+- CI uses disposable, job-local database credentials for ephemeral runners; these are test values, not production secrets.
+- Screenshots and browser evidence use synthetic data.
+- No private keys, cloud access tokens or real provider credentials are tracked.
+- Do not open issues containing secrets, customer data or vulnerability details. Report security concerns privately to the repository owner.
+
+## Licensing
+
+No `LICENSE` file has been selected or approved for this repository. Public visibility does not grant permission to copy, redistribute or use the project outside applicable copyright law. The licensing position is a pending owner decision; a licence should be chosen deliberately before external contribution or reuse is invited.
 
 ## Project guidance
 
 - [Project instructions](AGENTS.md)
-- [System architecture](docs/architecture/UTS%20OpsPilot%20Official%20System%20Architecture.md)
+- [Long-range system architecture](docs/architecture/UTS%20OpsPilot%20Official%20System%20Architecture.md)
 
 Use synthetic data only for local demonstrations. Do not put credentials in source control.

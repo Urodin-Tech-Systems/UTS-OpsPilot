@@ -6,8 +6,12 @@
   `Browser E2E checks` job was added. Run
   [`47622254409`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/47622254409)
   on commit `3860273` (`release/0.2a-verification`) passed all three jobs:
-  backend 65s, frontend 42s, browser job 2m50s with `43 passed (1.9m)`. Branch protection,
-  required checks and review settings remain open.
+  backend 65s, frontend 42s, browser job 2m50s with `43 passed (1.9m)`. Later
+  release-branch commits also passed all three jobs on 2026-12-08: run
+  `48013688271` on `3a2af77`, run `48066871011` on `52cb553` and run
+  [`48067488238`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48067488238)
+  on `b0b091a`. Branch protection, required checks and review settings remain
+  open.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
   persistent database or request production secrets. All databases, credentials

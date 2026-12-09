@@ -1,10 +1,10 @@
 # OpsPilot documentation
 
 This directory is the entry point for OpsPilot engineering, security, quality,
-operations and product documentation. It describes the repository at `3860273`
-on branch `release/0.2a-verification` (pull request #1, still draft), including
-the Inventory Core API/UI, the local Nginx foundation and the 2026-12-03 to
-2026-12-07 local and CI evidence.
+operations and product documentation. It describes the current
+`release/0.2a-verification` branch (pull request #1, still draft), including the
+identity/session boundary, the Inventory Core API/UI, the local Nginx foundation
+and local/CI evidence through 2026-12-08.
 It does not change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
 
 ## Documentation rules
@@ -58,10 +58,10 @@ It does not change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
 | [SPRINT-3-PLAN.md](product/SPRINT-3-PLAN.md) | Revised incremental Sprint 3 execution sequence | Proposed plan for review | **IN PROGRESS; S3.1-S3.4 local evidence; review open** |
 | [INVENTORY-CORE-DESIGN.md](product/INVENTORY-CORE-DESIGN.md) | Inventory Core domain, API, permission and test design | MD-approved permission matrix; schema/API/UI implemented locally; review required | **IMPLEMENTED / LOCAL EVIDENCE / UNVERIFIED; REVIEW OPEN** |
 | [MVP-SCOPE.md](product/MVP-SCOPE.md) | MVP boundary and release mapping | Product scope | Foundation through R0.2 |
-| [BROWSER-E2E-PLAN.md](quality/BROWSER-E2E-PLAN.md) | Browser E2E strategy, deterministic identity stub, scenarios and evidence rules | QA plan | **IMPLEMENTED / LOCAL EVIDENCE / UNCOMMITTED; 43 passed; CI JOB UNRUN; QA REVIEW OPEN** |
+| [BROWSER-E2E-PLAN.md](quality/BROWSER-E2E-PLAN.md) | Browser E2E strategy, deterministic identity stub, scenarios and evidence rules | QA plan | **IMPLEMENTED / LOCAL + CI EVIDENCE; QA REVIEW OPEN** |
 | [S3.4-MANUAL-ACCEPTANCE-TEST-GUIDE.md](quality/S3.4-MANUAL-ACCEPTANCE-TEST-GUIDE.md) | Operator manual acceptance guide for the Inventory Core web experience | QA/manual test guide | **MANUAL GUIDE; local use only; not an approval** |
 | [COMMAND-CATALOGUE.md](setup/COMMAND-CATALOGUE.md) | Stable command catalogue with environments, risks and verification status | Operations/setup reference | Mixed `TESTED`/`UNVERIFIED`; statuses recorded per command |
-| [CI.md](operations/CI.md) | GitHub Actions pipeline, local parity and limitations | CI operations reference | **CI run `46661290922` passed on `bfedb22`; branch protection open** |
+| [CI.md](operations/CI.md) | GitHub Actions pipeline, local parity and limitations | CI operations reference | **Committed and run on the release branch; branch protection and required checks open** |
 | [Local setup](setup/README.md) | Developer setup for the Windows host, Docker and local services | Setup guide | Current for R0.2A identity/session slice |
 | [Database setup and roles](../infra/db/README.md) | Roles, migrations, RLS contract and database test switches | Database operator reference | Current; non-production scope |
 | [RUNBOOK-001](operations/RUNBOOK-001-first-administrator-provisioning.md) | First-administrator ceremony | Operational runbook | Local/non-production; limitations recorded |

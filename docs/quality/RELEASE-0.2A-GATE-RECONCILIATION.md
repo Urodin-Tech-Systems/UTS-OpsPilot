@@ -8,6 +8,8 @@
   is committed at `98bcee1`; the SEC-01 implementation is committed at `3a2af77`;
   the SEC-02 implementation is committed at `52cb553`, with CI run
   [`48066871011`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48066871011).
+  The SEC-02 evidence documentation is committed at `b0b091a`, with CI run
+  [`48067488238`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48067488238).
 - **Baseline state:** The Inventory Core API/UI, migrations `0001`-`0006`, the
   local Nginx foundation, the browser harness and the documentation are committed
   on the release branch. PR [#1](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/1)
@@ -65,7 +67,7 @@ Status values are intentionally strict:
 
 | ID | Gate | Current status | Evidence / gap | Required to clear |
 |---|---|---|---|---|
-| G-01 | Base commit and worktree integrity | **VERIFIED at current baseline** | HEAD `38602735214178c83a20130b75cc9d012c7bdadc` on `release/0.2a-verification`; the branch is ahead of `origin/main` and `main` is untouched; tag `v0.1.0` present. PR #1 is open, draft and mergeable. This documentation follow-up is the only worktree change. | Any later status must cite the commit under review. The `bfedb22` run `46661290922` does not cover the release branch; each new commit needs its own CI run. |
+| G-01 | Base commit and worktree integrity | **VERIFIED at current baseline** | HEAD is `b0b091a` (SEC-02 evidence documentation) on `release/0.2a-verification`; the reconciliation baseline is `3860273`, with addenda at `98bcee1`, `3a2af77` and `52cb553`. The branch is ahead of `origin/main` and `main` is untouched; tag `v0.1.0` present. PR #1 is open, draft and mergeable. CI run [`48067488238`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48067488238) on `b0b091a` passed all three jobs. | Any later status must cite the commit under review. Each new commit needs its own CI run. The `bfedb22` run `46661290922` does not cover the release branch. |
 | G-02 | Non-production implementation disposition | **ACCEPT WITH CONDITIONS, NON-PRODUCTION** | Independent dynamic audit at `ba3f198`. Conditions remain outstanding. | Explicit disposition of every audit condition by the accountable authority. |
 | G-03 | Backend unit/API/contract suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `47622254409` on `3860273`: default suite `118 passed, 43 skipped, 1 warning in 4.19s` (the skips are the opt-in database suites, which run later in the same job). Fresh local Windows run on 2026-12-06: `118 passed, 43 skipped` in 15.51s. | Independent QA review of the CI log. A new commit requires a new run. |
 | G-04 | Identity/session PostgreSQL suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `47622254409` on `3860273` ran `tests/test_identity_database.py` without skips inside the combined database step (`43 passed in 25.23s` for RLS + identity + inventory). Fresh local run on 2026-12-07 against a disposable PostgreSQL 16: same three suites `43 passed in 75.48s` (6 RLS + 32 identity + 5 inventory). | Independent review of fixtures and assertions. A new commit requires a new run. |
