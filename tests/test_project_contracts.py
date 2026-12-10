@@ -348,3 +348,4 @@ def test_ci_runs_dependency_audit_and_release_branch_pushes() -> None:
     assert "npm audit --audit-level=low" in workflow
     assert "npm audit --omit=dev --audit-level=low" in workflow
     assert "git diff --check" in workflow
+    assert "fetch-depth: 0" in workflow

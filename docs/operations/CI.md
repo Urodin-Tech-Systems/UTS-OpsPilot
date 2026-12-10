@@ -78,8 +78,11 @@ Environment: `ubuntu-latest`, Python 3.13, `uv` with cache, Docker available.
 
 Steps:
 
-1. Check out the repository and verify committed whitespace with `git diff
-   --check` against the pull-request base or pushed commit.
+1. Check out the repository with full history and verify committed whitespace
+   with `git diff --check` against the pull-request base or pushed commit
+   (falling back to the parent commit, then `git show --check` for a root
+   commit). Full history is required because a shallow pull-request checkout
+   does not contain the base commit.
 2. Install Python and `uv`.
 3. Validate `compose.yaml` with `docker compose --env-file .env.example config
    --quiet`.

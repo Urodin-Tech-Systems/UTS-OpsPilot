@@ -50,15 +50,23 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          # Full history so the whitespace gate can diff against the pull
+          # request base commit instead of a shallow parent that is not fetched.
+          fetch-depth: 0
 
       - name: Check committed whitespace
         run: |
           set -euo pipefail
           base="${{ github.event.pull_request.base.sha || github.event.before }}"
           if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            base="HEAD^"
+            base="$(git rev-parse HEAD^ 2>/dev/null || true)"
           fi
-          git diff --check "$base" HEAD
+          if [ -n "$base" ]; then
+            git diff --check "$base" HEAD
+          else
+            git show --check --format= HEAD
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v5
