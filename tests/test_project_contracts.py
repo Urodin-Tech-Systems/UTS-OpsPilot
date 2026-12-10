@@ -13,9 +13,16 @@ MIGRATION = ROOT / "infra/db/migrations/0001_organisation_members.sql"
 IDENTITY_MIGRATION = ROOT / "infra/db/migrations/0003_identity_session_foundation.sql"
 OIDC_TRANSACTION_MIGRATION = ROOT / "infra/db/migrations/0004_oidc_transaction_store.sql"
 OIDC_BROWSER_BINDING_MIGRATION = ROOT / "infra/db/migrations/0006_oidc_browser_binding.sql"
+OIDC_RETENTION_MIGRATION = ROOT / "infra/db/migrations/0007_oidc_transaction_retention.sql"
 PROVISION = ROOT / "infra/db/provision/10_provision_roles.sql"
 COMPOSE = ROOT / "compose.yaml"
 WEB_PROXY = ROOT / "apps/web/src/app/api/v1/[...path]/route.ts"
+NGINX_TEMPLATE = ROOT / "infra/nginx/templates/opspilot.conf.template"
+NGINX_DOCKERFILE = ROOT / "infra/nginx/Dockerfile"
+MIGRATION_RUNNER = ROOT / "scripts/db/apply-migrations.sh"
+RESTORE_DRILL = ROOT / "scripts/db/verify-backup-restore.sh"
+E2E_RUNNER = ROOT / "scripts/e2e/run-e2e.ps1"
+CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 
 
 def _table_block(sql: str, table: str) -> str:
@@ -260,3 +267,84 @@ def test_web_proxy_allows_profile_and_trusted_oidc_redirects() -> None:
         assert f'"{route}"' in proxy
     assert 'route !== "auth/oidc/start"' in proxy
     assert "OPSPILOT_OIDC_ISSUER" in proxy
+
+
+def test_oidc_transaction_retention_is_bounded_and_least_privilege() -> None:
+    sql = OIDC_RETENTION_MIGRATION.read_text(encoding="utf-8")
+    assert re.search(r"CREATE INDEX\s+oidc_transactions_expires_at", sql, re.I)
+    assert re.search(r"ORDER BY\s+candidate\.expires_at\s+LIMIT 100", sql, re.I)
+    assert re.search(
+        r"CREATE POLICY\s+oidc_transactions_session_owner_delete[^;]*"
+        r"FOR DELETE TO opspilot_session_fn_owner USING \(expires_at < now\(\)\)",
+        sql,
+        re.I | re.S,
+    )
+    assert re.search(
+        r"GRANT DELETE ON auth\.oidc_transactions TO opspilot_session_fn_owner", sql, re.I
+    )
+    assert not re.search(r"GRANT[^;]*ON\s+auth\.oidc_transactions\s+TO\s+opspilot_app", sql, re.I)
+    assert not re.search(r"\bCREATE\s+ROLE\b", sql, re.I)
+    assert not re.search(r"\bALTER\s+ROLE\b", sql, re.I)
+
+
+def test_migrations_are_contiguous_and_the_runner_discovers_them() -> None:
+    versions = sorted(path.stem for path in (ROOT / "infra/db/migrations").glob("*.sql"))
+    numbers = [version.split("_", 1)[0] for version in versions]
+    assert numbers == [f"{number:04d}" for number in range(1, len(versions) + 1)]
+
+    runner = MIGRATION_RUNNER.read_text(encoding="utf-8")
+    assert "MIGRATIONS_DIR" in runner
+    assert "--check" in runner
+    assert "schema_migrations" in runner
+    assert "no matching migration file exists" in runner
+
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
+    assert "scripts/db/apply-migrations.sh" in workflow
+    assert "for migration in" not in workflow
+
+    e2e_runner = E2E_RUNNER.read_text(encoding="utf-8")
+    assert "/scripts/db/apply-migrations.sh" in e2e_runner
+    assert "for migration in" not in e2e_runner
+    assert "0001_organisation_members.sql" not in e2e_runner
+
+
+def test_backup_restore_drill_is_scoped_and_verifies_the_restore() -> None:
+    script = RESTORE_DRILL.read_text(encoding="utf-8")
+    assert "opspilot_restore_drill" in script
+    assert "refusing unsafe scratch database name" in script
+    assert "--exit-on-error" in script
+    assert "schema_migrations" in script
+    assert "relforcerowsecurity" in script
+    assert "PGDATABASE" in script
+
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
+    assert "scripts/db/verify-backup-restore.sh" in workflow
+
+
+def test_nginx_limits_oidc_start_separately_and_marks_request_ids() -> None:
+    template = NGINX_TEMPLATE.read_text(encoding="utf-8")
+    assert re.search(
+        r"limit_req_zone\s+\$binary_remote_addr\s+zone=opspilot_oidc_start:[^;]+"
+        r"rate=\$\{OIDC_START_RATE\}",
+        template,
+    )
+    assert re.search(
+        r"location = /api/v1/auth/oidc/start\s*\{[^}]*"
+        r"limit_req zone=opspilot_oidc_start burst=\$\{OIDC_START_BURST\} nodelay"
+        r"[^}]*limit_req_status 429",
+        template,
+        re.S,
+    )
+    assert "proxy_set_header X-Request-ID      $request_id;" in template
+
+    dockerfile = NGINX_DOCKERFILE.read_text(encoding="utf-8")
+    assert "OIDC_START_RATE=2r/m" in dockerfile
+    assert "OIDC_START_BURST=20" in dockerfile
+
+
+def test_ci_runs_dependency_audit_and_release_branch_pushes() -> None:
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
+    assert 'release/**' in workflow
+    assert "npm audit --audit-level=low" in workflow
+    assert "npm audit --omit=dev --audit-level=low" in workflow
+    assert "git diff --check" in workflow

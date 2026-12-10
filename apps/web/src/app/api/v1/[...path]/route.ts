@@ -31,6 +31,13 @@ const tenantInventoryRecordPath = new RegExp(
   "i",
 );
 const allowedMethods = new Set(["GET", "POST", "PATCH"]);
+const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function resolveRequestId(request: NextRequest): string {
+  const incoming = request.headers.get("x-request-id");
+  if (incoming !== null && requestIdPattern.test(incoming)) return incoming;
+  return crypto.randomUUID().replaceAll("-", "");
+}
 
 function isAllowedPath(route: string): boolean {
   return (
@@ -104,11 +111,13 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
     }
   }
 
+  const requestId = resolveRequestId(request);
   const headers = new Headers();
   for (const name of requestHeaders) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
+  headers.set("x-request-id", requestId);
 
   try {
     const upstream = await fetch(`${apiBaseUrl}/api/v1/${route}${request.nextUrl.search}`, {
@@ -124,6 +133,12 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
       const value = upstream.headers.get(name);
       if (value !== null) outputHeaders.set(name, value);
     }
+    // Prefer the upstream echo, but keep correlation even if an older API
+    // build does not return the header.
+    outputHeaders.set(
+      "x-request-id",
+      upstream.headers.get("x-request-id") ?? requestId,
+    );
     const location = upstream.headers.get("location");
     if (location !== null) {
       const target = trustedRedirectTarget(route, location, request);

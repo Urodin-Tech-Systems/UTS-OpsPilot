@@ -17,6 +17,7 @@ from .logging_config import configure_logging
 from .me import router as me_router
 from .oidc import OidcConfigurationError, OidcProvider
 from .organisations import router as organisations_router
+from .request_context import request_context_middleware
 
 
 @asynccontextmanager
@@ -88,6 +89,8 @@ def create_app() -> FastAPI:
             content={"detail": {"code": "SERVICE_UNAVAILABLE"}},
             headers={"Cache-Control": "no-store"},
         )
+
+    application.middleware("http")(request_context_middleware)
 
     application.include_router(health_router, prefix=settings.api_v1_prefix)
     application.include_router(auth_router, prefix=settings.api_v1_prefix)

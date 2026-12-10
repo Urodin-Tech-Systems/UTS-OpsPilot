@@ -138,8 +138,10 @@ These are open and must not be inferred as complete:
   QA acceptance exists.
 - No independent Security, Database, Backend/API or QA approval of the current
   identity/session or Inventory Core implementation.
-- No selected production identity provider, hosting topology/region, migration
-  runner, secret store, backup destination, retention, RPO or RTO.
+- No selected production identity provider, hosting topology/region, approved
+  principal or backup destination, production retention period, or RPO/RTO. A
+  forward-only migration runner and a disposable restore drill now exist, but no
+  production deployment pipeline or off-site recovery is implemented.
 - Inventory Core DB/API and UI are implemented and committed on the release
   branch but not independently reviewed.
 - No background worker, object storage abstraction or central monitoring.

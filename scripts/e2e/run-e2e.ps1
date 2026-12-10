@@ -4,8 +4,8 @@
     Run the OpsPilot browser E2E gate against a disposable local stack.
 
 .DESCRIPTION
-    Creates an isolated PostgreSQL container, provisions roles, applies
-    migrations 0001-0006, seeds synthetic fixtures, starts a test-only OIDC
+    Creates an isolated PostgreSQL container, provisions roles, applies every
+    checked-in migration, seeds synthetic fixtures, starts a test-only OIDC
     provider plus the FastAPI app in one container, then runs Playwright from
     the Windows host against a Next.js dev server.
 
@@ -154,6 +154,8 @@ Invoke-Docker -DockerArgs @(
     "-e", "POSTGRES_USER=postgres",
     "-e", "POSTGRES_PASSWORD=e2e-postgres-admin-2026",
     "-p", "127.0.0.1:${DbPort}:5432",
+    "-v", "$(Join-Path $RepoRoot 'infra/db/migrations'):/migrations:ro",
+    "-v", "$(Join-Path $RepoRoot 'scripts'):/scripts:ro",
     "postgres:16-alpine"
 ) | Out-Null
 
@@ -172,20 +174,15 @@ $provision | docker exec -i `
 if ($LASTEXITCODE -ne 0) { throw "Role provisioning failed." }
 Wait-DbQuery -Sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('opspilot_app','opspilot_auth','opspilot_auth_login','opspilot_identity_resolver_owner','opspilot_session_fn_owner','opspilot_audit_fn_owner','opspilot_migrator')" -Expected "7"
 
-Write-Host "Applying migrations 0001-0006..."
-foreach ($migration in @(
-    "0001_organisation_members.sql",
-    "0002_runtime_role_privileges.sql",
-    "0003_identity_session_foundation.sql",
-    "0004_oidc_transaction_store.sql",
-    "0005_inventory_core.sql",
-    "0006_oidc_browser_binding.sql"
-)) {
-    $sql = Get-Content (Join-Path $RepoRoot "infra/db/migrations/$migration") -Raw
-    $sql | docker exec -i $DbContainer psql -U postgres -d opspilot -v ON_ERROR_STOP=1 -q -f -
-    if ($LASTEXITCODE -ne 0) { throw "Migration $migration failed." }
-}
-Wait-DbQuery -Sql "SELECT count(*) FROM schema_migrations WHERE version IN ('0001_organisation_members','0002_runtime_role_privileges','0003_identity_session_foundation','0004_oidc_transaction_store','0005_inventory_core','0006_oidc_browser_binding')" -Expected "6"
+Write-Host "Applying all discovered migrations..."
+docker exec `
+    -e PGUSER=postgres `
+    -e PGDATABASE=opspilot `
+    -e MIGRATIONS_DIR=/migrations `
+    $DbContainer sh /scripts/db/apply-migrations.sh
+if ($LASTEXITCODE -ne 0) { throw "Migration runner failed." }
+$migrationCount = (Get-ChildItem (Join-Path $RepoRoot "infra/db/migrations") -Filter "*.sql").Count
+Wait-DbQuery -Sql "SELECT count(*) FROM schema_migrations" -Expected "$migrationCount"
 Wait-DbQuery -Sql "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('sites','assets')" -Expected "2"
 
 Write-Host "Seeding synthetic fixtures..."

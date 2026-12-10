@@ -33,6 +33,7 @@ DB_CONTAINER="${E2E_DB_CONTAINER:-opspilot-nginx-e2e-db}"
 NGINX_CONTAINER="${E2E_NGINX_CONTAINER:-opspilot-nginx-e2e}"
 MISSING_NGINX_CONTAINER="${E2E_NGINX_MISSING_CONTAINER:-opspilot-nginx-e2e-missing}"
 INVALID_NGINX_CONTAINER="${E2E_NGINX_INVALID_CONTAINER:-opspilot-nginx-e2e-invalid}"
+RATE_LIMIT_NGINX_CONTAINER="${E2E_NGINX_RATE_LIMIT_CONTAINER:-opspilot-nginx-e2e-ratelimit}"
 NGINX_IMAGE="${E2E_NGINX_IMAGE:-opspilot-nginx-e2e:local}"
 
 DB_PORT="${E2E_NGINX_DB_PORT:-55434}"
@@ -45,6 +46,7 @@ HTTP_PORT="${E2E_NGINX_HTTP_PORT:-8080}"
 HTTPS_PORT="${E2E_NGINX_HTTPS_PORT:-8443}"
 MISSING_HTTPS_PORT="${E2E_NGINX_MISSING_HTTPS_PORT:-8444}"
 INVALID_HTTPS_PORT="${E2E_NGINX_INVALID_HTTPS_PORT:-8445}"
+RATE_LIMIT_HTTPS_PORT="${E2E_NGINX_RATE_LIMIT_HTTPS_PORT:-8446}"
 
 PUBLIC_ORIGIN="https://localhost:${HTTPS_PORT}"
 
@@ -101,7 +103,7 @@ stop_process() {
 
 show_diagnostics() {
   say "Diagnostics"
-  for container in "$DB_CONTAINER" "$NGINX_CONTAINER" "$MISSING_NGINX_CONTAINER" "$INVALID_NGINX_CONTAINER"; do
+  for container in "$DB_CONTAINER" "$NGINX_CONTAINER" "$MISSING_NGINX_CONTAINER" "$INVALID_NGINX_CONTAINER" "$RATE_LIMIT_NGINX_CONTAINER"; do
     if docker inspect "$container" >/dev/null 2>&1; then
       printf -- '--- docker logs %s (last 80 lines) ---\n' "$container"
       docker logs --tail 80 "$container" 2>&1 || true
@@ -126,7 +128,7 @@ cleanup() {
   stop_process "$WEB_PID"
   stop_process "$API_PID"
   stop_process "$STUB_PID"
-  for container in "$NGINX_CONTAINER" "$MISSING_NGINX_CONTAINER" "$INVALID_NGINX_CONTAINER" "$DB_CONTAINER"; do
+  for container in "$NGINX_CONTAINER" "$MISSING_NGINX_CONTAINER" "$INVALID_NGINX_CONTAINER" "$RATE_LIMIT_NGINX_CONTAINER" "$DB_CONTAINER"; do
     docker rm -f "$container" >/dev/null 2>&1 || true
   done
   exit "$status"
@@ -182,7 +184,7 @@ docker info >/dev/null 2>&1 || fail "Docker daemon is not available"
 say "Using Python: $PYTHON_BIN"
 
 say "Removing only stale opspilot-nginx-e2e resources"
-for container in "$NGINX_CONTAINER" "$MISSING_NGINX_CONTAINER" "$INVALID_NGINX_CONTAINER" "$DB_CONTAINER"; do
+for container in "$NGINX_CONTAINER" "$MISSING_NGINX_CONTAINER" "$INVALID_NGINX_CONTAINER" "$RATE_LIMIT_NGINX_CONTAINER" "$DB_CONTAINER"; do
   docker rm -f "$container" >/dev/null 2>&1 || true
 done
 
@@ -192,10 +194,12 @@ docker run -d --name "$DB_CONTAINER" \
   -e POSTGRES_USER=postgres \
   -e POSTGRES_PASSWORD="$POSTGRES_ADMIN_PASSWORD" \
   -p "127.0.0.1:${DB_PORT}:5432" \
+  -v "${HOST_ROOT}/infra/db/migrations:/migrations:ro" \
+  -v "${HOST_ROOT}/scripts:/scripts:ro" \
   postgres:16-alpine >/dev/null
 wait_db
 
-say "Provisioning roles and applying migrations 0001-0006"
+say "Provisioning roles and applying all discovered migrations"
 docker exec -i \
   -e APP_DB_PASSWORD="$APP_DB_PASSWORD" \
   -e AUTH_DB_PASSWORD="$AUTH_DB_PASSWORD" \
@@ -203,16 +207,14 @@ docker exec -i \
   "$DB_CONTAINER" psql -U postgres -d opspilot -v ON_ERROR_STOP=1 -q -f - \
   < infra/db/provision/10_provision_roles.sql
 
-for migration in \
-  0001_organisation_members.sql \
-  0002_runtime_role_privileges.sql \
-  0003_identity_session_foundation.sql \
-  0004_oidc_transaction_store.sql \
-  0005_inventory_core.sql \
-  0006_oidc_browser_binding.sql; do
-  docker exec -i "$DB_CONTAINER" psql -U postgres -d opspilot \
-    -v ON_ERROR_STOP=1 -q -f - < "infra/db/migrations/$migration"
-done
+# MSYS/Git Bash rewrites `/migrations` and `/scripts/...` into Windows paths
+# before docker sees them, so disable that conversion for this call only.
+MSYS_NO_PATHCONV=1 docker exec \
+  -e PGUSER=postgres \
+  -e PGDATABASE=opspilot \
+  -e MIGRATIONS_DIR=/migrations \
+  "$DB_CONTAINER" \
+  sh -c 'exec sh /scripts/db/apply-migrations.sh'
 
 say "Seeding synthetic fixtures"
 docker exec -i "$DB_CONTAINER" psql -U postgres -d opspilot \
@@ -345,6 +347,20 @@ case "$server_header" in
   *) printf 'ok: security headers present, Server="%s"\n' "$server_header" ;;
 esac
 
+say "Checking request correlation through Nginx and FastAPI"
+request_id_headers="$(curl -sSk -D - -o /dev/null \
+  -H "X-Request-ID: attacker-controlled" \
+  "https://localhost:${HTTPS_PORT}/api/v1/health/ready" | tr -d '\r')"
+request_id="$(printf '%s\n' "$request_id_headers" | awk -F': ' 'tolower($1)=="x-request-id"{print $2}')"
+case "$request_id" in
+  *[!0-9a-f]*|"")
+    fail "Nginx/FastAPI did not return a generated correlation ID: '$request_id'" ;;
+  *)
+    [ "${#request_id}" -eq 32 ] \
+      || fail "Nginx correlation ID is not 32 hex characters: '$request_id'" ;;
+esac
+printf 'ok: client X-Request-ID was replaced with %s\n' "$request_id"
+
 say "Running E2E-PROXY-002 through Nginx"
 (
   cd apps/web
@@ -379,6 +395,52 @@ if (expected, skipped, unexpected) != (1, 0, 0):
 print("ok: E2E-PROXY-002 passed and was not skipped")
 PY
 )
+
+say "Verifying the dedicated OIDC-start rate limit (configurable, isolated)"
+docker run -d --name "$RATE_LIMIT_NGINX_CONTAINER" \
+  -p "127.0.0.1:${RATE_LIMIT_HTTPS_PORT}:443" \
+  "${NGINX_COMMON[@]}" \
+  -e WEB_UPSTREAM="host.docker.internal:${WEB_PORT}" \
+  -e API_UPSTREAM="host.docker.internal:${API_PORT}" \
+  -e OIDC_START_RATE=1r/m \
+  -e OIDC_START_BURST=2 \
+  "$NGINX_IMAGE" >/dev/null
+wait_http "https://127.0.0.1:${RATE_LIMIT_HTTPS_PORT}/nginx-health" 90 insecure
+
+rate_limit_status() {
+  curl -sSk -o /dev/null -w '%{http_code}' \
+    "https://localhost:${RATE_LIMIT_HTTPS_PORT}/api/v1/auth/oidc/start"
+}
+
+# Nginx allows one request plus the configured burst, so `burst=2` admits three
+# immediate starts before the bucket rejects. Assert both the allowance and the
+# rejection so a broken/absent limit fails loudly.
+start_statuses=""
+for attempt in 1 2 3 4 5; do
+  status="$(rate_limit_status)"
+  start_statuses="$start_statuses $status"
+  case "$attempt:$status" in
+    1:302|2:302|3:302) ;;
+    1:303|2:303|3:303) ;;
+    4:429|5:429) ;;
+    *)
+      fail "OIDC start attempt $attempt returned HTTP $status (statuses:$start_statuses)"
+      ;;
+  esac
+done
+printf 'ok: OIDC start burst admitted 3 requests, then returned 429 (%s)\n' \
+  "$start_statuses"
+
+# The dedicated bucket must not throttle unrelated API or UI traffic on the
+# same Nginx instance.
+expect_status 200 \
+  "$(curl -sSk -o /dev/null -w '%{http_code}' \
+    "https://localhost:${RATE_LIMIT_HTTPS_PORT}/api/v1/health/ready")" \
+  "API readiness is not affected by the OIDC start limit"
+expect_status 200 \
+  "$(curl -sSk -o /dev/null -w '%{http_code}' \
+    "https://localhost:${RATE_LIMIT_HTTPS_PORT}/")" \
+  "web traffic is not affected by the OIDC start limit"
 
 say "Starting misconfigured web servers for fail-closed checks"
 (

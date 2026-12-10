@@ -8,6 +8,8 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _LOCAL_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+_ENVIRONMENTS = frozenset({"development", "test", "staging", "production"})
+_PLACEHOLDER_SECRET_MARKERS = ("replace-with", "local-only", "changeme", "change-me")
 
 
 def _is_local_hostname(hostname: str | None) -> bool:
@@ -59,6 +61,13 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_auth_configuration(self) -> "Settings":
         """Reject partial or unsafe OIDC/cookie configuration; allow auth to stay disabled."""
+        environment = self.app_env.strip().lower()
+        if environment not in _ENVIRONMENTS:
+            raise ValueError(
+                "APP_ENV must be development, test, staging or production"
+            )
+        self.app_env = environment
+
         oidc_values = (
             self.oidc_issuer,
             self.oidc_client_id,
@@ -71,6 +80,9 @@ class Settings(BaseSettings):
             )
 
         development = self.app_env == "development"
+
+        if not development and self.app_debug:
+            raise ValueError("APP_DEBUG must be false outside development")
 
         if self.oidc_issuer:
             self._validate_issuer(self.oidc_issuer, development)
@@ -91,6 +103,29 @@ class Settings(BaseSettings):
         ):
             if secret is not None and len(secret.encode("utf-8")) < 32:
                 raise ValueError(f"{field_name} must contain at least 32 bytes")
+
+        if not development:
+            for field_name, secret in (
+                ("OIDC_CLIENT_SECRET", self.oidc_client_secret),
+                ("OIDC_STATE_SECRET", self.oidc_state_secret),
+                ("SESSION_CSRF_SECRET", self.session_csrf_secret),
+            ):
+                if secret is None:
+                    continue
+                lowered = secret.lower()
+                if any(marker in lowered for marker in _PLACEHOLDER_SECRET_MARKERS):
+                    raise ValueError(
+                        f"{field_name} still contains a placeholder value outside development"
+                    )
+
+        if (
+            not development
+            and self.oidc_state_secret is not None
+            and self.oidc_state_secret == self.session_csrf_secret
+        ):
+            raise ValueError(
+                "OIDC_STATE_SECRET and SESSION_CSRF_SECRET must be different outside development"
+            )
 
         if self.oidc_enabled and not all(
             (self.auth_database_url, self.oidc_state_secret, self.session_csrf_secret)
@@ -151,6 +186,10 @@ class Settings(BaseSettings):
             raise ValueError(f"{field_name} must use HTTPS outside local development")
         if not parsed.netloc:
             raise ValueError(f"{field_name} must be an absolute URL")
+        if not development and _is_local_hostname(parsed.hostname):
+            raise ValueError(
+                f"{field_name} must not use a loopback hostname outside development"
+            )
         if parsed.query or parsed.fragment:
             raise ValueError(f"{field_name} must not contain a query or fragment")
         if not allow_path and parsed.path not in ("", "/"):

@@ -28,20 +28,39 @@ function upstreamResponse(
   return new Response(null, { status: 200, headers });
 }
 
-async function proxyGet(
+async function proxyGetWithUpstreamHeaders(
   cookies: string[] | null,
   extraHeaders: Record<string, string> = {},
-): Promise<Response> {
-  globalThis.fetch = (async () =>
-    upstreamResponse(cookies, extraHeaders)) as unknown as typeof fetch;
+  requestHeaders: Record<string, string> = {},
+): Promise<{ response: Response; upstream: Headers }> {
+  let upstream: Headers | null = null;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    upstream = new Headers(init?.headers);
+    return upstreamResponse(cookies, extraHeaders);
+  }) as unknown as typeof fetch;
   try {
     const { GET } = await import("./route");
-    return await GET(new NextRequest("http://localhost:3000/api/v1/auth/session"), {
-      params: Promise.resolve({ path: ["auth", "session"] }),
-    });
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/v1/auth/session", {
+        headers: requestHeaders,
+      }),
+      {
+        params: Promise.resolve({ path: ["auth", "session"] }),
+      },
+    );
+    return { response, upstream: upstream ?? new Headers() };
   } finally {
     globalThis.fetch = originalFetch;
   }
+}
+
+async function proxyGet(
+  cookies: string[] | null,
+  extraHeaders: Record<string, string> = {},
+  requestHeaders: Record<string, string> = {},
+): Promise<Response> {
+  return (await proxyGetWithUpstreamHeaders(cookies, extraHeaders, requestHeaders))
+    .response;
 }
 
 test.afterAll(() => {
@@ -95,5 +114,44 @@ test.describe("proxy Set-Cookie forwarding", () => {
     expect(response.headers.get("www-authenticate")).toBeNull();
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
     expect(response.headers.getSetCookie()).toEqual([SESSION_COOKIE]);
+  });
+});
+
+test.describe("proxy request correlation", () => {
+  test("forwards a well-formed request ID to the API", async () => {
+    const { response, upstream } = await proxyGetWithUpstreamHeaders(
+      null,
+      {},
+      { "x-request-id": "trace-abc.123:span-4" },
+    );
+
+    expect(upstream.get("x-request-id")).toBe("trace-abc.123:span-4");
+    expect(response.headers.get("x-request-id")).toBe("trace-abc.123:span-4");
+  });
+
+  test("replaces a malformed request ID instead of forwarding it", async () => {
+    const { response, upstream } = await proxyGetWithUpstreamHeaders(
+      null,
+      {},
+      { "x-request-id": "bad value\n" },
+    );
+
+    const forwarded = upstream.get("x-request-id");
+    expect(forwarded).toMatch(/^[0-9a-f]{32}$/);
+    expect(forwarded).not.toContain("bad value");
+    expect(response.headers.get("x-request-id")).toBe(forwarded);
+  });
+
+  test("generates a request ID when the client sends none", async () => {
+    const { response, upstream } = await proxyGetWithUpstreamHeaders(null, {});
+
+    const forwarded = upstream.get("x-request-id");
+    expect(forwarded).toMatch(/^[0-9a-f]{32}$/);
+    expect(response.headers.get("x-request-id")).toBe(forwarded);
+  });
+
+  test("keeps the generated ID even if the upstream omits it", async () => {
+    const { response } = await proxyGetWithUpstreamHeaders(null, {});
+    expect(response.headers.get("x-request-id")).toMatch(/^[0-9a-f]{32}$/);
   });
 });

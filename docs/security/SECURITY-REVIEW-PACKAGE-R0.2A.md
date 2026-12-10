@@ -5,9 +5,12 @@ approval, not a QA approval, and not a release acceptance. Release 0.2A remains
 **NOT READY** until an independent reviewer records a verdict and the Managing
 Director retains final release authority.
 
-**Date:** 2026-12-07 (original package 2026-11-30)
+**Date:** 2026-12-10 (original package 2026-11-30; SEC-02 2026-12-08;
+dependency-audit and malformed-input addenda 2026-12-09; release-control addendum
+2026-12-10)
 **Scope:** the identity/session and Inventory Core slice committed on
-`release/0.2a-verification` at `3860273` (pull request #1, draft)
+`release/0.2a-verification`, plus the 2026-12-10 retention, rate-limit,
+configuration, observability, migration/recovery and CI changes
 **Base:** `02c5cb8` (Release 0.1)
 **Current gate register:** [Release 0.2A gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md)
 
@@ -76,6 +79,18 @@ not be executed. Do not review it as the current migration.
   set no-store.
 - Auth tables enable and force RLS; dedicated `NOLOGIN` function owners hold the
   policies and column grants; audit writes fail closed.
+- Expired OIDC transactions are pruned in bounded batches (100 per new login) by
+  migration `0007`, with an expiry index and an owner-only delete policy limited
+  to `expires_at < now()`. The runtime login role still cannot delete directly.
+- `GET /api/v1/auth/oidc/start` has a dedicated configurable Nginx bucket
+  (default `2r/m`, burst `20`, `429` on excess); general API/web buckets are
+  unchanged.
+- Outside development the API rejects unknown `APP_ENV` values, debug mode,
+  placeholder secret markers, short or shared state/CSRF secrets, and loopback
+  public/OIDC URLs.
+- Nginx replaces client `X-Request-ID` with `$request_id`; FastAPI validates or
+  generates an ID, binds it to structured logs, emits method/path/status/duration
+  only (no query string or credentials) and echoes it.
 
 ## 4. Executed evidence
 
@@ -166,10 +181,11 @@ Remediation:
 | Backend guards | `uv run ruff check apps/api tests`; `uv run pytest -q` | Ruff clean; `143 passed, 45 skipped` |
 | CI | GitHub Actions run [`48329141416`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48329141416) on `b70f98d` | `Backend checks`, `Frontend checks`, `Browser E2E checks` and `Nginx E2E checks` all `success` |
 
-Remaining limitations: there is no automated `npm audit` gate in CI and no
-approved dependency-audit or production container-scanning policy. This result
-is point-in-time and must be repeated before release. Independent Security review
-of the dependency disposition remains outstanding. Release 0.2A remains
+Remaining limitations: CI now runs both `npm audit` modes on every frontend
+build, but no broader dependency/SCA or container-scanning policy is approved.
+This result is point-in-time and must be repeated before release. Independent
+Security review of the dependency disposition remains outstanding. Release 0.2A
+remains
 **NOT READY**.
 
 ### OIDC callback and CSRF input hardening (2026-12-09)
@@ -231,10 +247,6 @@ Deterministic regression coverage:
 
 Residual risks and limitations not changed by this correction:
 
-- Expired `auth.oidc_transactions` rows are still retained with no cleanup job.
-- `/api/v1/auth/oidc/start` remains anonymous and inserts one row per call, and
-  no auth-specific rate limit exists (Nginx has only the generic `20r/s` API
-  zone). Availability/abuse exposure is documented, not resolved.
 - The malformed-callback path returns the generic failure redirect without
   clearing the binding cookie (only the consumed path does). The cookie is a
   short-lived, host-only, non-credential binding value; no transaction is
@@ -242,6 +254,43 @@ Residual risks and limitations not changed by this correction:
 
 These are implementation results, not independent Security approval. Release
 0.2A remains **NOT READY**.
+
+### 2026-12-10 release-control addendum
+
+The two residuals above were addressed after the 2026-12-09 record:
+
+- Migration `0007` prunes at most 100 expired transactions per new login, adds an
+  `expires_at` index and limits the function owner's delete policy to expired
+  rows. The runtime login role remains unable to delete directly.
+- Nginx gained a dedicated configurable bucket for exactly
+  `GET /api/v1/auth/oidc/start`, returning `429` after its burst.
+- Production configuration now rejects unknown environments, debug mode,
+  placeholder/shared/short secrets and loopback origins outside development.
+- Request correlation is validated end to end and structured access logs carry
+  method, path, status and duration without query strings or credentials.
+
+| Command | Result |
+|---|---|
+| `uv run ruff check apps/api tests` | `All checks passed!` |
+| `uv run pytest -q` | **175 passed, 49 skipped, 1 warning** |
+| Database suites against disposable PostgreSQL 16 Alpine | **49 passed in 42.14s** (6 RLS + 38 identity + 5 inventory) |
+| Migration runner / `--check` | 7 migrations applied from empty; all 7 recorded and present |
+| Restore drill | ledger, six tables, forced RLS and OIDC function verified; scratch database removed |
+| `npm run lint`, `typecheck`, `test:unit`, `build` | passed; unit suite **21 passed** |
+| Browser E2E | **45 passed, 1 skipped** (Nginx-only test) |
+| Nginx gate | `E2E-PROXY-002` passed; request ID replaced; OIDC starts `302 302 302 429 429`; unrelated routes `200` |
+
+Remaining limitations for the reviewer:
+
+- Cleanup is foreground and unscheduled; an idle deployment retains expired rows
+  until the next login. The production retention period and schedule are not
+  decided.
+- The rate limit is per Nginx instance and in-memory, its defaults are not
+  load-tested, and a shared limiter is still required for multi-instance scale.
+- Off-site backup, PITR, RPO/RTO, log collection/alerting and branch protection
+  remain unimplemented or owner decisions.
+- These results are local for the addendum worktree; the commit's CI run must be
+  recorded before they are CI evidence.
 
 ## 5. Known limitations and open questions for the reviewer
 
@@ -281,17 +330,20 @@ These are implementation results, not independent Security approval. Release
    configuration rejects `false` and non-`__Host-` cookie names.
 7. **No real identity provider is configured.** All OIDC evidence uses a
    controlled in-process issuer with generated keys and `httpx.MockTransport`.
-8. **Frontend dependency audit is point-in-time.** A fresh `npm audit` on
-   2026-12-09 reported zero findings after the `cross-spawn` and `minimatch`
-   lockfile update, but CI has no automated audit/SCA gate and no production
-   dependency or container scan is approved. Re-run the audit before each
-   release and during routine dependency maintenance.
-9. **Auth-specific abuse limits and transaction retention remain open.**
-   Malformed OIDC/CSRF input now fails closed instead of erroring (see the
-   2026-12-09 addendum), but `/auth/oidc/start` is still anonymous and unthrottled
-   beyond the generic Nginx API zone, and expired transaction rows have no
-   cleanup job. Both remain documented availability/retention risks for the
-   independent reviewer.
+8. **Frontend dependency audit runs in CI but is still point-in-time.** The
+   `Frontend checks` job now runs `npm audit --audit-level=low` and
+   `npm audit --omit=dev --audit-level=low`; a finding fails the job. No
+   production dependency, container-image or SBOM scanning policy is approved,
+   so the gate is limited to the lockfile at build time.
+9. **Abuse limits and transaction retention are implemented but not
+   review-approved.** `/auth/oidc/start` has a dedicated per-instance Nginx
+   bucket (default `2r/m`, burst `20`, `429`) and migration `0007` prunes bounded
+   expired transactions. Remaining risks are the absence of a distributed
+   limiter, load-tested values, and a scheduled production cleanup; an idle
+   deployment retains expired rows until the next login.
+10. **Observability is local-only.** Request IDs are validated end to end and
+    structured access logs are emitted, but there is no collector, dashboard,
+    alerting, retention policy or tested on-call procedure.
 
 ## 6. Suggested review questions
 

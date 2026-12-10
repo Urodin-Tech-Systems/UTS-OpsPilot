@@ -24,6 +24,13 @@
 .PARAMETER HttpsPort
     Loopback HTTPS port. Default 8443.
 
+.PARAMETER OidcStartRate
+    Per-source leaky-bucket rate for GET /api/v1/auth/oidc/start. Default 2r/m
+    (about 20 starts per 10 minutes).
+
+.PARAMETER OidcStartBurst
+    Immediate burst allowance for that route. Default 20.
+
 .PARAMETER Stop
     Remove the proxy container and exit.
 
@@ -40,6 +47,8 @@ param(
     [int]$HttpPort = 8080,
     [int]$HttpsPort = 8443,
     [string]$ServerName = "localhost",
+    [string]$OidcStartRate = "2r/m",
+    [int]$OidcStartBurst = 20,
     [switch]$Stop
 )
 
@@ -95,7 +104,9 @@ $commonEnv = @(
     "-e", "API_UPSTREAM=$ApiUpstream",
     "-e", "SERVER_NAME=$ServerName",
     "-e", "TLS_CERT_NAME=$CertName",
-    "-e", "TLS_KEY_NAME=$KeyName"
+    "-e", "TLS_KEY_NAME=$KeyName",
+    "-e", "OIDC_START_RATE=$OidcStartRate",
+    "-e", "OIDC_START_BURST=$OidcStartBurst"
 )
 
 Write-Host "Validating the rendered Nginx configuration..."

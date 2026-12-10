@@ -2,15 +2,20 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - "release/**"
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# Push and pull-request runs for the same branch share a group so the release
+# branch is not checked twice for one commit.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -46,6 +51,15 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Check committed whitespace
+        run: |
+          set -euo pipefail
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            base="HEAD^"
+          fi
+          git diff --check "$base" HEAD
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -76,29 +90,25 @@ jobs:
       - name: Provision roles and apply migrations
         env:
           PGPASSWORD: ci_admin_password_2026
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGDATABASE: opspilot
         run: |
           set -euo pipefail
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/provision/10_provision_roles.sql
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/migrations/0001_organisation_members.sql
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/migrations/0002_runtime_role_privileges.sql
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/migrations/0003_identity_session_foundation.sql
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/migrations/0004_oidc_transaction_store.sql
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/migrations/0005_inventory_core.sql
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/migrations/0006_oidc_browser_binding.sql
+          psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql
+          sh scripts/db/apply-migrations.sh
+          sh scripts/db/apply-migrations.sh --check
+
+      - name: Verify database backup and restore
+        env:
+          PGPASSWORD: ci_admin_password_2026
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGDATABASE: opspilot
+          RESTORE_DRILL_DB: opspilot_restore_drill_ci
+        run: sh scripts/db/verify-backup-restore.sh
 
       - name: Run database integration suites without skips
         env:
@@ -134,6 +144,13 @@ jobs:
       - name: Install locked frontend dependencies
         working-directory: apps/web
         run: npm ci
+
+      - name: Audit frontend dependencies
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          npm audit --audit-level=low
+          npm audit --omit=dev --audit-level=low
 
       - name: Lint frontend
         working-directory: apps/web
@@ -237,25 +254,15 @@ jobs:
       - name: Provision roles, apply migrations and seed synthetic fixtures
         env:
           PGPASSWORD: e2e-postgres-admin-2026
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGDATABASE: opspilot
         run: |
           set -euo pipefail
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/provision/10_provision_roles.sql
-          for migration in \
-            0001_organisation_members.sql \
-            0002_runtime_role_privileges.sql \
-            0003_identity_session_foundation.sql \
-            0004_oidc_transaction_store.sql \
-            0005_inventory_core.sql \
-            0006_oidc_browser_binding.sql; do
-            psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-              -v ON_ERROR_STOP=1 \
-              -f "infra/db/migrations/$migration"
-          done
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f tests/e2e/fixtures.sql
+          psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql
+          sh scripts/db/apply-migrations.sh
+          psql -v ON_ERROR_STOP=1 -f tests/e2e/fixtures.sql
 
       - name: Start deterministic OIDC stub and API
         env:

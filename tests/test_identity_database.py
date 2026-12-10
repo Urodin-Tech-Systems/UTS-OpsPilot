@@ -39,6 +39,7 @@ MIGRATION_FILES = (
     "0003_identity_session_foundation.sql",
     "0004_oidc_transaction_store.sql",
     "0006_oidc_browser_binding.sql",
+    "0007_oidc_transaction_retention.sql",
 )
 LEGACY_MIGRATION_FILES = (
     "0001_organisation_members.sql",
@@ -2141,6 +2142,163 @@ def test_oidc_transaction_requires_the_matching_browser_binding(
         f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)});",
     )
     assert consumed == [[nonce, ciphertext.hex(), "/", str(request_id)]]
+
+
+def test_oidc_transaction_creation_prunes_consumed_and_expired_rows(
+    database: DisposableDatabase,
+) -> None:
+    container = database.container
+
+    _rows(
+        container,
+        "opspilot_auth_login",
+        "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-live', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
+        f"{_uuid_literal(uuid.uuid4())});",
+    )
+    _psql(
+        container,
+        "postgres",
+        "INSERT INTO auth.oidc_transactions ("
+        "state_digest, binding_digest, nonce, code_verifier_ciphertext, "
+        "return_path, request_id, created_at, expires_at, consumed_at) VALUES "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-expired', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '30 minutes', now() - interval '20 minutes', NULL), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-consumed', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '30 minutes', now() - interval '20 minutes', "
+        "now() - interval '19 minutes');",
+    )
+
+    _rows(
+        container,
+        "opspilot_auth_login",
+        "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-new', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
+        f"{_uuid_literal(uuid.uuid4())});",
+    )
+
+    remaining = {
+        row[0]
+        for row in _rows(
+            container,
+            "postgres",
+            "SELECT nonce FROM auth.oidc_transactions "
+            "WHERE nonce LIKE 'prune-one-%';",
+        )
+    }
+    assert remaining == {"prune-one-live", "prune-one-new"}
+
+
+def test_oidc_transaction_pruning_is_bounded_per_creation(
+    database: DisposableDatabase,
+) -> None:
+    container = database.container
+
+    _psql(
+        container,
+        "postgres",
+        "INSERT INTO auth.oidc_transactions ("
+        "state_digest, binding_digest, nonce, code_verifier_ciphertext, "
+        "return_path, request_id, created_at, expires_at, consumed_at) "
+        "SELECT sha256(convert_to('prune-batch-state-' || g, 'UTF8')), "
+        "       sha256(convert_to('prune-batch-binding-' || g, 'UTF8')), "
+        "       'prune-batch-' || g, decode(repeat('00', 64), 'hex'), '/', "
+        "       gen_random_uuid(), now() - interval '30 minutes', "
+        "       now() - interval '20 minutes' + (g || ' seconds')::interval, "
+        "       CASE WHEN g % 2 = 0 THEN now() - interval '19 minutes' END "
+        "FROM generate_series(1, 105) AS g;",
+    )
+
+    _rows(
+        container,
+        "opspilot_auth_login",
+        "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-batch-new', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
+        f"{_uuid_literal(uuid.uuid4())});",
+    )
+
+    remaining = {
+        row[0]
+        for row in _rows(
+            container,
+            "postgres",
+            "SELECT nonce FROM auth.oidc_transactions "
+            "WHERE nonce LIKE 'prune-batch-%';",
+        )
+    }
+    assert remaining == {
+        "prune-batch-101",
+        "prune-batch-102",
+        "prune-batch-103",
+        "prune-batch-104",
+        "prune-batch-105",
+        "prune-batch-new",
+    }
+
+
+def test_auth_runtime_cannot_delete_oidc_transactions_directly(
+    database: DisposableDatabase,
+) -> None:
+    _expect_sqlstate(
+        database.container,
+        "opspilot_auth_login",
+        "DELETE FROM auth.oidc_transactions;",
+        "42501",
+    )
+
+
+def test_retention_delete_policy_only_admits_expired_rows(
+    database: DisposableDatabase,
+) -> None:
+    """The function owner's DELETE policy must not become a general delete grant."""
+
+    container = database.container
+    _psql(
+        container,
+        "postgres",
+        "INSERT INTO auth.oidc_transactions ("
+        "state_digest, binding_digest, nonce, code_verifier_ciphertext, "
+        "return_path, request_id, created_at, expires_at) VALUES "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'owner-delete-live', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now(), now() + interval '10 minutes'), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'owner-delete-expired', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '20 minutes', now() - interval '10 minutes');",
+    )
+
+    deleted = _rows(
+        container,
+        "postgres",
+        "BEGIN;"
+        "SET LOCAL ROLE opspilot_session_fn_owner;"
+        "WITH removed AS ("
+        "  DELETE FROM auth.oidc_transactions"
+        "   WHERE nonce IN ('owner-delete-live', 'owner-delete-expired')"
+        "  RETURNING nonce"
+        ") SELECT nonce FROM removed ORDER BY nonce;"
+        "COMMIT;",
+    )
+    assert deleted == [["owner-delete-expired"]]
+
+    remaining = _rows(
+        container,
+        "postgres",
+        "SELECT nonce FROM auth.oidc_transactions WHERE nonce = 'owner-delete-live';",
+    )
+    assert remaining == [["owner-delete-live"]]
 
 
 def test_oidc_transaction_functions_validate_inputs(

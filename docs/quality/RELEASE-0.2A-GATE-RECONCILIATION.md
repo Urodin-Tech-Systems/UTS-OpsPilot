@@ -1,9 +1,9 @@
 # Release 0.2A gate reconciliation
 
 - **Status:** Current reconciliation record. **Release 0.2A remains NOT READY.**
-- **Date:** 2026-12-08 (original reconciliation 2026-12-01; WEB-01, SEC-01 and
-  SEC-02 addenda 2026-12-08; dependency audit addendum 2026-12-09; auth input
-  hardening addendum 2026-12-09).
+- **Date:** 2026-12-10 (original reconciliation 2026-12-01; WEB-01, SEC-01 and
+  SEC-02 addenda 2026-12-08; dependency audit addendum 2026-12-09; release-control
+  addendum 2026-12-10).
 - **Baseline commit:** `38602735214178c83a20130b75cc9d012c7bdadc` (2026-12-06) on
   branch `release/0.2a-verification`, ahead of `origin/main`. The WEB-01 addendum
   is committed at `98bcee1`; the SEC-01 implementation is committed at `3a2af77`;
@@ -59,6 +59,8 @@ Status values are intentionally strict:
   commit; independent review may still be outstanding.
 - `LOCAL EVIDENCE / UNCOMMITTED` - executed locally against uncommitted work; not
   yet CI evidence for a reviewed commit.
+- `LOCAL EVIDENCE / CI PENDING` - executed locally against the worktree that
+  carries this addendum; the CI run for that commit is not yet recorded.
 - `IMPLEMENTED / UNVERIFIED` - source exists, but the required end-to-end or
   independent evidence does not.
 - `NOT IMPLEMENTED` - the required capability is absent from the inspected
@@ -68,12 +70,12 @@ Status values are intentionally strict:
 
 | ID | Gate | Current status | Evidence / gap | Required to clear |
 |---|---|---|---|---|
-| G-01 | Base commit and worktree integrity | **VERIFIED at current baseline** | HEAD is `b0b091a` (SEC-02 evidence documentation) on `release/0.2a-verification`; the reconciliation baseline is `3860273`, with addenda at `98bcee1`, `3a2af77` and `52cb553`. The branch is ahead of `origin/main` and `main` is untouched; tag `v0.1.0` present. PR #1 is open, draft and mergeable. CI run [`48067488238`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48067488238) on `b0b091a` passed all three jobs. | Any later status must cite the commit under review. Each new commit needs its own CI run. The `bfedb22` run `46661290922` does not cover the release branch. |
+| G-01 | Base commit and worktree integrity | **VERIFIED at current baseline; new CI PENDING** | At the start of the 2026-12-10 reconciliation, HEAD is `a222e4a` (expected release-branch HEAD, in parity with `origin/release/0.2a-verification`) on `release/0.2a-verification`; `main` is `bfedb22` and untouched; tag `v0.1.0` present. PR #1 is open, draft and must stay unmerged. CI run [`48340768503`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48340768503) on the earlier `06967af` passed four jobs. | The commit carrying this addendum needs its own successful run. Any later status must cite the exact commit under review. |
 | G-02 | Non-production implementation disposition | **ACCEPT WITH CONDITIONS, NON-PRODUCTION** | Independent dynamic audit at `ba3f198`. Conditions remain outstanding. | Explicit disposition of every audit condition by the accountable authority. |
 | G-03 | Backend unit/API/contract suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `47622254409` on `3860273`: default suite `118 passed, 43 skipped, 1 warning in 4.19s` (the skips are the opt-in database suites, which run later in the same job). Fresh local Windows run on 2026-12-06: `118 passed, 43 skipped` in 15.51s. | Independent QA review of the CI log. A new commit requires a new run. |
 | G-04 | Identity/session PostgreSQL suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `47622254409` on `3860273` ran `tests/test_identity_database.py` without skips inside the combined database step (`43 passed in 25.23s` for RLS + identity + inventory). Fresh local run on 2026-12-07 against a disposable PostgreSQL 16: same three suites `43 passed in 75.48s` (6 RLS + 32 identity + 5 inventory). | Independent review of fixtures and assertions. A new commit requires a new run. |
 | G-05 | Tenant RLS PostgreSQL suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `47622254409` on `3860273` ran the tenant RLS suite without skips (combined step `43 passed in 25.23s`). Fresh local run on 2026-12-07 as `opspilot_app` after migration `0005`: 6 RLS tests passed in the combined `43 passed` run. | Catalog/ACL verification by the Database reviewer (G-14). |
-| G-06 | CI workflow | **CI VERIFIED FOR `3860273`; BRANCH PROTECTION OPEN** | Run [`47622254409`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/47622254409) on `3860273`: `Backend checks` (65s), `Frontend checks` (42s) and `Browser E2E checks` (2m50s) all `success`. The backend job provisioned PostgreSQL, applied migrations `0001`-`0005`, ran the database suites and failed the job if any were skipped. The browser job uploaded `browser-e2e-results.zip`. The older run `46661290922` remains scoped to `bfedb22`. | Configure required checks, branch protection and review policy in GitHub. |
+| G-06 | CI workflow | **CI VERIFIED FOR EARLIER COMMITS; RELEASE CONTROLS UPDATED, NEW RUN PENDING; BRANCH PROTECTION OPEN** | Run [`47622254409`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/47622254409) on `3860273` and run [`48340768503`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48340768503) on `06967af` passed all jobs. The workflow now also runs on `release/**` pushes and `workflow_dispatch`, checks committed whitespace, applies migrations through `scripts/db/apply-migrations.sh` with `--check`, runs the backup/restore drill, runs both `npm audit` modes and asserts the Nginx request-ID and OIDC-start rate-limit paths. Those additions have local evidence only (G-26 to G-31) until the addendum commit's run completes. | Configure required checks, branch protection and review policy in GitHub; record the addendum commit's run. |
 | G-07 | Session rotation exposed through API | **COMMITTED + CI EVIDENCE / REVIEW OPEN** | `POST /api/v1/auth/renew` is committed with session, Origin and session-bound CSRF checks; API tests cover rotation, old-session replay, old-CSRF invalidation and CSRF rejection. Browser `E2E-SESSION-002` passed in CI run `47622254409`; the disposable PostgreSQL rotation test passed locally on 2026-12-07. | Route-register review and independent Backend/API review. |
 | G-08 | `authorize_organisation()` wired to an operational route | **COMMITTED + CI EVIDENCE / REVIEW OPEN** | `GET /api/v1/organisations/{organisation_id}/inventory/access` calls `authorize_organisation()` with `inventory.read`, sets transaction-local tenant context from the membership row and queries the organisation under RLS. API tests cover allowed roles, missing/inactive membership, unknown role, foreign selector and database failure; browser `E2E-TENANT-002`/`003` passed in CI run `47622254409`. | Independent Backend/API and Database review. |
 | G-09 | Complete route-to-permission and QA trace register | **COMMITTED + CI EVIDENCE / PENDING REVIEW** | [ROUTE-PERMISSION-REGISTER.md](ROUTE-PERMISSION-REGISTER.md) maps the committed surface, including anonymous, session, tenant, proxy and inventory web routes, and cites the 2026-12-06 local and CI browser evidence. | Independent QA review. |
@@ -81,7 +83,7 @@ Status values are intentionally strict:
 | G-11 | Browser/proxy cookie and header preservation | **COMMITTED + CI EVIDENCE; QA REVIEW OPEN** | `E2E-PROXY-003` drives the real Next.js proxy against FastAPI with redirects disabled through OIDC start -> stub authorize -> callback. The callback response carries two independent `Set-Cookie` headers: the new session cookie (`Path=/`, `HttpOnly`, `SameSite=Lax`) and the binding-clearing cookie (`Path=/api/v1/auth/oidc`, `Max-Age=0`, comma-bearing `Expires`, `HttpOnly`, `SameSite=Lax`). The test proves neither header is comma-joined, dropped or attribute-bled, and that no `access-control-allow-origin`, `authorization` or `www-authenticate` header or body content leaks. The same group covers a single cookie on `auth/oidc/start` and no cookie on an anonymous `auth/session` response. A route-handler integration suite adds three simultaneous cookies with different paths, expiry and security attributes (including `Secure`), exact byte preservation, single-cookie, no-cookie and response-header allowlist cases. The frontend CI job now runs the unit suite. CI run [`48270423502`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48270423502) on `1849319` passed Backend, Frontend (including the unit matrix) and Browser E2E. | Independent QA review of the multiple-cookie evidence. |
 | G-12 | Live/production identity provider | **NOT IMPLEMENTED** | No real identity provider is selected or configured. Unit evidence uses an in-process controlled issuer. | Approved provider, region, DPA/data handling, budget and production configuration; independent verification. |
 | G-13 | Independent Security review of current implementation | **OPEN** | Security review package is prepared; no approval recorded. | Fresh independent review verdict with findings dispositioned. |
-| G-14 | Independent Database review of SQL, ACLs and RLS | **OPEN** | Tests exist; no fresh approval of effective grants, function ownership and policy composition recorded. Migration `0005` adds inventory tables, composite FK, forced RLS and grants without `DELETE`. | Catalog-backed review and verdict for migrations `0001`-`0005` and role provisioning. |
+| G-14 | Independent Database review of SQL, ACLs and RLS | **OPEN** | Tests exist; no fresh approval of effective grants, function ownership and policy composition recorded. Migration `0005` adds inventory tables, composite FK, forced RLS and grants without `DELETE`; `0007` adds bounded OIDC-transaction retention with an expiry index and an owner-only expired-row delete policy. | Catalog-backed review and verdict for migrations `0001`-`0007` and role provisioning. |
 | G-15 | Independent Backend/API review | **OPEN** | Authorization/session boundary not approved. | Review of FastAPI boundary, error contracts, route protection and tenant context. |
 | G-16 | QA acceptance of executable evidence | **OPEN** | QA-001 remains OPEN/NOT APPROVED. Browser evidence exists locally (2026-12-06, `43 passed`, `E2E-ERROR-002` included) and in CI (run `47622254409`, `43 passed (1.9m)`) but has not been accepted. | QA disposition against reproducible evidence; no `BLOCKED`/`NOT VERIFIED` row converted to pass. |
 | G-17 | Inventory Core DB/API and web UI | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Migration `0005`, `inventory_store.py`, `inventory.py`, the S3.4 inventory page/components and tests are committed on `release/0.2a-verification`. CI run `47622254409`: 5 inventory database tests inside the combined `43 passed`, and 14 browser inventory tests inside `43 passed (1.9m)`. Local 2026-12-07: database/concurrency suite `43 passed`, backend lint `All checks passed`, frontend lint/typecheck/build passed. The 2026-12-06 remediation closed an asset-restore lifecycle hole (`409 SITE_ARCHIVED`), added deterministic site-row locking against the archive/asset-write race, and narrowed constraint-error mapping to SQLSTATE `23505` for duplicate names. | Independent Database/Backend/Security/QA review, remaining field/lifecycle/audit approvals. G-07/G-08/G-09 remain open. |
@@ -92,7 +94,14 @@ Status values are intentionally strict:
 | G-22 | OIDC transaction browser binding (SEC-01) | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Migration `0006_oidc_browser_binding` adds a 32-byte `binding_digest`; `auth.consume_oidc_transaction(state, binding)` consumes only on an exact state and binding match, so a mismatched binding consumes nothing. `/auth/oidc/start` returns a 256-bit binding in a short-lived, host-only, `HttpOnly`, `SameSite=Lax` cookie scoped to the callback directory (`Secure`/`__Secure-` outside local HTTP); `/auth/oidc/callback` fails closed on missing, mismatched, expired or replayed bindings. API and disposable-PostgreSQL regression tests were added. CI run `48013688271` on `3a2af77` passed Backend, Frontend and Browser E2E. | Independent Security/Backend review of the cookie scope, transaction consumption and failure paths. |
 | G-23 | OIDC discovery S256 PKCE enforcement (SEC-02) | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | `OidcProvider.discover()` now requires `code_challenge_methods_supported` to be a non-empty string list containing the exact value `S256`; missing, malformed, empty, lowercase or non-S256 metadata fails closed before `/auth/oidc/start` persists a transaction or redirects, and `build_authorization_url()` re-checks the advertised method. Discovery transport, status and JSON failures stay generic and expose no provider URL or body. Regression tests cover supported S256, missing field, malformed values, unsupported methods and discovery failures. Local 2026-12-08: targeted `89 passed`; full default suite `143 passed, 45 skipped`; disposable-PostgreSQL identity suite `34 passed`; ruff clean. CI run [`48066871011`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48066871011) on `52cb553` passed Backend, Frontend and Browser E2E. | Independent Security/Backend review of the validation and failure paths. |
 | G-24 | Frontend dependency audit | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Fresh `npm audit` on 2026-12-09 found two development-only advisories: critical `cross-spawn@7.0.6` through `eslint@9.39.5` (CVE-2026-137199 / GHSA-ghv9-86vm-4v8m; CVE-2026-137198 / GHSA-m6qr-m48x-3xhh; CVE-2026-137197 / GHSA-w3gc-668g-rf8f) and low `minimatch@11.0.9` through `eslint-config-next@15.5.29` -> `@typescript-eslint/typescript-estree@8.74.0` (CVE-2026-141514 / GHSA-3924-r96c-gp9w). A lockfile-only `npm update cross-spawn minimatch` resolved them to 7.1.2 and 11.0.12 within existing parent ranges; no manifest, override or major-version change. After: full audit and `npm audit --omit=dev` both report zero; `npm ci` is lockfile-consistent; lint, typecheck, unit `17 passed`, build, browser E2E `45 passed, 1 skipped` and Nginx `E2E-PROXY-002` `1 passed` all pass. CI run `48329141416` on `b70f98d` passed all four jobs. | Independent Security review of the disposition and an approved audit/SCA cadence. |
-| G-25 | Malformed OIDC callback and CSRF input hardening | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Two confirmed defects turned malformed client input into unhandled HTTP 500 responses. `/auth/oidc/callback` hashed the request `state` and binding cookie with `.encode("ascii")`, so non-ASCII input raised `UnicodeEncodeError` before any database call; `verify_csrf_token()` passed non-ASCII header text to `hmac.compare_digest`, which raises `TypeError`. Neither issued a session, consumed a legitimate transaction, or bypassed a control. The callback now rejects empty, non-printable/non-ASCII or over-256-character transaction values before hashing and returns the existing generic redirect; CSRF verification rejects empty, non-ASCII or over-128-character tokens as `403 CSRF_REJECTED`. No schema, cookie, route or dependency change. New deterministic tests cover non-ASCII, newline and 4096-character state (no session, transaction not consumed, later legitimate callback succeeds), the value predicate boundary matrix, malformed CSRF headers, and a future-dated `nbf` token (library already enforced `nbf`; coverage only). Local 2026-12-09: targeted `78 passed`; full `148 passed, 45 skipped`; ruff clean; frontend lint/typecheck/unit `17 passed`/build passed; browser E2E `45 passed, 1 skipped`; Nginx E2E passed. CI run [`48340768503`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48340768503) on `06967af` passed `Backend checks`, `Frontend checks`, `Browser E2E checks` and `Nginx E2E checks`. | Independent Security/Backend review of the malformed-input paths. Expired transaction retention and the absence of auth-specific rate limits remain documented residual risks. |
+| G-25 | Malformed OIDC callback and CSRF input hardening | **COMMITTED + CI EVIDENCE; REVIEW OPEN** | Two confirmed defects turned malformed client input into unhandled HTTP 500 responses. `/auth/oidc/callback` hashed the request `state` and binding cookie with `.encode("ascii")`, so non-ASCII input raised `UnicodeEncodeError` before any database call; `verify_csrf_token()` passed non-ASCII header text to `hmac.compare_digest`, which raises `TypeError`. Neither issued a session, consumed a legitimate transaction, or bypassed a control. The callback now rejects empty, non-printable/non-ASCII or over-256-character transaction values before hashing and returns the existing generic redirect; CSRF verification rejects empty, non-ASCII or over-128-character tokens as `403 CSRF_REJECTED`. No schema, cookie, route or dependency change. New deterministic tests cover non-ASCII, newline and 4096-character state (no session, transaction not consumed, later legitimate callback succeeds), the value predicate boundary matrix, malformed CSRF headers, and a future-dated `nbf` token (library already enforced `nbf`; coverage only). Local 2026-12-09: targeted `78 passed`; full `148 passed, 45 skipped`; ruff clean; frontend lint/typecheck/unit `17 passed`/build passed; browser E2E `45 passed, 1 skipped`; Nginx E2E passed. CI run [`48340768503`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48340768503) on `06967af` passed `Backend checks`, `Frontend checks`, `Browser E2E checks` and `Nginx E2E checks`. | Independent Security/Backend review of the malformed-input paths. Retention and OIDC-start rate limiting were implemented on 2026-12-10; see G-26 and G-27. |
+
+| G-26 | OIDC transaction retention (Area A) | **IMPLEMENTED; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | Migration `0007_oidc_transaction_retention` replaces `auth.create_oidc_transaction` with a bounded cleanup: at most 100 already-expired rows are deleted per new transaction, ordered by `expires_at`; a new `auth.oidc_transactions_expires_at` index supports the scan; `DELETE` is granted only to `opspilot_session_fn_owner` and its policy admits only `expires_at < now()`. The runtime login role still cannot delete directly (SQLSTATE `42501`). The policy is verified by inserting one live and one expired row under `SET LOCAL ROLE opspilot_session_fn_owner` and proving only the expired row is removed; another test creates 105 expired rows and proves the batch prunes exactly 100 while live/new rows survive. Local 2026-12-10: identity suite `38 passed`; full database suites `49 passed`; runner applied all 7 migrations from empty. | Independent Database review of the function, index, policy and privilege; production retention period and housekeeping schedule decision. No scheduled cleanup exists, so an idle deployment retains expired rows until the next login. |
+| G-27 | OIDC-start abuse limiting (Area A) | **IMPLEMENTED; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | Nginx now has a dedicated `opspilot_oidc_start` zone applied by an exact-match `location = /api/v1/auth/oidc/start`; `OIDC_START_RATE` and `OIDC_START_BURST` are envsubst variables with image defaults `2r/m` and `20`, and throttling returns `429` instead of the default `503`. The Nginx E2E script starts an isolated container with `1r/m`/burst `2`, proves three immediate starts pass and the next two return `429`, and proves readiness and `/` are not throttled. The normal E2E login still succeeds through the default limit. | Independent Security/Operations review; measured load tuning; a distributed limiter remains future work because the bucket is in-memory and per instance. |
+| G-28 | Production configuration and secret hygiene (Area B) | **IMPLEMENTED; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | `Settings` now restricts `APP_ENV` to `development`, `test`, `staging` or `production`, rejects `APP_DEBUG=true` outside development, rejects placeholder secret markers, requires state/CSRF secrets of at least 32 bytes and distinct from each other, and rejects loopback public/OIDC URLs outside development. Existing cookie, HTTPS-origin and secret-length checks remain. `apps/api/tests/test_config.py` covers each rejection and confirms placeholder values remain usable in development. | Independent Security review; production secret-store selection and rotation procedure remain owner decisions. |
+| G-29 | Request correlation and structured access logging (Area C) | **IMPLEMENTED; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | FastAPI binds a validated `X-Request-ID` (at most 128 printable `[A-Za-z0-9._:-]` characters; generated when absent or malformed) to structlog context and emits one `http_request_completed` record with method, path, status and duration. The header is echoed on success, error and 404 responses. The Next.js proxy forwards a valid ID or generates one and prefers the upstream echo. Nginx overwrites client input with `$request_id`; the Nginx E2E gate proves a spoofed client value is replaced by a 32-hex ID that FastAPI logs. | Independent operations review; no log collector, dashboards or alerting exist yet, and logs are stdout-only. |
+| G-30 | Migration runner and backup/restore drill (Area D) | **IMPLEMENTED; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | `scripts/db/apply-migrations.sh` discovers checked-in migrations, applies only missing versions, verifies each file recorded itself, fails on a recorded-but-missing file and supports read-only `--check`. CI and both E2E runners no longer hardcode migration lists. `scripts/db/verify-backup-restore.sh` dumps a database, restores with `pg_restore --exit-on-error` into a scratch `opspilot_restore_drill*` database, compares the ledger and six sampled tables, checks forced RLS and the OIDC function, then drops the scratch database. Local 2026-12-10: runner applied 7 migrations from empty; `--check` reported all 7 present; the drill restored 7 migrations and every sampled table. `RUNBOOK-003` documents the procedure and owner decisions. | Independent Database/Operations review; off-site backup, PITR, RPO/RTO, encryption, migration locking and the production change window remain unimplemented/owner decisions. |
+| G-31 | CI release controls (Area E) | **IMPLEMENTED; LOCAL FILE EVIDENCE / CI PENDING; REVIEW OPEN** | The workflow now triggers on `release/**` pushes and `workflow_dispatch`, shares a concurrency group between push/PR for one branch, runs `git diff --check` against the PR base or pushed commit, runs both `npm audit` modes in the frontend job, uses the migration runner plus `--check`, and runs the restore drill. Local full verification on 2026-12-10 passed: backend `175 passed, 49 skipped`, database suites `49 passed`, ruff clean, frontend lint/typecheck/unit `21 passed`/build, browser E2E `45 passed, 1 skipped`, Nginx gate passed. | Record the addendum commit's CI run; branch protection/required checks still need an administrator; the audit step is not an approved SCA or container-scanning policy. |
 
 ## Current implemented route surface
 
@@ -400,6 +409,93 @@ CI run `48329141416` on `b70f98d` passed `Backend checks`, `Frontend checks`,
 Residual risk: CI has no automated audit/SCA gate, no production dependency or
 container scan is approved, and this result is point-in-time. Independent
 Security review remains outstanding. Release 0.2A remains **NOT READY**.
+
+## 2026-12-10 release-control addendum
+
+This addendum records concrete fixes for the residual risks carried since
+2026-12-09. None of it is a release approval, independent review or production
+authorisation. No protected container, production system or production database
+was touched; all databases, certificates, identities and fixtures were
+disposable or synthetic.
+
+### A. OIDC transaction retention and `/auth/oidc/start` limiting
+
+Migration `0007_oidc_transaction_retention`:
+
+- adds `auth.oidc_transactions_expires_at` on `expires_at`;
+- grants `DELETE` on the table only to `opspilot_session_fn_owner` and adds a
+  `FOR DELETE` policy whose `USING (expires_at < now())` clause cannot remove a
+  live transaction even if the function regresses;
+- recreates `auth.create_oidc_transaction(...)` so each new login deletes at most
+  100 already-expired rows, ordered by `expires_at`;
+- keeps `opspilot_auth_login` unable to delete directly and preserves the
+  `opspilot_auth` execute grant and `PUBLIC` revoke.
+
+The cleanup is deliberately foreground and bounded: no scheduler, no unbounded
+`DELETE`, no runtime role table access. The trade-off is that an idle deployment
+keeps expired rows until the next login or an operator-run cleanup; the
+production retention period and housekeeping schedule remain owner decisions.
+
+Nginx now has a dedicated `opspilot_oidc_start` zone, an exact-match
+`location = /api/v1/auth/oidc/start`, `OIDC_START_RATE`/`OIDC_START_BURST`
+envsubst variables (image defaults `2r/m`, `20`) and `limit_req_status 429`.
+The bucket is per source address and per Nginx instance; it is not a distributed
+limiter and its defaults have not been load-tested.
+
+### B-E. Configuration, observability, migration/recovery and CI
+
+- **Configuration/secrets:** `APP_ENV` is restricted to four values; outside
+  development the API rejects debug mode, placeholder secret markers, short
+  secrets, a state secret equal to the CSRF secret, and loopback public/OIDC
+  URLs. Tests cover each rejection and the development exception.
+- **Observability:** FastAPI validates or generates `X-Request-ID`, binds it to
+  structured logs, emits one access record per request and echoes it; the
+  Next.js proxy validates/forwards it; Nginx replaces client input with
+  `$request_id`. Logs remain stdout-only with no collector or alerting.
+- **Migration/recovery:** `scripts/db/apply-migrations.sh` replaces hardcoded
+  lists in CI and both E2E runners, applies only missing files, verifies each
+  ledger row and supports `--check`. `scripts/db/verify-backup-restore.sh` runs a
+  disposable dump/restore drill and verifies the ledger, six tables, forced RLS
+  and the OIDC function. `RUNBOOK-003` documents the procedure. Off-site backup,
+  PITR, RPO/RTO and migration locking are not implemented.
+- **CI/release control:** `release/**` pushes and `workflow_dispatch` now trigger
+  the workflow; one concurrency group covers push and PR for a branch; committed
+  whitespace is checked with `git diff --check`; both `npm audit` modes run in the
+  frontend job; the migration runner, ledger check and restore drill run in the
+  backend job. The audit step is a lockfile gate, not an approved SCA or
+  container-scanning policy.
+
+### Executed evidence (local, 2026-12-10)
+
+| Check | Command / environment | Result |
+|---|---|---|
+| Backend lint | `uv run ruff check apps/api tests` | `All checks passed!` |
+| Default backend suite | `uv run pytest -q` | `175 passed, 49 skipped, 1 warning` (skips are the opt-in database suites) |
+| Database suites | `RUN_DATABASE_INTEGRATION=1 RUN_IDENTITY_DATABASE_INTEGRATION=1 RUN_INVENTORY_DATABASE_INTEGRATION=1` against disposable PostgreSQL 16 Alpine | `49 passed in 42.14s` (6 RLS + 38 identity + 5 inventory) |
+| Migration runner (fresh) | `scripts/db/apply-migrations.sh` in a disposable container | applied `0001`-`0007`, `ok: 0 already recorded, 7 applied, ledger verified` |
+| Ledger verification | `scripts/db/apply-migrations.sh --check` | `ok: all 7 recorded migration(s) are applied and present` |
+| Restore drill | `scripts/db/verify-backup-restore.sh` with `RESTORE_DRILL_DB=opspilot_restore_drill_local` | ledger and six sampled tables matched; forced RLS and OIDC function present; scratch database removed |
+| Frontend lint/typecheck/build | `npm run lint`, `npm run typecheck`, `npm run build` in `apps/web` | passed (Next.js 15.5.29) |
+| Frontend unit suite | `npm run test:unit` in `apps/web` | `21 passed` (includes request-ID forwarding/replacement) |
+| Browser E2E | `powershell -ExecutionPolicy Bypass -File scripts/e2e/run-e2e.ps1` | `45 passed, 1 skipped` in 2.5m (skip is the Nginx-only `E2E-PROXY-002`) |
+| Nginx gate | `bash scripts/ci/run-nginx-e2e.sh` | passed: `E2E-PROXY-002` `1 passed`; client `X-Request-ID` replaced with a 32-hex value; OIDC starts `302 302 302 429 429`; readiness and `/` `200`; fail-closed origin checks `503` |
+
+These are local results for the worktree carrying this addendum. They are not CI
+evidence for a reviewed commit, not independent review, and not release
+acceptance. The commit's GitHub Actions run must be recorded before G-01, G-06
+and G-26 to G-31 can move beyond `CI PENDING`.
+
+### Decisions still required
+
+| Decision | Owner |
+|---|---|
+| Production OIDC-transaction retention period and housekeeping schedule | Security/operations |
+| Production `OIDC_START_RATE`/`OIDC_START_BURST` values from measured load | Operations |
+| Production secret store, rotation and bootstrap procedure | Security/engineering |
+| Log collection, retention, alerting and SLOs | Operations |
+| Off-site backup, encryption, PITR, RPO/RTO and restore-window target | MD/operations |
+| Migration locking, production change window and rollback authority | Release owner |
+| Branch protection, required checks and review policy | Repository administrator/MD |
 
 ## What the 2026-11-30 evidence does and does not prove
 

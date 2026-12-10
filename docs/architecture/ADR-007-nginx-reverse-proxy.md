@@ -70,7 +70,13 @@ existing containers.
   trust the same origin through `PUBLIC_WEB_ORIGIN`/`TRUSTED_ORIGINS`, and the
   OIDC callback must return through the same public origin.
 - **Limits and timeouts:** `client_max_body_size 10m`, header/body timeouts,
-  proxy connect/send/read timeouts and per-IP rate-limit zones.
+  proxy connect/send/read timeouts and per-IP rate-limit zones. A dedicated,
+  envsubst-configurable bucket (`OIDC_START_RATE`, default `2r/m`;
+  `OIDC_START_BURST`, default `20`) applies only to
+  `GET /api/v1/auth/oidc/start` and returns `429`.
+- **Correlation:** Nginx sets `X-Request-ID` from `$request_id`, replacing any
+  client value; the Next.js proxy validates or generates it and FastAPI echoes
+  and logs it.
 - **Health:** `/nginx-health` on HTTP and HTTPS; `/api/v1/health/` forwarded
   directly to FastAPI.
 - **WebSockets/dev HMR:** `Upgrade`/`Connection` headers are forwarded.

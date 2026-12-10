@@ -22,6 +22,13 @@
   [`48329141416`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48329141416)
   on `b70f98d` passed all four jobs with the updated lockfile. Branch protection,
   required checks and review settings remain open.
+- **2026-12-10 release controls:** the workflow now also runs on
+  `release/**` pushes and `workflow_dispatch`, checks committed whitespace,
+  applies migrations through `scripts/db/apply-migrations.sh` (with a
+  `--check` ledger verification) instead of a hardcoded list, runs the
+  `scripts/db/verify-backup-restore.sh` drill, and runs both `npm audit` modes in
+  the frontend job. The Nginx job additionally proves `X-Request-ID`
+  replacement and the dedicated `/api/v1/auth/oidc/start` rate limit.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
   persistent database or request production secrets. All databases, credentials
@@ -52,9 +59,11 @@ It deliberately does **not** close Release 0.2A gates by itself. See the
 
 ## Triggers and permissions
 
-- Runs on pushes to `main` and pull requests targeting `main`.
+- Runs on pushes to `main` and `release/**`, on pull requests targeting `main`,
+  and on manual `workflow_dispatch`.
 - Uses `permissions: contents: read`; no write token is requested.
-- Uses a concurrency group to cancel superseded runs for the same workflow/ref.
+- Uses a concurrency group keyed by pull-request head branch or pushed ref, so a
+  push and pull request for the same branch share one run.
 - Uses Ubuntu GitHub-hosted runners.
 
 Branch protection, required checks, review requirements and secret scanning are
@@ -69,7 +78,8 @@ Environment: `ubuntu-latest`, Python 3.13, `uv` with cache, Docker available.
 
 Steps:
 
-1. Check out the repository.
+1. Check out the repository and verify committed whitespace with `git diff
+   --check` against the pull-request base or pushed commit.
 2. Install Python and `uv`.
 3. Validate `compose.yaml` with `docker compose --env-file .env.example config
    --quiet`.
@@ -80,8 +90,13 @@ Steps:
 7. Install `postgresql-client`.
 8. Provision the disposable PostgreSQL service with
    `infra/db/provision/10_provision_roles.sql`.
-9. Apply migrations `0001`-`0006` in order.
-10. Run `tests/test_database_rls.py`, `tests/test_identity_database.py` and
+9. Apply every checked-in migration with `scripts/db/apply-migrations.sh`, then
+   run `--check` to prove each recorded version has a checked-in file.
+10. Run `scripts/db/verify-backup-restore.sh` against a scratch
+    `opspilot_restore_drill_ci` database: `pg_dump`, `pg_restore
+    --exit-on-error`, ledger/row-count comparison and RLS/function presence
+    checks.
+11. Run `tests/test_database_rls.py`, `tests/test_identity_database.py` and
     `tests/test_inventory_database.py` with the integration switches enabled. The
     identity suite starts and removes its own disposable PostgreSQL container. The
     inventory suite uses `INVENTORY_ADMIN_DATABASE_URL` only for synthetic
@@ -102,10 +117,13 @@ Steps:
 1. Check out the repository.
 2. Install Node.js and restore the npm cache.
 3. Run `npm ci` in `apps/web`.
-4. Run `npm run lint`.
-5. Run `npm run typecheck`.
-6. Run `npm run test:unit` (Playwright-driven route/helper unit tests; no browser).
-7. Run `npm run build` with Next.js telemetry disabled.
+4. Run `npm audit --audit-level=low` and `npm audit --omit=dev
+   --audit-level=low`; any reported advisory fails the job. This is a lockfile
+   check, not an approved SCA or container-scanning policy.
+5. Run `npm run lint`.
+6. Run `npm run typecheck`.
+7. Run `npm run test:unit` (Playwright-driven route/helper unit tests; no browser).
+8. Run `npm run build` with Next.js telemetry disabled.
 
 ### Browser E2E checks
 
@@ -120,7 +138,8 @@ Steps:
 2. Install Chromium with `npx playwright install --with-deps chromium`.
 3. Start a named disposable `postgres:16-alpine` container
    (`opspilot-e2e-db`) on `127.0.0.1:5432`.
-4. Provision roles, apply migrations `0001`-`0006` and seed `tests/e2e/fixtures.sql`.
+4. Provision roles, apply every checked-in migration through
+   `scripts/db/apply-migrations.sh` and seed `tests/e2e/fixtures.sql`.
 5. Start the deterministic OIDC stub on `:9000` and FastAPI on `:8000`; wait for
    `/health` and `/api/v1/health/ready`.
 6. Run `npx playwright test` from `apps/web`. Playwright starts Next dev on
@@ -155,10 +174,16 @@ certificate and Nginx containers. It:
 - checks the HTTP health endpoint, the `308` HTTPS redirect, HTTPS health and
   API readiness, the baseline security headers and that `Server` carries no
   version;
+- sends a client-supplied `X-Request-ID` and proves Nginx replaces it with its
+  own 32-hex id that FastAPI echoes and logs;
 - runs `E2E-PROXY-002` through Nginx: a public-Origin authenticated write
   returns `201`, the session cookie keeps its attributes, and foreign, missing,
   internal-bind, forwarded-header-spoofed and cross-site-fetch requests return
   `403`; it inspects Playwright's JSON result and fails if the test was skipped;
+- starts a second Nginx container with `OIDC_START_RATE=1r/m` and
+  `OIDC_START_BURST=2`, proves three immediate `GET /api/v1/auth/oidc/start`
+  calls pass and the next two return `429`, and proves health/readiness and the
+  UI are not throttled by that bucket;
 - starts Nginx-fronted Next servers with missing and malformed
   `OPSPILOT_PUBLIC_ORIGIN` and proves they fail closed with
   `503 ORIGIN_NOT_CONFIGURED`.
@@ -174,13 +199,15 @@ pre-existing container. Run `48282933591` on `81a6be9` passed this job in 1m22s.
   (29 auth/tenant + 14 inventory), including `E2E-ERROR-002`. QA has not
   accepted it as release evidence. See the
   [browser E2E plan](../quality/BROWSER-E2E-PLAN.md).
-- **No deployment or release job.** Hosting, production proxy deployment,
-  migration runner and production identity decisions remain open.
+- **No deployment or release job.** Hosting, production proxy deployment and
+  production identity decisions remain open. Migrations run only against
+  disposable databases; the workflow has no persistent-database migration step.
 - **No production database or real identity provider.** All CI database work is
   disposable.
-- **No automated `npm audit` gate.** The 2026-12-09 manual audit after the
-  `cross-spawn` and `minimatch` lockfile update reported zero findings, but no
-  dependency-audit or SCA policy is approved for CI. The result is point-in-time.
+- **The audit gate is not an approved SCA policy.** `npm audit` runs on every
+  frontend build against the lockfile, but no production dependency,
+  container-image or SBOM scanning policy is approved. A zero result is
+  point-in-time.
 - **No sanitized release evidence package.** The browser job uploads raw
   `test-results` for short-term debugging only; QA has not accepted it as release
   evidence.
@@ -216,8 +243,13 @@ resources on exit.
 
 For the frontend dependency audit, use
 [`CMD-TEST-009`](../setup/COMMAND-CATALOGUE.md#cmd-test-009---frontend-dependency-audit).
-It runs `npm ci`, the full audit and the production-only audit from `apps/web`.
-CI does not currently run this check automatically.
+It runs `npm ci`, the full audit and the production-only audit from `apps/web`;
+the `Frontend checks` job now runs both audit modes.
+
+For migration and recovery, use [`RUNBOOK-003`](RUNBOOK-003-database-migration-and-restore-drill.md).
+`scripts/db/apply-migrations.sh` applies only missing, checked-in migrations and
+`--check` fails if the ledger and files disagree; `scripts/db/verify-backup-restore.sh`
+performs a disposable logical dump/restore drill.
 
 On the Windows host, Application Control may block SQLAlchemy compiled `.pyd`
 extensions. Do not rename or patch installed extension files and do not convert
@@ -252,3 +284,10 @@ approved Linux environment.
 6. Keep G-20 open for independent Security/Operations review and production
    hosting/TLS decisions; the first successful `Nginx E2E checks` run is
    `48282933591` on `81a6be9`.
+7. Record the CI run for the 2026-12-10 release-control addendum in the
+   [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md) once it
+   completes, and keep branch protection/required checks open until an
+   administrator configures them.
+8. Decide the production retention period, cleanup schedule and rate-limit
+   values with measured load; the defaults are engineering proposals, not
+   approved operations parameters.

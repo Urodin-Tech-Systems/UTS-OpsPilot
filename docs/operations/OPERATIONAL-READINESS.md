@@ -2,7 +2,8 @@
 
 - **Status:** `PARTIAL`; local development and tests exist, production operations
   are `NOT IMPLEMENTED`.
-- **Date:** 2026-12-02.
+- **Date:** 2026-12-02 (2026-12-10 status update for migration runner, restore
+  drill, retention, request correlation and rate limiting).
 - **Related:** [Deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md),
   [Geographic recovery](../deployment/GEOGRAPHIC-RECOVERY.md),
   [Command catalogue](../setup/COMMAND-CATALOGUE.md),
@@ -22,15 +23,15 @@ approval.
 | Server-side sessions | `IMPLEMENTED / LOCAL EVIDENCE` | Opaque digest sessions with idle/absolute expiry, rotation and revocation. |
 | Background worker boundary | `NOT IMPLEMENTED` | Design requirement; jobs must carry tenant context and enforce the same rules. |
 | Storage abstraction | `NOT IMPLEMENTED` | Uploads/reports/files must use an S3-compatible abstraction, not local disk. |
-| Structured logging | `IMPLEMENTED / LOCAL EVIDENCE` | JSON logs to stdout; no secrets or tokens. |
+| Structured logging | `IMPLEMENTED / LOCAL EVIDENCE` | JSON logs to stdout with a validated `X-Request-ID` and sanitized access records; no secrets or tokens. |
 | Health endpoints | `IMPLEMENTED / LOCAL EVIDENCE` | Liveness and readiness; readiness checks PostgreSQL. |
 | Central observability | `NOT IMPLEMENTED` | Prometheus/Grafana are the intended direction. |
-| Environment configuration | `IMPLEMENTED / LOCAL EVIDENCE` | Environment-based settings; insecure production settings rejected. |
-| Secrets handling | `PARTIAL` | Environment/local secrets; production secret store not selected. |
-| Migration discipline | `IMPLEMENTED / LOCAL EVIDENCE` | Reviewed SQL files, explicit ascending order; version-aware runner future. |
-| Backup/recovery | `NOT IMPLEMENTED` | Design only; restore not tested. |
-| Nginx ingress | `IMPLEMENTED / LOCAL EVIDENCE` | TLS, headers, limits, rate limits; production TLS not implemented. |
-| Rate limiting | `IMPLEMENTED / LOCAL EVIDENCE` | Per-Nginx-instance; shared limiter needed at scale. |
+| Environment configuration | `IMPLEMENTED / LOCAL EVIDENCE` | Environment-based settings; unknown environments, debug outside development, placeholder secrets, shared secrets and loopback origins are rejected outside development. |
+| Secrets handling | `PARTIAL` | Environment/local secrets with placeholder and reuse rejection; production secret store not selected. |
+| Migration discipline | `IMPLEMENTED / LOCAL EVIDENCE` | Reviewed SQL files applied by `scripts/db/apply-migrations.sh`, which discovers files, verifies the ledger and fails on recorded-but-missing files. |
+| Backup/recovery | `PARTIAL / LOCAL EVIDENCE` | Disposable logical dump/restore drill verifies schema, ledger, row counts and RLS; off-site backup, PITR and RPO/RTO remain `NOT IMPLEMENTED`. |
+| Nginx ingress | `IMPLEMENTED / LOCAL EVIDENCE` | TLS, headers, limits, dedicated OIDC-start limit and request-ID replacement; production TLS not implemented. |
+| Rate limiting | `IMPLEMENTED / LOCAL EVIDENCE` | General per-IP zones plus a configurable dedicated `/api/v1/auth/oidc/start` zone; per-instance and in-memory, so a shared limiter is still needed at scale. |
 
 ## Statelessness
 
@@ -74,9 +75,14 @@ No storage abstraction exists today.
 ## Observability
 
 - Emit structured logs to stdout with timestamp, severity, service, environment,
-  request/correlation ID, route, status and duration.
+  request/correlation ID, route, status and duration. The API now binds a
+  validated `X-Request-ID` (generated when absent or malformed, at most 128
+  printable characters) to every log record and returns it on the response.
+  Nginx replaces any client value with `$request_id`, and the Next.js proxy
+  validates or generates the header it forwards.
 - Never log tokens, cookies, session digests, passwords, API keys or unnecessary
-  personal/tenant data.
+  personal/tenant data. Request logs contain method, path, status and duration
+  only; query strings are excluded.
 - Health:
   - liveness must not depend on optional providers;
   - readiness must check PostgreSQL and required migrations.
@@ -90,6 +96,10 @@ No storage abstraction exists today.
 - The same image runs in every environment; behaviour is configuration-driven.
 - Secrets come from the environment or an approved secret store, never from
   images or the repository.
+- `APP_ENV` must be one of `development`, `test`, `staging` or `production`.
+  Outside development the API rejects `APP_DEBUG=true`, placeholder secret
+  markers, OIDC state/CSRF secrets that are identical or shorter than 32 bytes,
+  and loopback-only public/OIDC URLs.
 - Production rejects insecure cookie settings and requires secure, correctly
   prefixed session cookies.
 - Database credentials are separated by purpose: tenant runtime, auth runtime,
@@ -103,12 +113,21 @@ No storage abstraction exists today.
 - Back up before destructive or risky changes.
 - Forward correction is preferred over automatic destructive rollback.
 - Application instances run the same migration ledger; readiness can assert it.
-- A version-aware migration runner and deployment pipeline remain future work.
+- `scripts/db/apply-migrations.sh` discovers every checked-in migration, applies
+  only missing versions, verifies each file recorded itself and fails if the
+  ledger names a version with no checked-in file. `--check` verifies without
+  applying.
+- The deployment pipeline, production change record and rollback authority
+  remain future work; see
+  [RUNBOOK-003](RUNBOOK-003-database-migration-and-restore-drill.md).
 
 ## Backups and recovery
 
 - Backups must be independent of the running database and off-site.
 - Restore must be tested on a schedule and recorded.
+- `scripts/db/verify-backup-restore.sh` proves a logical dump restores into a
+  scratch database with the same ledger, sampled row counts, forced RLS and the
+  OIDC creation function. It is not an off-site backup, PITR or RPO/RTO test.
 - Define RPO/RTO before claiming any recovery objective.
 - Distinguish backups from replication and high availability.
 - See [Geographic recovery](../deployment/GEOGRAPHIC-RECOVERY.md).
@@ -118,6 +137,12 @@ No storage abstraction exists today.
 - Local verification: `scripts/proxy/run-nginx.ps1` (loopback 8080/8443).
 - Configuration is rendered from `infra/nginx/templates/opspilot.conf.template`.
 - `nginx -t` must pass before deployment.
+- The dedicated `opspilot_oidc_start` bucket applies only to
+  `GET /api/v1/auth/oidc/start`; tune `OIDC_START_RATE` and `OIDC_START_BURST`
+  from measured load. Defaults are `2r/m` and `20` (three immediate requests are
+  admitted with a burst of 2, then `429`).
+- `X-Request-ID` is set from `$request_id`, replacing client input so log
+  correlation cannot be spoofed through the proxy.
 - Production requires an approved certificate source, DNS and monitoring.
 - The local self-signed certificate is gitignored and must never be used in
   production.
@@ -133,6 +158,7 @@ No storage abstraction exists today.
 | Worker/queue technology | Engineering when justified |
 | Object storage provider | Engineering/security |
 | Shared rate limiting at scale | Architecture |
-| Migration runner and deployment pipeline | Engineering |
+| Production migration/deployment pipeline and rollback authority | Engineering/release owner |
+| Production retention period and housekeeping schedule | Security/operations |
 
 None of the gaps above is closed by this document.

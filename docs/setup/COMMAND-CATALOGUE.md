@@ -31,6 +31,10 @@ Environment terms are defined in [the documentation index](../README.md#environm
 | `CMD-DB-005` | Apply migration `0004` | Docker host / PostgreSQL client | `TESTED` (2026-11-30, fresh/local scope) |
 | `CMD-DB-006` | Inspect migration ledger | PostgreSQL client | `TESTED` (2026-11-30) |
 | `CMD-DB-007` | Apply migration `0005` (Inventory Core) | Docker host / PostgreSQL client | `TESTED` (2026-12-02, disposable/local scope) |
+| `CMD-DB-008` | Apply migration `0006` (OIDC browser binding) | Docker host / PostgreSQL client | `TESTED` (2026-12-08, disposable/local scope) |
+| `CMD-DB-009` | Apply every discovered migration and verify the ledger | Docker host / PostgreSQL client | `TESTED` (2026-12-10, disposable/local scope) |
+| `CMD-DB-010` | Verify the migration ledger without applying | PostgreSQL client | `TESTED` (2026-12-10) |
+| `CMD-DB-011` | Run the logical backup/restore drill | Docker host / PostgreSQL client | `TESTED` (2026-12-10, disposable/local scope) |
 | `CMD-TEST-001` | Run default backend suite | Python 3.11+, repository root | `TESTED` (2026-12-06) |
 | `CMD-TEST-002` | Run backend lint | Python 3.11+, repository root | `TESTED` (2026-12-06) |
 | `CMD-TEST-003` | Run tenant RLS integration suite | Linux/Docker or migrated PostgreSQL | `TESTED` (2026-12-06) |
@@ -39,6 +43,7 @@ Environment terms are defined in [the documentation index](../README.md#environm
 | `CMD-TEST-006` | Run disposable browser E2E stack and Playwright suite | Windows host, Docker + Node.js | `TESTED` (2026-12-06 local; 2026-12-06 CI) |
 | `CMD-TEST-007` | Run inventory store/DB integration suite | Linux/Docker; migrated disposable database | `TESTED` (2026-12-06/07 local; CI) |
 | `CMD-TEST-008` | Run the Nginx public-origin write-path integration test | Full disposable stack plus local Nginx | `TESTED` (2026-12-08 local) |
+| `CMD-TEST-010` | Run the Nginx request-ID and OIDC-start rate-limit gate | Linux/Docker + Node.js + Playwright | `TESTED` (2026-12-10 local) |
 | `CMD-PROXY-001` | Build, validate and run local Nginx proxy | Windows host, Docker CLI | `TESTED` (2026-12-02 local; write path 2026-12-08) |
 | `CMD-CI-001` | Reproduce the CI backend and frontend checks | Ubuntu runner / WSL2 Ubuntu | `TESTED` (CI run `46661290922`, `bfedb22`) |
 
@@ -332,6 +337,91 @@ docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /mi
   [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
 - **Related:** [database setup](../../infra/db/README.md#apply-migrations),
   [identity architecture](../architecture/identity-access-architecture.md).
+
+### CMD-DB-009 - Apply every discovered migration and verify the ledger
+
+- **Purpose:** apply all checked-in migrations that are not yet recorded, in
+  filename order, and fail if the ledger and files disagree.
+- **Environment:** Docker host / PostgreSQL client or a `postgres:16-alpine`
+  container with the migrations and scripts mounted.
+- **Prerequisites:** roles provisioned; standard `PG*` variables set; a disposable
+  or approved database; reviewed migration files.
+- **Command:**
+
+```bash
+MSYS_NO_PATHCONV=1 docker exec \
+  -e PGUSER=postgres -e PGDATABASE=opspilot -e MIGRATIONS_DIR=/migrations \
+  <container> sh /scripts/db/apply-migrations.sh
+```
+
+- **Expected result:** one `applying:` line per missing version, then
+  `ok: ... applied, ledger verified`. Already-recorded versions are not rerun.
+- **Classification:** schema migration; forward-only.
+- **Risks / state changes:** changes schema and ledger rows. It does not lock
+  concurrent runners and does not roll back. Not approved for production.
+- **Failure / recovery:** stop on the first error; do not edit an applied file or
+  insert a ledger row by hand. Use forward correction or an approved restore; see
+  [RUNBOOK-003](../operations/RUNBOOK-003-database-migration-and-restore-drill.md).
+- **Verification:** `TESTED` locally and in Nginx E2E on 2026-12-10 against
+  disposable PostgreSQL 16 Alpine (7 migrations applied from empty).
+- **Related:** [RUNBOOK-003](../operations/RUNBOOK-003-database-migration-and-restore-drill.md).
+
+### CMD-DB-010 - Verify the migration ledger without applying
+
+- **Purpose:** prove every recorded migration has a checked-in file and every
+  checked-in file is recorded.
+- **Environment:** repository root with `psql` and `PG*` variables.
+- **Prerequisites:** database reachable; migrations applied.
+- **Command:**
+
+```bash
+MSYS_NO_PATHCONV=1 docker exec \
+  -e PGUSER=postgres -e PGDATABASE=opspilot -e MIGRATIONS_DIR=/migrations \
+  <container> sh /scripts/db/apply-migrations.sh --check
+```
+
+- **Expected result:** `ok: all N recorded migration(s) are applied and present`
+  and exit code `0`.
+- **Classification:** read-only verification.
+- **Risks / state changes:** none.
+- **Failure / recovery:** a `pending:` line means a migration is not applied; a
+  recorded-but-missing error means the ledger names a file that is not checked
+  in. Resolve with an approved forward migration or restore, not by editing the
+  ledger.
+- **Verification:** `TESTED` locally on 2026-12-10.
+- **Related:** [CMD-DB-009](#cmd-db-009---apply-every-discovered-migration-and-verify-the-ledger).
+
+### CMD-DB-011 - Run the logical backup/restore drill
+
+- **Purpose:** dump a disposable database, restore it into a scratch database and
+  compare the ledger, sampled row counts, forced RLS and the OIDC creation
+  function.
+- **Environment:** Docker host / PostgreSQL client with `pg_dump`, `pg_restore`,
+  `createdb` and `dropdb`.
+- **Prerequisites:** a migrated database; a scratch name starting with
+  `opspilot_restore_drill`; sufficient local disk.
+- **Command:**
+
+```bash
+MSYS_NO_PATHCONV=1 docker exec \
+  -e PGUSER=postgres -e PGDATABASE=opspilot \
+  -e RESTORE_DRILL_DB=opspilot_restore_drill_local \
+  <container> sh /scripts/db/verify-backup-restore.sh
+```
+
+- **Expected result:** `ok:` lines for each sampled table and
+  `ok: backup/restore drill verified N migration(s) and all sampled tables`. The
+  scratch database is removed.
+- **Classification:** destructive only to the scratch database; the source is
+  read-only.
+- **Risks / state changes:** creates and drops the scratch database. It is not an
+  off-site backup or PITR test.
+- **Failure / recovery:** inspect the failing comparison; do not overwrite the
+  source. If the scratch name is rejected, use the required prefix.
+- **Verification:** `TESTED` locally on 2026-12-10 against disposable PostgreSQL
+  16 Alpine with all 7 migrations.
+- **Related:** [RUNBOOK-003](../operations/RUNBOOK-003-database-migration-and-restore-drill.md),
+  [Geographic recovery](../deployment/GEOGRAPHIC-RECOVERY.md).
 
 ## Backend tests
 
@@ -692,6 +782,37 @@ npm run test:e2e:nginx
 - **Related:** [ADR-007](../architecture/ADR-007-nginx-reverse-proxy.md),
   [deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md),
   [gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
+
+### CMD-TEST-010 - Nginx request-correlation and OIDC-start rate-limit gate
+
+- **Purpose:** prove that Nginx replaces a client `X-Request-ID` with its own
+  value that FastAPI echoes, and that the dedicated `/api/v1/auth/oidc/start`
+  bucket admits its burst and then returns `429` without throttling other routes.
+- **Environment:** Linux/Git Bash, Docker, Node.js and Playwright Chromium.
+- **Prerequisites:** the same disposable stack as `CMD-TEST-008`; run via the
+  full script so migrations and services are created and removed automatically.
+- **Command:**
+
+```bash
+bash scripts/ci/run-nginx-e2e.sh
+```
+
+- **Expected result:** `ok: client X-Request-ID was replaced with <32 hex>`;
+  `ok: OIDC start burst admitted 3 requests, then returned 429 ( 302 302 302 429
+  429)` with the test container's `OIDC_START_RATE=1r/m` and
+  `OIDC_START_BURST=2`; readiness and `/` still return `200`.
+- **Classification:** integration/regression gate; synthetic and disposable.
+- **Risks / state changes:** creates only `opspilot-nginx-e2e*` containers and
+  removes them on exit. The limit is in-memory and per instance, so this does not
+  prove a distributed limiter.
+- **Failure / recovery:** inspect `docker logs opspilot-nginx-e2e-ratelimit` and
+  the rendered `/etc/nginx/conf.d/opspilot.conf`; a `302` where `429` is expected
+  means the exact location or zone did not render. Do not remove the limit to
+  make the test pass.
+- **Verification:** `TESTED` locally on 2026-12-10: `302 302 302 429 429`,
+  request ID replaced with a generated 32-hex value, unrelated routes `200`.
+- **Related:** [ADR-007](../architecture/ADR-007-nginx-reverse-proxy.md),
+  [operational readiness](../operations/OPERATIONAL-READINESS.md).
 
 ## CI
 

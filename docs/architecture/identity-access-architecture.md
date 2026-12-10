@@ -122,14 +122,25 @@ migration `0004`. See [local setup](../setup/README.md).
   organisation capability is included.
 - Session rotation exists in the database, auth store and `POST
   /api/v1/auth/renew`; it remains subject to independent review.
-- Expired OIDC transaction rows are retained; a future retention/cleanup job is
-  required before production.
+- Expired OIDC transaction rows are pruned in bounded batches (100 rows per
+  new transaction) by migration `0007_oidc_transaction_retention`, which also
+  adds an `expires_at` index and a delete policy restricted to already-expired
+  rows for the function owner. There is no separate scheduler; cleanup happens
+  only when a login starts, so an idle instance keeps expired rows until the
+  next login or an operator-run cleanup. A production housekeeping schedule and
+  retention period remain owner decisions.
 - Browser end-to-end login through the Next.js proxy is exercised by the
   deterministic-stub Playwright suite but remains subject to independent QA
   acceptance.
 - The callback rejects malformed (non-ASCII, non-printable or oversized) state
-  and binding values before hashing so they fail closed; auth-specific rate
-  limiting and transaction retention are still unimplemented.
+  and binding values before hashing so they fail closed. Nginx applies a
+  dedicated, configurable per-source limit (default `2r/m`, burst `20`) to
+  exactly `GET /api/v1/auth/oidc/start` and returns `429`. The limit is
+  per-instance and in-memory, so it is not a distributed limiter and its values
+  are not load-tested; tuning remains an operational decision.
+- Nginx overwrites any client `X-Request-ID` with its own request ID; the
+  Next.js proxy validates or generates one, FastAPI validates it and echoes it,
+  and structured request logs carry it.
 - Tenant GUCs remain forgeable by arbitrary SQL under the tenant runtime
   credential; the residual is accepted only for Release 0.2A non-production
   implementation.
