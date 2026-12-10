@@ -524,4 +524,3 @@ def test_site_archive_serialises_against_asset_assignment(engines) -> None:
     assert store.list_assets(account_id=owner, organisation_id=organisation_id) == []
     # site created + site archived; neither asset attempt wrote an audit row.
     assert audit_count(admin, organisation_id) == 2
-
