@@ -47,7 +47,11 @@ def create_app() -> FastAPI:
     async def _tenant_authorization_error(
         _request: Request, _exc: TenantAuthorizationError
     ) -> JSONResponse:
-        return JSONResponse(status_code=403, content={"detail": "Forbidden"})
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Forbidden"},
+            headers={"Cache-Control": "no-store"},
+        )
 
     @application.exception_handler(InventoryNotFound)
     async def _inventory_not_found(

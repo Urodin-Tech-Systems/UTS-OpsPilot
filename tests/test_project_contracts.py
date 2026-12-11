@@ -268,6 +268,10 @@ def test_web_proxy_allows_profile_and_trusted_oidc_redirects() -> None:
         assert f'"{route}"' in proxy
     assert 'route !== "auth/oidc/start"' in proxy
     assert "OPSPILOT_OIDC_ISSUER" in proxy
+    # SEC-OC-04: when no issuer origin is configured the start redirect
+    # must fail closed (null -> 502), never accept any HTTPS target.
+    assert "configuredIssuerOrigin === null" in proxy
+    assert 'redirect.protocol === "https:"' not in proxy
 
 
 def test_oidc_transaction_retention_is_bounded_and_least_privilege() -> None:

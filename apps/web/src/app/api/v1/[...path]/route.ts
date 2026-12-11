@@ -80,14 +80,14 @@ function trustedRedirectTarget(
   }
   if (route !== "auth/oidc/start") return null;
 
-  if (configuredIssuerOrigin !== null) {
-    return redirect.origin === configuredIssuerOrigin ? redirect.toString() : null;
-  }
-
-  const localHttp =
-    redirect.protocol === "http:" &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(redirect.hostname);
-  return redirect.protocol === "https:" || localHttp ? redirect.toString() : null;
+  // Fail closed when the issuer origin is not configured in the web
+  // process: accepting any HTTPS (or local HTTP) redirect target would
+  // silently widen trust exactly in the misconfigured-deployment case the
+  // rest of this proxy fails closed on (missing public origin -> 503).
+  // The proxy returns 502 for a null target. OPSPILOT_OIDC_ISSUER is set
+  // in every documented deployment (see .env.example and the E2E runners).
+  if (configuredIssuerOrigin === null) return null;
+  return redirect.origin === configuredIssuerOrigin ? redirect.toString() : null;
 }
 
 async function proxy(request: NextRequest, context: RouteContext): Promise<NextResponse> {

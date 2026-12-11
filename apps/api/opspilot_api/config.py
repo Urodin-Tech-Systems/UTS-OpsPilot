@@ -1,5 +1,7 @@
 """Environment-backed application configuration."""
 
+import ipaddress
+import socket
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
@@ -13,7 +15,29 @@ _PLACEHOLDER_SECRET_MARKERS = ("replace-with", "local-only", "changeme", "change
 
 
 def _is_local_hostname(hostname: str | None) -> bool:
-    return hostname is not None and hostname.lower() in _LOCAL_HOSTNAMES
+    """Return True for loopback spellings, not only exact canonical hosts.
+
+    Exact membership in _LOCAL_HOSTNAMES is bypassable outside development
+    by equivalent spellings that resolvers treat as local: a trailing dot
+    (``localhost.``), short-form IPv4 (``127.1``) or decimal IPv4
+    (``2130706433``). Normalise the trailing dot, then recognise any
+    IP-literal form (canonical or inet_aton shorthand) whose address is
+    loopback.
+    """
+    if hostname is None:
+        return False
+    host = hostname.lower().removesuffix(".")
+    if host in _LOCAL_HOSTNAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        pass
+    try:
+        packed = socket.inet_aton(host)
+    except OSError:
+        return False
+    return ipaddress.ip_address(packed).is_loopback
 
 
 class Settings(BaseSettings):

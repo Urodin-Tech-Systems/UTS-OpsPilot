@@ -359,6 +359,9 @@ def test_audience_list_without_matching_authorized_party_is_rejected() -> None:
         {"exp": int(time.time()) - 120},
         {"nbf": int(time.time()) + 120},
         {"nonce": "wrong-nonce"},
+        # Non-ASCII nonce: hmac.compare_digest would raise TypeError on the
+        # raw claim string; validation must fail closed instead (SEC-OC-01).
+        {"nonce": "synthetic-nönce"},
         {"sub": ""},
         {"aud": [CLIENT_ID, "another-client"], "azp": "another-client"},
     ],

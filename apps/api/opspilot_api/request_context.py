@@ -41,11 +41,16 @@ async def request_context_middleware(
 
     try:
         response = await call_next(request)
-    except Exception:
-        logger.exception(
+    except Exception as exc:
+        # Record only the exception type, never its message or traceback:
+        # exception text from downstream libraries can embed request or
+        # provider material, and every other log record in this service is
+        # restricted to fixed event names and bounded reason codes.
+        logger.error(
             "http_request_failed",
             method=request.method,
             path=request.url.path,
+            error_type=type(exc).__name__,
             duration_ms=round((time.perf_counter() - started) * 1000, 3),
         )
         structlog.contextvars.clear_contextvars()

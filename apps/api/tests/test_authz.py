@@ -147,3 +147,6 @@ def test_tenant_authorization_errors_map_to_forbidden() -> None:
 
     assert response.status_code == 403
     assert response.json() == {"detail": "Forbidden"}
+    # SEC-OC-02: the 403 must carry the same no-store header as every
+    # sibling authenticated-boundary error handler in main.py.
+    assert response.headers["cache-control"] == "no-store"

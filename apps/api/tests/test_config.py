@@ -67,6 +67,22 @@ def test_loopback_origins_are_rejected_outside_development() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "origin",
+    [
+        # SEC-OC-05: equivalent loopback spellings must not bypass the
+        # outside-development loopback rejection.
+        "https://localhost.:8443",
+        "https://127.1",
+        "https://2130706433",
+        "https://[0:0:0:0:0:0:0:1]",
+    ],
+)
+def test_loopback_spelling_variants_are_rejected_outside_development(origin: str) -> None:
+    with pytest.raises(ValidationError):
+        settings(public_web_origin=origin)
+
+
 def test_placeholder_secrets_remain_allowed_in_development() -> None:
     value = "replace-with-at-least-32-random-bytes-local-only"
     configured = Settings(

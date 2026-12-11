@@ -319,7 +319,15 @@ class OidcProvider:
             raise OidcValidationError("ID token subject is missing")
 
         nonce = claims.get("nonce")
-        if not isinstance(nonce, str) or not hmac.compare_digest(nonce, expected_nonce):
+        # hmac.compare_digest raises TypeError for non-ASCII str arguments.
+        # Reject a non-ASCII nonce claim before comparing, so a malformed
+        # signed token fails closed as OidcValidationError instead of a 500
+        # (same guard as verify_csrf_token in security.py).
+        if (
+            not isinstance(nonce, str)
+            or not nonce.isascii()
+            or not hmac.compare_digest(nonce, expected_nonce)
+        ):
             raise OidcValidationError("ID token nonce is invalid")
 
         issuer = claims.get("iss")
