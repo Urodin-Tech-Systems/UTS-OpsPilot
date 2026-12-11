@@ -37,10 +37,18 @@ async def lifespan(_: FastAPI):
 def create_app() -> FastAPI:
     """Build the application with routes and runtime metadata."""
     settings = get_settings()
+    # BE15-01: interactive docs and the OpenAPI schema describe the full API
+    # surface and are a development convenience, not a runtime feature.
+    # Outside development they are not registered at all (404), regardless
+    # of whether the API port is reachable directly.
+    docs_enabled = settings.app_env == "development"
     application = FastAPI(
         title=settings.app_name,
         debug=settings.app_debug,
         lifespan=lifespan,
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
     )
 
     @application.exception_handler(TenantAuthorizationError)

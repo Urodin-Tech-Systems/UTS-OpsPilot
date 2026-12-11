@@ -4,9 +4,10 @@ import logging
 import re
 
 import pytest
+import structlog
 from fastapi.testclient import TestClient
 from opspilot_api.main import app
-from opspilot_api.request_context import resolve_request_id
+from opspilot_api.request_context import current_request_id, resolve_request_id
 
 HEX_ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -66,3 +67,14 @@ def test_uvicorn_access_log_is_disabled() -> None:
         pass
 
     assert logging.getLogger("uvicorn.access").disabled is True
+
+
+def test_current_request_id_returns_bound_correlation_id() -> None:
+    """BE15-03: audit writers must be able to read the middleware-bound ID."""
+    structlog.contextvars.clear_contextvars()
+    try:
+        assert current_request_id() is None
+        structlog.contextvars.bind_contextvars(request_id="client-correlation-1")
+        assert current_request_id() == "client-correlation-1"
+    finally:
+        structlog.contextvars.clear_contextvars()

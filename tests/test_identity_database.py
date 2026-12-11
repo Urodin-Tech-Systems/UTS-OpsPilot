@@ -1,7 +1,7 @@
 """Executable PostgreSQL tests for the identity/session foundation.
 
 These tests are intentionally opt-in because they start a disposable Docker
-container. They provision the cluster roles, apply migrations 0001-0008 in
+container. They provision the cluster roles, apply migrations 0001-0009 in
 order (including the 0005 inventory tables, whose grants interact with the
 same tenant GUC boundary), and
 exercise the SQL boundary as the tenant runtime role, the auth runtime role,
@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import base64
 import os
+import queue
 import re
 import secrets
 import subprocess
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -44,6 +46,7 @@ MIGRATION_FILES = (
     "0006_oidc_browser_binding.sql",
     "0007_oidc_transaction_retention.sql",
     "0008_revoke_tenant_runtime_delete.sql",
+    "0009_oidc_transaction_prune_skip_locked.sql",
 )
 LEGACY_MIGRATION_FILES = (
     "0001_organisation_members.sql",
@@ -2256,6 +2259,128 @@ def test_oidc_transaction_pruning_is_bounded_per_creation(
     }
 
 
+def test_create_oidc_transaction_prune_skips_locked_expired_rows(
+    database: DisposableDatabase,
+) -> None:
+    """DB-CL-08/0009: a locked expired row is skipped, never blocking creation.
+
+    A holder transaction locks the oldest expired row FOR UPDATE and stays
+    open. Creating a transaction must complete promptly (bounded here by a
+    10s statement timeout, which the pre-0009 prune would hit), prune the
+    unlocked expired rows, and leave the locked and live rows untouched.
+    """
+    container = database.container
+    _psql(
+        container,
+        "postgres",
+        "INSERT INTO auth.oidc_transactions ("
+        "state_digest, binding_digest, nonce, code_verifier_ciphertext, "
+        "return_path, request_id, created_at, expires_at, consumed_at) VALUES "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-lock-held', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '30 minutes', now() - interval '20 minutes', NULL), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-lock-free1', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '30 minutes', now() - interval '19 minutes', NULL), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-lock-free2', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '30 minutes', now() - interval '18 minutes', NULL), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-lock-live', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now(), now() + interval '10 minutes', NULL);",
+    )
+
+    holder = subprocess.Popen(
+        [
+            "docker",
+            "exec",
+            "-i",
+            container,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-q",
+            "-A",
+            "-t",
+            "-F",
+            "|",
+            "-f",
+            "-",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    lines: queue.Queue[str] = queue.Queue()
+
+    def pump() -> None:
+        assert holder.stdout is not None
+        for line in holder.stdout:
+            lines.put(line)
+
+    threading.Thread(target=pump, daemon=True).start()
+    try:
+        assert holder.stdin is not None
+        holder.stdin.write(
+            "BEGIN;\n"
+            "SELECT id FROM auth.oidc_transactions "
+            "WHERE nonce = 'prune-lock-held' FOR UPDATE;\n"
+            "SELECT 'LOCK_ACQUIRED';\n"
+        )
+        holder.stdin.flush()
+        deadline = time.monotonic() + 30
+        seen: list[str] = []
+        while "LOCK_ACQUIRED" not in seen:
+            remaining = deadline - time.monotonic()
+            assert remaining > 0, f"lock holder never acquired the row lock: {seen}"
+            seen.append(lines.get(timeout=remaining).strip())
+
+        created = _rows(
+            container,
+            "opspilot_auth_login",
+            "SET statement_timeout = '10s'; "
+            "SELECT * FROM auth.create_oidc_transaction("
+            f"{_bytea_literal(secrets.token_bytes(32))}, "
+            f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-lock-new', "
+            f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
+            f"{_uuid_literal(uuid.uuid4())});",
+        )
+        assert len(created) == 1
+    finally:
+        try:
+            if holder.stdin is not None:
+                holder.stdin.write("ROLLBACK;\n")
+                holder.stdin.flush()
+                holder.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+        try:
+            holder.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            holder.kill()
+            holder.wait(timeout=15)
+
+    remaining = {
+        row[0]
+        for row in _rows(
+            container,
+            "postgres",
+            "SELECT nonce FROM auth.oidc_transactions "
+            "WHERE nonce LIKE 'prune-lock-%';",
+        )
+    }
+    assert remaining == {"prune-lock-held", "prune-lock-live", "prune-lock-new"}
+
+
 def test_auth_runtime_cannot_delete_oidc_transactions_directly(
     database: DisposableDatabase,
 ) -> None:
@@ -2499,3 +2624,14 @@ def test_revoke_tenant_delete_migration_is_one_shot(
     result = _run_sql(database.container, sql, check=False)
     assert result.returncode != 0
     assert "0008_revoke_tenant_runtime_delete is already recorded" in result.stderr
+
+
+def test_oidc_prune_skip_locked_migration_is_one_shot(
+    database: DisposableDatabase,
+) -> None:
+    sql = (MIGRATIONS_DIR / "0009_oidc_transaction_prune_skip_locked.sql").read_text(
+        encoding="utf-8"
+    )
+    result = _run_sql(database.container, sql, check=False)
+    assert result.returncode != 0
+    assert "0009_oidc_transaction_prune_skip_locked is already recorded" in result.stderr

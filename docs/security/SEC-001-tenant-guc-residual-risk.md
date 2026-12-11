@@ -101,3 +101,24 @@ parameterized SQL, least privilege, or safe query construction.
   self-membership discovery tests.
 - `tests/test_database_rls.py` — tenant RLS integration tests (opt-in, requires
   `DATABASE_URL`).
+
+## MD extension decision — 2026-12-12
+
+- On **2026-12-12** the Managing Director explicitly approved extending the
+  SEC-001 acceptance recorded above from migrations `0001`–`0003` to
+  migrations **`0001`–`0005`**, limited to the non-production Release 0.2A
+  scope under the agreed conditions.
+- This extension covers migration `0005` (Inventory Core: `sites`/`assets`
+  under the same forgeable-GUC policies, `SELECT`/`INSERT`/`UPDATE` only).
+  It resolves the previously recorded absence of a separate MD acceptance
+  for `0005` (DB-CL-03) and the G-13/G-14 conditions referring to it.
+- **Limits (unchanged):** non-production only; synthetic/test data only; no
+  production deployment and no sensitive tenant data. This decision does not
+  authorise production activation or Release 0.2 acceptance, and it does not
+  alter any other risk boundary in this document: GUC values remain
+  non-authentication, the `opspilot_app` capability limits under
+  "Explicitly out of scope" are unchanged, and all production blockers
+  (tighter database-layer tenant binding, shared-process credential
+  separation, and related pre-production items) remain open.
+- Historical record preserved: the 2026-11-29 acceptance and its original
+  `0001`–`0003` scope statement above are not rewritten by this extension.

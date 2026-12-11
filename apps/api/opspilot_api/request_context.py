@@ -29,6 +29,19 @@ def resolve_request_id(value: str | None) -> str:
     return uuid.uuid4().hex
 
 
+def current_request_id() -> str | None:
+    """Return the correlation ID bound by the middleware for this request.
+
+    Returns None outside a request (for example in scripts or tests that
+    call stores directly) or if the bound value is somehow malformed.
+    Audit writers use this so audit rows correlate with access logs.
+    """
+    value = structlog.contextvars.get_contextvars().get("request_id")
+    if isinstance(value, str) and _REQUEST_ID_PATTERN.fullmatch(value):
+        return value
+    return None
+
+
 async def request_context_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:

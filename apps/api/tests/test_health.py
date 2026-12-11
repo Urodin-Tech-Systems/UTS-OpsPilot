@@ -58,6 +58,37 @@ def test_readiness_reports_unexpected_probe_errors_as_unavailable(monkeypatch) -
     assert response.json() == {"status": "not_ready", "database": "unavailable"}
 
 
+def test_api_docs_disabled_outside_development(monkeypatch) -> None:
+    """BE15-01: interactive docs/OpenAPI must not be exposed outside development."""
+    from opspilot_api.main import create_app
+
+    monkeypatch.setattr(
+        "opspilot_api.main.get_settings",
+        lambda: Settings(
+            app_env="test",
+            public_web_origin="https://example.invalid",
+            _env_file=None,
+        ),
+    )
+    with TestClient(create_app()) as client:
+        assert client.get("/openapi.json").status_code == 404
+        assert client.get("/docs").status_code == 404
+        assert client.get("/redoc").status_code == 404
+        # Health routes are unaffected by the docs restriction.
+        assert client.get("/api/v1/health/live").status_code == 200
+
+
+def test_api_docs_enabled_in_development(monkeypatch) -> None:
+    from opspilot_api.main import create_app
+
+    monkeypatch.setattr(
+        "opspilot_api.main.get_settings",
+        lambda: Settings(app_env="development", _env_file=None),
+    )
+    with TestClient(create_app()) as client:
+        assert client.get("/openapi.json").status_code == 200
+
+
 def test_settings_validate_api_prefix_and_log_level() -> None:
     settings = Settings(api_v1_prefix="/v2", log_level="warning")
     assert settings.api_v1_prefix == "/v2"

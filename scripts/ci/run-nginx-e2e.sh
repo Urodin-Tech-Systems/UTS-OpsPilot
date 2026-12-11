@@ -542,4 +542,30 @@ for scenario in \
   printf 'ok: %s configuration returned ORIGIN_NOT_CONFIGURED\n' "$name"
 done
 
+say "Checking Nginx error log excludes OIDC callback query material (SEC-OC-03)"
+# Stop the web upstream so this callback request makes Nginx itself log an
+# upstream error (502). Such entries normally embed the full request line,
+# including the query string; the callback location logs at crit only, so
+# the sentinel code/state must appear nowhere in the Nginx logs. The
+# access-log side of this contract is asserted above for successful
+# requests; this probe covers the upstream-error path.
+stop_process "$WEB_PID"
+WEB_PID=""
+callback_sentinel_code="opspilot-oc03-code-sentinel"
+callback_sentinel_state="opspilot-oc03-state-sentinel"
+callback_probe_status="$(curl -sSk -o /dev/null -w '%{http_code}' --max-time 15 \
+  "https://localhost:${HTTPS_PORT}/api/v1/auth/oidc/callback?code=${callback_sentinel_code}&state=${callback_sentinel_state}" \
+  || true)"
+expect_status 502 "$callback_probe_status" \
+  "callback with a dead upstream exercises the Nginx error path"
+sleep 1
+nginx_callback_probe_logs="$(docker logs "$NGINX_CONTAINER" 2>&1)"
+if printf '%s\n' "$nginx_callback_probe_logs" | grep -Fq "$callback_sentinel_code"; then
+  fail "Nginx log contains the OIDC callback code on the upstream-error path"
+fi
+if printf '%s\n' "$nginx_callback_probe_logs" | grep -Fq "$callback_sentinel_state"; then
+  fail "Nginx log contains the OIDC callback state on the upstream-error path"
+fi
+printf 'ok: Nginx logs exclude callback code/state on the upstream-error path\n'
+
 say "Nginx integration gate passed"

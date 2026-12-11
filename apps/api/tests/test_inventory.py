@@ -380,3 +380,37 @@ def test_asset_patch_passes_site_clear_and_field_presence(client) -> None:
     assert last["site_id"] is None
     assert last["hostname_provided"] is True
     assert last["hostname"] is None
+
+
+def test_empty_site_patch_is_rejected_without_store_call(client) -> None:
+    """BE15-02: a field-less PATCH must not write an update or audit event."""
+    organisation_id = uuid4()
+    store = FakeInventoryStore()
+    install(store)
+
+    response = client.patch(
+        f"/api/v1/organisations/{organisation_id}/sites/{uuid4()}",
+        json={},
+        headers=unsafe_headers(),
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json() == {"detail": {"code": "EMPTY_UPDATE"}}
+    assert store.calls == []
+
+
+def test_empty_asset_patch_is_rejected_without_store_call(client) -> None:
+    """BE15-02: a field-less PATCH must not write an update or audit event."""
+    organisation_id = uuid4()
+    store = FakeInventoryStore()
+    install(store)
+
+    response = client.patch(
+        f"/api/v1/organisations/{organisation_id}/assets/{uuid4()}",
+        json={},
+        headers=unsafe_headers(),
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json() == {"detail": {"code": "EMPTY_UPDATE"}}
+    assert store.calls == []

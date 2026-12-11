@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .authz import TenantAuthorizationError, authorize_organisation
+from .request_context import current_request_id
 
 
 class InventoryNotFound(Exception):
@@ -165,7 +166,9 @@ class InventoryStore:
                 "action": action,
                 "entity_type": entity_type,
                 "entity_id": str(entity_id),
-                "request_id": str(uuid4()),
+                # BE15-03: correlate the audit row with the HTTP request
+                # that caused it; fall back to a fresh ID outside a request.
+                "request_id": current_request_id() or uuid4().hex,
                 "details": json.dumps(details or {}, separators=(",", ":")),
             },
         )

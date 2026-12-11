@@ -22,7 +22,12 @@ from .dependencies import (
     get_inventory_store,
     require_csrf,
 )
-from .inventory_store import AssetRecord, InventoryStore, SiteRecord
+from .inventory_store import (
+    AssetRecord,
+    InventoryStore,
+    InventoryValidationError,
+    SiteRecord,
+)
 
 router = APIRouter(tags=["inventory"])
 
@@ -279,6 +284,10 @@ def update_site(
     store: InventoryStoreDep,
 ) -> SiteResponse:
     require_csrf(request, principal, settings)
+    # BE15-02: a PATCH with no fields must not bump updated_at or write a
+    # misleading "updated" audit event for a change that did not happen.
+    if not payload.model_fields_set:
+        raise InventoryValidationError("empty_update")
     response.headers["Cache-Control"] = "no-store"
     record = store.update_site(
         account_id=principal.account_id,
@@ -431,6 +440,9 @@ def update_asset(
     store: InventoryStoreDep,
 ) -> AssetResponse:
     require_csrf(request, principal, settings)
+    # BE15-02: see update_site.
+    if not payload.model_fields_set:
+        raise InventoryValidationError("empty_update")
     response.headers["Cache-Control"] = "no-store"
     record = store.update_asset(
         account_id=principal.account_id,

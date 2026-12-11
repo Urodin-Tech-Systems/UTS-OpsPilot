@@ -17,6 +17,9 @@ OIDC_RETENTION_MIGRATION = ROOT / "infra/db/migrations/0007_oidc_transaction_ret
 TENANT_DELETE_REVOKE_MIGRATION = (
     ROOT / "infra/db/migrations/0008_revoke_tenant_runtime_delete.sql"
 )
+OIDC_PRUNE_SKIP_LOCKED_MIGRATION = (
+    ROOT / "infra/db/migrations/0009_oidc_transaction_prune_skip_locked.sql"
+)
 PROVISION = ROOT / "infra/db/provision/10_provision_roles.sql"
 COMPOSE = ROOT / "compose.yaml"
 WEB_PROXY = ROOT / "apps/web/src/app/api/v1/[...path]/route.ts"
@@ -317,6 +320,26 @@ def test_tenant_runtime_delete_is_revoked_and_provisioning_denies_public_connect
     grant_at = provision.index("GRANT CONNECT ON DATABASE")
     assert "FROM PUBLIC" in provision[revoke_at:grant_at]
     assert revoke_at < grant_at
+
+
+def test_oidc_retention_prune_skips_locked_rows() -> None:
+    # DB-CL-08: 0009 elects prune candidates FOR UPDATE SKIP LOCKED so a
+    # concurrent login creation never blocks on another transaction's locks.
+    sql = OIDC_PRUNE_SKIP_LOCKED_MIGRATION.read_text(encoding="utf-8")
+    assert re.search(
+        r"LIMIT\s+100\s+FOR\s+UPDATE\s+SKIP\s+LOCKED",
+        sql,
+        re.I | re.S,
+    )
+    assert "0008_revoke_tenant_runtime_delete must be applied before 0009" in sql
+    assert "0009_oidc_transaction_prune_skip_locked is already recorded" in sql
+    assert "SET search_path = pg_catalog, auth" in sql
+    assert not re.search(r"\bCREATE\s+ROLE\b", sql, re.I)
+    assert not re.search(
+        r"\bGRANT\s+(DELETE|UPDATE|INSERT|SELECT)\b[^;]*ON\s+auth\.oidc_transactions",
+        sql,
+        re.I,
+    )
 
 
 def test_migrations_are_contiguous_and_the_runner_discovers_them() -> None:
