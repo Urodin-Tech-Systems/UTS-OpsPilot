@@ -694,3 +694,55 @@ and does not close any gate. No gate is closed by
 this addendum: G-13 (Security), G-14 (Database), G-15 (Backend/API),
 G-16 (QA) and G-19 (MD go/no-go) remain **OPEN** with human reviewers.
 Release 0.2A remains **NOT READY**.
+
+## 2026-12-12 remediation closure and release execution addendum
+
+Managing Director decision (2026-12-12): SEC-001 acceptance is explicitly
+extended from migrations `0001`–`0003` to `0001`–`0005`, limited to
+non-production Release 0.2A with synthetic/test data only (see
+`docs/security/SEC-001-tenant-guc-residual-risk.md`, MD extension section).
+The extension resolves DB-CL-03 and the G-13/G-14 condition concerning
+migration `0005`. All other risk boundaries and production blockers are
+preserved; production remains **NOT READY**.
+
+Remediation landed in commit
+[`13527aa`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/commit/13527aa6fcee5314a033d376a715c273274bdb10)
+on `release/0.2a-verification`:
+
+| Finding | Disposition | Evidence |
+|---|---|---|
+| SEC-OC-03 | Closed (remediation) | Callback `error_log crit` + sentinel probe in the Nginx E2E gate; before/after probe logs (16 → 0 sentinel hits on a real 502). |
+| G13-03 | Closed | Issuer fail-closed documentation verified against `route.ts`. |
+| DB-CL-08 / G14-01 | Closed (remediation) | Forward migration `0009` (`FOR UPDATE SKIP LOCKED`), concurrency + one-shot + contract tests; migrations `0001`–`0008` unchanged. |
+| G14-06 | Closed | `infra/db/README` corrected to migrations `0001`–`0009`. |
+| BE15-01 | Closed | Docs/OpenAPI registered only in `development`; condition: set `APP_ENV` explicitly outside development. |
+| BE15-02 | Closed | Empty PATCH rejected (422 `EMPTY_UPDATE`) before any store write/audit. |
+| BE15-03 | Closed | Audit `request_id` bound from the request correlation context (unit-tested; e2e DB assertion tracked as follow-up). |
+| DB-CL-03 | Closed by MD decision | SEC-001 extension recorded above (2026-12-12). |
+
+Independent final reviews of the remediation diff (role-mapped read-only
+reviewers; Codex validated findings in source) each returned
+CONDITIONAL PASS for the non-production scope — G-13 (Security), G-14
+(Database), G-15 (Backend/API) — with conditions discharged by the MD
+SEC-001 extension and the CI evidence below. Local evidence recorded with
+the commit: default suite 217 passed / 55 skipped (opt-in DB suites),
+project contracts 24 passed, Ruff clean after a formatting-only fix.
+
+CI evidence for the remediation commit: run
+[`48887540647`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48887540647)
+(push event) on `13527aa` completed **success** — Backend `150345269181`,
+Frontend `150345268772`, Nginx E2E `150345269253`, Browser E2E
+`150345269196`. The parallel PR-triggered run `48887514021` was cancelled
+by workflow concurrency and superseded by the push run on the same SHA;
+no job failed. This is CI execution evidence on the exact commit; the
+Nginx gate includes the SEC-OC-03 sentinel probe and the Backend job
+includes the database integration suites.
+
+Gate status after this addendum: the remediation findings above are
+closed for the restricted non-production scope. Production readiness
+remains **NOT READY** (SEC-001 GUC design assessed for production,
+shared-process credential separation G13-01, audit-actor derivation,
+runner locking/checksums, production backup/PITR, fail-closed
+environment defaults). Formal Release 0.2A release within the restricted
+scope requires the MD G-19 go/no-go record; no production deployment,
+merge, or tag is authorised by this addendum.
