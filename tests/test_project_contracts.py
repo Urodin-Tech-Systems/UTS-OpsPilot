@@ -18,6 +18,7 @@ PROVISION = ROOT / "infra/db/provision/10_provision_roles.sql"
 COMPOSE = ROOT / "compose.yaml"
 WEB_PROXY = ROOT / "apps/web/src/app/api/v1/[...path]/route.ts"
 NGINX_TEMPLATE = ROOT / "infra/nginx/templates/opspilot.conf.template"
+NGINX_CONFIG = ROOT / "infra/nginx/nginx.conf"
 NGINX_DOCKERFILE = ROOT / "infra/nginx/Dockerfile"
 MIGRATION_RUNNER = ROOT / "scripts/db/apply-migrations.sh"
 RESTORE_DRILL = ROOT / "scripts/db/verify-backup-restore.sh"
@@ -316,9 +317,17 @@ def test_backup_restore_drill_is_scoped_and_verifies_the_restore() -> None:
     assert "schema_migrations" in script
     assert "relforcerowsecurity" in script
     assert "PGDATABASE" in script
+    # A newer client major writes settings the pinned server rejects, so the
+    # drill must refuse a mismatched dump/restore client instead of failing
+    # with an opaque restore error.
+    assert "server_version_num" in script
+    assert "must both match server major" in script
 
     workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     assert "scripts/db/verify-backup-restore.sh" in workflow
+    assert "postgres:16-alpine" in workflow
+    assert "postgresql-client" not in workflow
+    assert workflow.count("for attempt in 1 2 3; do") == 2
 
 
 def test_nginx_limits_oidc_start_separately_and_marks_request_ids() -> None:
@@ -342,10 +351,27 @@ def test_nginx_limits_oidc_start_separately_and_marks_request_ids() -> None:
     assert "OIDC_START_BURST=20" in dockerfile
 
 
+def test_nginx_access_log_excludes_query_strings_and_correlates_requests() -> None:
+    config = NGINX_CONFIG.read_text(encoding="utf-8")
+    assert '"$request"' not in config
+    assert '"$request_method $uri $server_protocol"' in config
+    assert "request_id=$request_id" in config
+    assert "$http_referer" not in config
+
+    script = (ROOT / "scripts/ci/run-nginx-e2e.sh").read_text(encoding="utf-8")
+    assert "opspilot-log-probe-sentinel" in script
+    assert "log-probe.headers" in script
+    assert "log_request_id" in script
+    assert '"path": "/api/v1/auth/session"' in script
+
+
 def test_ci_runs_dependency_audit_and_release_branch_pushes() -> None:
     workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     assert 'release/**' in workflow
     assert "npm audit --audit-level=low" in workflow
     assert "npm audit --omit=dev --audit-level=low" in workflow
+    assert "pip-audit==2.10.1" in workflow
+    assert "--no-emit-project" in workflow
+    assert "rhysd/actionlint:1.7.12" in workflow
     assert "git diff --check" in workflow
     assert "fetch-depth: 0" in workflow

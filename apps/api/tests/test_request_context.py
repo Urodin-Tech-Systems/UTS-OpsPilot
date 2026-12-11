@@ -1,5 +1,6 @@
 """Request correlation and structured access-log contract tests."""
 
+import logging
 import re
 
 import pytest
@@ -56,3 +57,12 @@ def test_request_id_is_present_on_not_found_responses() -> None:
 
     assert response.status_code == 404
     assert HEX_ID.fullmatch(response.headers["x-request-id"])
+
+
+def test_uvicorn_access_log_is_disabled() -> None:
+    """The OIDC callback carries a code and state in its query string."""
+
+    with TestClient(app):
+        pass
+
+    assert logging.getLogger("uvicorn.access").disabled is True
