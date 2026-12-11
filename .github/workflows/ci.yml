@@ -68,6 +68,11 @@ jobs:
             git show --check --format= HEAD
           fi
 
+      - name: Lint GitHub Actions workflow
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            rhysd/actionlint:1.7.12 -no-color .github/workflows/ci.yml
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -87,15 +92,18 @@ jobs:
       - name: Run backend lint
         run: uv run ruff check apps/api tests
 
+      - name: Audit backend dependencies
+        run: |
+          set -euo pipefail
+          uv export --locked --no-hashes --no-emit-project \
+            --format requirements-txt --output-file /tmp/requirements-audit.txt
+          uvx --from pip-audit==2.10.1 pip-audit --strict \
+            --progress-spinner off -r /tmp/requirements-audit.txt
+
       - name: Run default backend suite
         run: uv run pytest -q
 
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client
-
-      - name: Provision roles and apply migrations
+      - name: Provision roles, apply migrations and verify the ledger
         env:
           PGPASSWORD: ci_admin_password_2026
           PGHOST: 127.0.0.1
@@ -104,9 +112,16 @@ jobs:
           PGDATABASE: opspilot
         run: |
           set -euo pipefail
-          psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql
-          sh scripts/db/apply-migrations.sh
-          sh scripts/db/apply-migrations.sh --check
+          # Run the SQL from an image whose client major matches the pinned
+          # server major. The runner's apt client has already drifted to a newer
+          # major, and a newer pg_dump emits settings an older server rejects.
+          docker run --rm --network host \
+            --env PGPASSWORD --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE \
+            --volume "$PWD:/repo" --workdir /repo \
+            postgres:16-alpine \
+            sh -c 'psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql \
+              && sh scripts/db/apply-migrations.sh \
+              && sh scripts/db/apply-migrations.sh --check'
 
       - name: Verify database backup and restore
         env:
@@ -116,7 +131,14 @@ jobs:
           PGUSER: postgres
           PGDATABASE: opspilot
           RESTORE_DRILL_DB: opspilot_restore_drill_ci
-        run: sh scripts/db/verify-backup-restore.sh
+        run: |
+          set -euo pipefail
+          docker run --rm --network host \
+            --env PGPASSWORD --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE \
+            --env RESTORE_DRILL_DB \
+            --volume "$PWD:/repo" --workdir /repo \
+            postgres:16-alpine \
+            sh scripts/db/verify-backup-restore.sh
 
       - name: Run database integration suites without skips
         env:
@@ -233,12 +255,21 @@ jobs:
 
       - name: Install Playwright Chromium
         working-directory: apps/web
-        run: npx playwright install --with-deps chromium
-
-      - name: Install PostgreSQL client
         run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client
+          set -euo pipefail
+          # `--with-deps` shells out to apt, and GitHub-hosted runners can hand
+          # out stale or partially refreshed package lists. Retry with a fresh
+          # `apt-get update` instead of failing the whole gate on a mirror blip.
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "playwright install failed on attempt ${attempt}; refreshing apt lists" >&2
+            sudo apt-get update -y || true
+            sleep 15
+          done
+          echo "playwright install failed after 3 attempts" >&2
+          exit 1
 
       - name: Start disposable PostgreSQL
         run: |
@@ -249,7 +280,7 @@ jobs:
             -e POSTGRES_PASSWORD=e2e-postgres-admin-2026 \
             -p 127.0.0.1:5432:5432 \
             postgres:16-alpine
-          for attempt in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if docker exec opspilot-e2e-db pg_isready -U postgres -d opspilot; then
               exit 0
             fi
@@ -268,9 +299,14 @@ jobs:
           PGDATABASE: opspilot
         run: |
           set -euo pipefail
-          psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql
-          sh scripts/db/apply-migrations.sh
-          psql -v ON_ERROR_STOP=1 -f tests/e2e/fixtures.sql
+          # Match the client major to the pinned server image.
+          docker run --rm --network host \
+            --env PGPASSWORD --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE \
+            --volume "$PWD:/repo" --workdir /repo \
+            postgres:16-alpine \
+            sh -c 'psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql \
+              && sh scripts/db/apply-migrations.sh \
+              && psql -v ON_ERROR_STOP=1 -f tests/e2e/fixtures.sql'
 
       - name: Start deterministic OIDC stub and API
         env:
@@ -286,7 +322,7 @@ jobs:
           nohup .venv/bin/python -m uvicorn opspilot_api.main:app \
             --app-dir apps/api --host 0.0.0.0 --port 8000 \
             > /tmp/api.log 2>&1 &
-          for attempt in $(seq 1 90); do
+          for _ in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:9000/health > /dev/null \
               && curl -fsS http://127.0.0.1:8000/api/v1/health/ready > /dev/null; then
               exit 0
@@ -345,7 +381,21 @@ jobs:
 
       - name: Install Playwright Chromium
         working-directory: apps/web
-        run: npx playwright install --with-deps chromium
+        run: |
+          set -euo pipefail
+          # `--with-deps` shells out to apt, and GitHub-hosted runners can hand
+          # out stale or partially refreshed package lists. Retry with a fresh
+          # `apt-get update` instead of failing the whole gate on a mirror blip.
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "playwright install failed on attempt ${attempt}; refreshing apt lists" >&2
+            sudo apt-get update -y || true
+            sleep 15
+          done
+          echo "playwright install failed after 3 attempts" >&2
+          exit 1
 
       - name: Run Nginx origin and proxy integration
         run: bash scripts/ci/run-nginx-e2e.sh

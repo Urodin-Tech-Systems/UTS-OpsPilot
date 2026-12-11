@@ -41,6 +41,31 @@ fail() {
   exit 1
 }
 
+# A dump produced by a newer client major can carry settings the server rejects
+# (for example PostgreSQL 17+ writes `SET transaction_timeout = 0`, which a 16
+# server refuses). Require the client major to match the server major so the
+# drill fails with an actionable message instead of a cryptic restore error.
+tool_major() {
+  "$1" --version | sed -n 's/.*PostgreSQL[^0-9]*\([0-9][0-9]*\).*/\1/p'
+}
+
+server_major=$(
+  "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SOURCE_DB" \
+    -c "SELECT current_setting('server_version_num')::int / 10000"
+)
+dump_major=$(tool_major "$PG_DUMP")
+restore_major=$(tool_major "$PG_RESTORE")
+
+if [ -z "$server_major" ] || [ -z "$dump_major" ] || [ -z "$restore_major" ]; then
+  fail "cannot determine PostgreSQL client/server major versions"
+fi
+
+if [ "$dump_major" != "$server_major" ] || [ "$restore_major" != "$server_major" ]; then
+  fail "pg_dump major $dump_major and pg_restore major $restore_major must both match server major $server_major; run this drill from a client image that matches the server (for example postgres:$server_major-alpine)"
+fi
+
+printf 'client/server major: %s\n' "$server_major"
+
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/opspilot-restore.XXXXXX") \
   || fail "cannot create a temporary directory"
 dump_file="$work_dir/source.dump"

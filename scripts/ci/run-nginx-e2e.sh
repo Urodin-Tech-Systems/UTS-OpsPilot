@@ -20,8 +20,11 @@
 
 set -euo pipefail
 
-# Git Bash converts container paths such as /etc/nginx/certs; disable that so
-# the same script also runs from a Windows development shell.
+# Git Bash on some Windows installations converts container paths such as
+# /etc/nginx/certs. Do not disable conversion globally: it also stops Git Bash
+# from mapping /dev/null for native curl, which breaks `curl -o /dev/null`.
+# The one command that needs bare container paths (the migration runner) sets
+# MSYS_NO_PATHCONV=1 inline below.
 if [ "${OSTYPE:-}" = "msys" ]; then
   export MSYS_NO_PATHCONV=1
 fi
@@ -93,10 +96,16 @@ fail() {
 stop_process() {
   local pid="${1:-}"
   [ -n "$pid" ] || return 0
-  if [ "${OSTYPE:-}" = "msys" ] && command -v taskkill >/dev/null 2>&1; then
+  # `kill` works for both native Linux processes and the Windows processes
+  # Git Bash spawns. `taskkill` is only a last resort: a Cygwin/MSYS PID is not
+  # always a Windows PID, and `wait` on a surviving process blocks forever.
+  kill "$pid" >/dev/null 2>&1 || true
+  for _ in 1 2 3 4 5; do
+    kill -0 "$pid" >/dev/null 2>&1 || break
+    sleep 1
+  done
+  if kill -0 "$pid" >/dev/null 2>&1 && command -v taskkill >/dev/null 2>&1; then
     taskkill /F /T /PID "$pid" >/dev/null 2>&1 || true
-  else
-    kill "$pid" >/dev/null 2>&1 || true
   fi
   wait "$pid" >/dev/null 2>&1 || true
 }
@@ -360,6 +369,37 @@ case "$request_id" in
       || fail "Nginx correlation ID is not 32 hex characters: '$request_id'" ;;
 esac
 printf 'ok: client X-Request-ID was replaced with %s\n' "$request_id"
+
+say "Checking access logs exclude OIDC query material"
+# /api/v1/health/ has access_log off, so use a logged route and correlate the
+# Nginx access line with the request ID the browser-facing response carries.
+log_sentinel="opspilot-log-probe-sentinel"
+log_probe_status="$(curl -sSk -D "$LOG_DIR/log-probe.headers" -o /dev/null \
+  -w '%{http_code}' \
+  "https://localhost:${HTTPS_PORT}/api/v1/auth/session?probe=${log_sentinel}")"
+expect_status 200 "$log_probe_status" "session probe with a sentinel query string"
+log_request_id="$(tr -d '\r' < "$LOG_DIR/log-probe.headers" \
+  | awk -F': ' 'tolower($1)=="x-request-id"{print $2}')"
+case "$log_request_id" in
+  *[!0-9a-f]*|"")
+    fail "Logged probe did not return a correlation ID: '$log_request_id'" ;;
+  *)
+    [ "${#log_request_id}" -eq 32 ] \
+      || fail "Logged probe correlation ID is not 32 hex characters" ;;
+esac
+sleep 1
+nginx_logs="$(docker logs "$NGINX_CONTAINER" 2>&1)"
+if printf '%s\n' "$nginx_logs" | grep -Fq "$log_sentinel"; then
+  fail "Nginx access log contains the request query string"
+fi
+printf '%s\n' "$nginx_logs" | grep -Fq "request_id=${log_request_id}" \
+  || fail "Nginx access log does not carry the probe's request ID"
+if grep -Fq "$log_sentinel" "$LOG_DIR/api.log"; then
+  fail "FastAPI log contains the request query string"
+fi
+grep -Fq '"path": "/api/v1/auth/session"' "$LOG_DIR/api.log" \
+  || fail "FastAPI log does not contain the path-only access record"
+printf 'ok: Nginx and FastAPI logs exclude query strings and remain correlated\n'
 
 say "Running E2E-PROXY-002 through Nginx"
 (
