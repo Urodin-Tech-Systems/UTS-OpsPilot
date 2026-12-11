@@ -746,3 +746,29 @@ runner locking/checksums, production backup/PITR, fail-closed
 environment defaults). Formal Release 0.2A release within the restricted
 scope requires the MD G-19 go/no-go record; no production deployment,
 merge, or tag is authorised by this addendum.
+
+## Formal Release 0.2A record — MD G-19 GO (2026-12-12)
+
+- **Decision:** The Managing Director recorded a **G-19 GO** decision on
+  **2026-12-12** for Release 0.2A within its restricted non-production
+  scope. This satisfies the G-19 go/no-go record required by the addendum
+  above.
+- **Released scope:** the identity/session boundary and Inventory Core as
+  implemented and CI-verified at `13527aa` (run `48887540647`, all four
+  jobs) and recorded at `e58295e` (run `48888503368`, all four jobs) on
+  `release/0.2a-verification`. Non-production only; synthetic/test data
+  only; no production deployment and no sensitive tenant data.
+- **Production restrictions retained (unchanged):** production readiness
+  remains **NOT READY**. SEC-001 tenant-GUC design, shared-process
+  credential separation (G13-01), audit-actor derivation, migration
+  runner locking/checksums, production backup/PITR/RPO, fail-closed
+  environment defaults, and production identity provider/hosting all
+  remain open pre-production gates. Release 0.2 (full) is not approved
+  by this decision.
+- **Version/tag conventions inspected:** the only existing tag is
+  `v0.1.0`; `pyproject.toml` and `apps/web/package.json` still carry
+  version `0.1.0` and were not bumped for 0.2A. This section is the
+  prepared formal Release 0.2A record. No new tag is created by this
+  assessment; PR #1 is not merged and nothing is deployed.
+- **Next phase:** post-0.2A MVP completion (capability assessment and
+  prioritised backlog), without reopening Release 0.2A.
