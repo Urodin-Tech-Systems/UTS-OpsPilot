@@ -139,10 +139,17 @@ restored_function=$(
 )
 [ "$restored_function" = "t" ] || fail "restored database is missing the OIDC creation function"
 
-# Compare the function's catalog identity (owner, SECURITY DEFINER flag and
-# pinned search_path) between source and restored databases, not only its
-# existence (DB-CL-07).
-function_catalog='SELECT pg_get_userbyid(proowner) || ''|'' || prosecdef || ''|'' || coalesce(array_to_string(proconfig, '',''), '''') FROM pg_proc WHERE oid = to_regprocedure(''auth.create_oidc_transaction(bytea, bytea, text, bytea, text, uuid)'')'
+# Compare the function's catalog identity (owner, SECURITY DEFINER flag,
+# pinned search_path via proconfig, and the function definition prosrc)
+# between source and restored databases, not only its existence (DB-CL-07).
+# The SQL is held in a double-quoted shell string: the previous
+# single-quoted form used ''...'' escapes, which POSIX shell reads as
+# end-quote + empty string + bare text, stripping every SQL literal
+# ('|', ',', '', '...') and producing malformed SQL
+# ("syntax error at or near ','", run 48845344839). This SQL contains no
+# $, backtick or double-quote characters, so double-quoting preserves the
+# single-quoted SQL literals exactly, matching the -c "..." style above.
+function_catalog="SELECT pg_get_userbyid(proowner) || '|' || prosecdef || '|' || coalesce(array_to_string(proconfig, ','), '') || '|' || prosrc FROM pg_proc WHERE oid = to_regprocedure('auth.create_oidc_transaction(bytea, bytea, text, bytea, text, uuid)')"
 source_function_catalog=$(
   "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SOURCE_DB" -c "$function_catalog"
 )
@@ -152,7 +159,9 @@ restored_function_catalog=$(
 [ "$source_function_catalog" = "$restored_function_catalog" ] \
   || fail "restored database OIDC function catalog mismatch: source=($source_function_catalog) restored=($restored_function_catalog)"
 
-rls_summary='SELECT count(*) || '':'' || bool_and(relforcerowsecurity) FROM pg_class WHERE relnamespace IN (''public''::regnamespace, ''auth''::regnamespace) AND relkind = ''r'' AND relrowsecurity'
+# Same double-quoting as above: the previous ''...'' form stripped the
+# ':' / 'public' / 'auth' / 'r' SQL literals.
+rls_summary="SELECT count(*) || ':' || bool_and(relforcerowsecurity) FROM pg_class WHERE relnamespace IN ('public'::regnamespace, 'auth'::regnamespace) AND relkind = 'r' AND relrowsecurity"
 source_rls=$(
   "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SOURCE_DB" -c "$rls_summary"
 )
