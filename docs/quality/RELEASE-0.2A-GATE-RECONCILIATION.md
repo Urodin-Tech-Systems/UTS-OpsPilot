@@ -70,7 +70,7 @@ Status values are intentionally strict:
 
 | ID | Gate | Current status | Evidence / gap | Required to clear |
 |---|---|---|---|---|
-| G-01 | Base commit and worktree integrity | **VERIFIED at current baseline; new CI PENDING** | At the start of the 2026-12-10 reconciliation, HEAD is `a222e4a` (expected release-branch HEAD, in parity with `origin/release/0.2a-verification`) on `release/0.2a-verification`; `main` is `bfedb22` and untouched; tag `v0.1.0` present. PR #1 is open, draft and must stay unmerged. CI run [`48340768503`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48340768503) on the earlier `06967af` passed four jobs. | The commit carrying this addendum needs its own successful run. Any later status must cite the exact commit under review. |
+| G-01 | Base commit and worktree integrity | **VERIFIED at current baseline; new CI PENDING** | At the start of the 2026-12-11 continuation, HEAD is `ae334b2` (`ci: fetch full history for the whitespace gate`), in parity with `origin/release/0.2a-verification`; the earlier addendum commits `256b625` and `9d08910` are also pushed. `main` is `bfedb22` and untouched; tag `v0.1.0` present. PR #1 is open, draft and must stay unmerged. CI run [`48340768503`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48340768503) on the earlier `06967af` passed four jobs; run `48534242970` on `ae334b2` failed the backup/restore and Playwright-install steps, which the worktree now fixes. | The commit carrying this addendum needs its own successful run. Any later status must cite the exact commit under review. |
 | G-02 | Non-production implementation disposition | **ACCEPT WITH CONDITIONS, NON-PRODUCTION** | Independent dynamic audit at `ba3f198`. Conditions remain outstanding. | Explicit disposition of every audit condition by the accountable authority. |
 | G-03 | Backend unit/API/contract suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `47622254409` on `3860273`: default suite `118 passed, 43 skipped, 1 warning in 4.19s` (the skips are the opt-in database suites, which run later in the same job). Fresh local Windows run on 2026-12-06: `118 passed, 43 skipped` in 15.51s. | Independent QA review of the CI log. A new commit requires a new run. |
 | G-04 | Identity/session PostgreSQL suite | **CI EVIDENCE + LOCAL EVIDENCE / REVIEW OPEN** | CI run `47622254409` on `3860273` ran `tests/test_identity_database.py` without skips inside the combined database step (`43 passed in 25.23s` for RLS + identity + inventory). Fresh local run on 2026-12-07 against a disposable PostgreSQL 16: same three suites `43 passed in 75.48s` (6 RLS + 32 identity + 5 inventory). | Independent review of fixtures and assertions. A new commit requires a new run. |
@@ -99,9 +99,9 @@ Status values are intentionally strict:
 | G-26 | OIDC transaction retention (Area A) | **IMPLEMENTED; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | Migration `0007_oidc_transaction_retention` replaces `auth.create_oidc_transaction` with a bounded cleanup: at most 100 already-expired rows are deleted per new transaction, ordered by `expires_at`; a new `auth.oidc_transactions_expires_at` index supports the scan; `DELETE` is granted only to `opspilot_session_fn_owner` and its policy admits only `expires_at < now()`. The runtime login role still cannot delete directly (SQLSTATE `42501`). The policy is verified by inserting one live and one expired row under `SET LOCAL ROLE opspilot_session_fn_owner` and proving only the expired row is removed; another test creates 105 expired rows and proves the batch prunes exactly 100 while live/new rows survive. Local 2026-12-10: identity suite `38 passed`; full database suites `49 passed`; runner applied all 7 migrations from empty. | Independent Database review of the function, index, policy and privilege; production retention period and housekeeping schedule decision. No scheduled cleanup exists, so an idle deployment retains expired rows until the next login. |
 | G-27 | OIDC-start abuse limiting (Area A) | **IMPLEMENTED; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | Nginx now has a dedicated `opspilot_oidc_start` zone applied by an exact-match `location = /api/v1/auth/oidc/start`; `OIDC_START_RATE` and `OIDC_START_BURST` are envsubst variables with image defaults `2r/m` and `20`, and throttling returns `429` instead of the default `503`. The Nginx E2E script starts an isolated container with `1r/m`/burst `2`, proves three immediate starts pass and the next two return `429`, and proves readiness and `/` are not throttled. The normal E2E login still succeeds through the default limit. | Independent Security/Operations review; measured load tuning; a distributed limiter remains future work because the bucket is in-memory and per instance. |
 | G-28 | Production configuration and secret hygiene (Area B) | **IMPLEMENTED; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | `Settings` now restricts `APP_ENV` to `development`, `test`, `staging` or `production`, rejects `APP_DEBUG=true` outside development, rejects placeholder secret markers, requires state/CSRF secrets of at least 32 bytes and distinct from each other, and rejects loopback public/OIDC URLs outside development. Existing cookie, HTTPS-origin and secret-length checks remain. `apps/api/tests/test_config.py` covers each rejection and confirms placeholder values remain usable in development. | Independent Security review; production secret-store selection and rotation procedure remain owner decisions. |
-| G-29 | Request correlation and structured access logging (Area C) | **IMPLEMENTED; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | FastAPI binds a validated `X-Request-ID` (at most 128 printable `[A-Za-z0-9._:-]` characters; generated when absent or malformed) to structlog context and emits one `http_request_completed` record with method, path, status and duration. The header is echoed on success, error and 404 responses. The Next.js proxy forwards a valid ID or generates one and prefers the upstream echo. Nginx overwrites client input with `$request_id`; the Nginx E2E gate proves a spoofed client value is replaced by a 32-hex ID that FastAPI logs. | Independent operations review; no log collector, dashboards or alerting exist yet, and logs are stdout-only. |
+| G-29 | Request correlation and structured access logging (Area C) | **IMPLEMENTED; DEFECT FIXED 2026-12-11; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | FastAPI binds a validated `X-Request-ID` (at most 128 printable `[A-Za-z0-9._:-]` characters; generated when absent or malformed) to structlog context and emits one `http_request_completed` record with method, path, status and duration. The header is echoed on success, error and 404 responses. The Next.js proxy forwards a valid ID or generates one and prefers the upstream echo. Nginx overwrites client input with `$request_id`; the Nginx E2E gate proves a spoofed client value is replaced by a 32-hex ID that FastAPI logs. **Confirmed defect:** the default Uvicorn access log and the Nginx `log_format` both recorded the full request target, so the OIDC callback's short-lived `code` and `state` and any other query material were written to stdout. The Uvicorn access logger is now disabled (the structured `http_request_completed` record already carries the path-only access data) and Nginx logs `"$request_method $uri $server_protocol"` with `request_id=$request_id` instead of `"$request"` and `$http_referer`. The Nginx gate sends a sentinel query string, asserts it is absent from both logs, and asserts the probe request ID and path-only API record are present. | Independent operations review; no log collector, dashboards or alerting exist yet, and logs are stdout-only. |
 | G-30 | Migration runner and backup/restore drill (Area D) | **IMPLEMENTED; LOCAL EVIDENCE / CI PENDING; REVIEW OPEN** | `scripts/db/apply-migrations.sh` discovers checked-in migrations, applies only missing versions, verifies each file recorded itself, fails on a recorded-but-missing file and supports read-only `--check`. CI and both E2E runners no longer hardcode migration lists. `scripts/db/verify-backup-restore.sh` dumps a database, restores with `pg_restore --exit-on-error` into a scratch `opspilot_restore_drill*` database, compares the ledger and six sampled tables, checks forced RLS and the OIDC function, then drops the scratch database. Local 2026-12-10: runner applied 7 migrations from empty; `--check` reported all 7 present; the drill restored 7 migrations and every sampled table. `RUNBOOK-003` documents the procedure and owner decisions. | Independent Database/Operations review; off-site backup, PITR, RPO/RTO, encryption, migration locking and the production change window remain unimplemented/owner decisions. |
-| G-31 | CI release controls (Area E) | **IMPLEMENTED; LOCAL FILE EVIDENCE / CI PENDING; REVIEW OPEN** | The workflow now triggers on `release/**` pushes and `workflow_dispatch`, shares a concurrency group between push/PR for one branch, runs `git diff --check` against the PR base or pushed commit, runs both `npm audit` modes in the frontend job, uses the migration runner plus `--check`, and runs the restore drill. Local full verification on 2026-12-10 passed: backend `175 passed, 49 skipped`, database suites `49 passed`, ruff clean, frontend lint/typecheck/unit `21 passed`/build, browser E2E `45 passed, 1 skipped`, Nginx gate passed. | Record the addendum commit's CI run; branch protection/required checks still need an administrator; the audit step is not an approved SCA or container-scanning policy. |
+| G-31 | CI release controls (Area E) | **IMPLEMENTED; LOCAL FILE EVIDENCE / CI PENDING; REVIEW OPEN** | The workflow now triggers on `release/**` pushes and `workflow_dispatch`, shares a concurrency group between push/PR for one branch, runs `git diff --check` against the PR base or pushed commit, lints its own workflow with `rhysd/actionlint:1.7.12`, audits Python dependencies with pinned `pip-audit==2.10.1` from the locked export, runs both `npm audit` modes in the frontend job, uses the migration runner plus `--check`, and runs the restore drill from a `postgres:16-alpine` client on the host network. Local full verification on 2026-12-11 passed: backend `205 passed, 49 skipped`, database suites `49 passed`, ruff and actionlint clean, Python audit "No known vulnerabilities found", frontend lint/typecheck/unit `21 passed`/build, browser E2E `45 passed, 1 skipped`, Nginx gate passed with the new log-exclusion checks. | Record the addendum commit's CI run; branch protection/required checks still need an administrator; the audits are lockfile gates, not an approved SCA/vulnerability-management or container-scanning policy. |
 
 ## Current implemented route surface
 
@@ -493,6 +493,101 @@ and G-26 to G-31 can move beyond `CI PENDING`.
 | Production `OIDC_START_RATE`/`OIDC_START_BURST` values from measured load | Operations |
 | Production secret store, rotation and bootstrap procedure | Security/engineering |
 | Log collection, retention, alerting and SLOs | Operations |
+| Off-site backup, encryption, PITR, RPO/RTO and restore-window target | MD/operations |
+| Migration locking, production change window and rollback authority | Release owner |
+| Branch protection, required checks and review policy | Repository administrator/MD |
+
+## 2026-12-11 verification and access-log correction
+
+This addendum records the continuation from baseline `ae334b2`. It is
+implementation evidence only. It does not approve the release, close an
+independent review, or authorise production. The protected containers
+(`opspilot-api-verify`, `opspilot-release-verify`, `uts-opspilot-db-1`),
+production systems, PR #1, tags and deployment were not touched.
+
+### Confirmed defects fixed
+
+1. **OIDC query material leaked into access logs (security-relevant).** The
+   default Uvicorn access log and the Nginx `log_format` both wrote the full
+   request target. A local callback proved the log contained
+   `code=<authorization-code>&state=<state>`. The short-lived code is still a
+   credential during its lifetime, and the state/binding relationship should
+   not be retained in logs. Fix: disable the `uvicorn.access` logger, because the
+   application already emits one path-only structured record per request, and
+   change the Nginx format to `"$request_method $uri $server_protocol"` with
+   `request_id=$request_id` (dropping `$http_referer`). The Nginx gate now sends
+   a sentinel query and fails if either log contains it.
+2. **`RUNBOOK-003` could not be followed as written.** The restore-drill example
+   used 9-character database passwords, but role provisioning rejects anything
+   shorter than 16; it omitted the `pg_dump`/`pg_restore` client/server major
+   match (a 17+ client emits `SET transaction_timeout = 0`, which a 16 server
+   rejects) and lacked a database readiness wait before provisioning. The
+   runbook now uses 16+ character synthetic passwords, documents the major-match
+   rule, runs the migration/drill commands from `postgres:16-alpine`, and waits
+   for `pg_isready`.
+3. **The Nginx E2E script was not portable to this Git Bash host.** Global
+   `MSYS_NO_PATHCONV=1` broke native `curl -o /dev/null`, while leaving it unset
+   converted container paths. The global export is retained only for the MSYS
+   case; the one command that needs bare container paths sets it inline. Process
+   cleanup now tries `kill` before `taskkill`, because a Cygwin/MSYS PID is not
+   always a Windows PID and `wait` on a survivor blocked the runner.
+4. **CI drift on `ae334b2`.** Run `48534242970` failed Backend step 13 (restore
+   drill: the runner's PostgreSQL 18 client against the pinned 16 server) and
+   Browser step 8 (`playwright install --with-deps`, an apt package-list miss).
+   Both jobs now run the database steps from `postgres:16-alpine` on the host
+   network, and Chromium installation retries up to three times after
+   `apt-get update`. The restore drill itself refuses a mismatched client major.
+
+### Additional controls added
+
+- `pip-audit==2.10.1` now audits the locked Python export in the Backend job.
+  The export uses `--no-emit-project` so the local editable package is not
+  audited as a dependency.
+- `rhysd/actionlint:1.7.12` lints the workflow itself in the Backend job.
+- Retention coverage now includes a row consumed but not yet expired, proving
+  the cleanup predicate is `expires_at < now()` rather than "consumed".
+- Production-configuration tests now cover the full fail-closed matrix
+  (`APP_ENV`, debug, placeholder/short/shared secrets, loopback and malformed
+  origins, cookie names/flags, scope and post-login path injection).
+- Regression tests assert the Uvicorn access logger is disabled and that the
+  Nginx format/script keep the sentinel check.
+
+### Executed evidence (local, 2026-12-11)
+
+| Check | Command / environment | Result |
+|---|---|---|
+| Backend lint | Linux `uv` container, `uv run ruff check apps/api tests` | `All checks passed!` |
+| Default backend suite | Same container, `uv run pytest -q` | `205 passed, 49 skipped, 1 warning in 9.33s` |
+| Identity/session PostgreSQL suite | Windows host, `RUN_IDENTITY_DATABASE_INTEGRATION=1 uv run pytest tests/test_identity_database.py -q` against disposable PostgreSQL 16 | `38 passed in 103.74s` |
+| RLS + Inventory database suites | Linux container against disposable PostgreSQL 16 | `11 passed in 4.50s` |
+| Migration runner (fresh) | `scripts/db/apply-migrations.sh` on empty disposable PostgreSQL 16 | `ok: 0 already recorded, 7 applied, ledger verified` |
+| Ledger verification | `scripts/db/apply-migrations.sh --check` | all 7 recorded, applied and present |
+| Restore drill | `scripts/db/verify-backup-restore.sh`, `RESTORE_DRILL_DB=opspilot_restore_drill_local` | client/server major 16; restored 7 migrations and all six sampled tables; scratch database removed |
+| Migration failure/recovery drills | Recorded-but-missing file; deliberately failing migration | missing file fails; failing migration rolled back and left the ledger at 7; recovery `--check` passed |
+| Retention catalog check | `psql` catalog queries after `0007` | functions owned by `opspilot_session_fn_owner`, `prosecdef`, `search_path=pg_catalog, auth`; `oidc_transactions_expires_at` index; `DELETE` only to session owner/migrator; forced RLS; delete policy `expires_at < now()` |
+| Python dependency audit | `uv export --locked --no-hashes --no-emit-project` then pinned `pip-audit` | `No known vulnerabilities found` |
+| Workflow lint | `rhysd/actionlint:1.7.12 .github/workflows/ci.yml` | exit 0, no findings |
+| Frontend | `npm ci`, both `npm audit` modes, lint, typecheck, unit, build | 0 vulnerabilities; lint/typecheck passed; unit `21 passed`; build succeeded |
+| Browser E2E | `powershell -ExecutionPolicy Bypass -File scripts/e2e/run-e2e.ps1` | `45 passed, 1 skipped`, `unexpected=0`, `flaky=0` in 3.5m; skip is the Nginx-only `E2E-PROXY-002` |
+| Nginx gate | `bash scripts/ci/run-nginx-e2e.sh` (API in a container because this host cannot load the pinned SQLAlchemy native module) against real Nginx | `E2E-PROXY-002` `1 passed`; spoofed `X-Request-ID` replaced with 32 hex; sentinel query absent from Nginx and FastAPI logs; OIDC starts `302 302 302 429 429`; readiness and `/` `200`; missing/malformed origin `503 ORIGIN_NOT_CONFIGURED` |
+| Local callback log probe | Uvicorn with `?probe_secret=SENTINEL` before/after the fix | before: 1 occurrence in the access log; after: 0, with only the path-only structured record |
+
+### Current status
+
+G-26 to G-31 remain **LOCAL EVIDENCE / CI PENDING** until the commit carrying
+this addendum has a successful GitHub Actions run. G-13 to G-16 (independent
+Security, Database, Backend/API and QA review) and G-19 (release-owner go/no-go)
+remain **OPEN**. Release 0.2A remains **NOT READY**.
+
+### Decisions still required
+
+| Decision | Owner |
+|---|---|
+| Independent Security/Database/Backend/QA review of the 2026-12-11 changes | Reviewers |
+| Production OIDC-transaction retention period and housekeeping schedule | Security/operations |
+| Production `OIDC_START_RATE`/`OIDC_START_BURST` values from measured load | Operations |
+| Production secret store, rotation and bootstrap procedure | Security/engineering |
+| Log collection, retention, alerting and SLOs (including confirmation that no access-log pipeline re-adds query strings) | Operations |
 | Off-site backup, encryption, PITR, RPO/RTO and restore-window target | MD/operations |
 | Migration locking, production change window and rollback authority | Release owner |
 | Branch protection, required checks and review policy | Repository administrator/MD |

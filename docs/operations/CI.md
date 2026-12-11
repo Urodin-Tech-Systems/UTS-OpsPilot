@@ -18,7 +18,7 @@
   on `81a6be9` passed all four jobs (backend 70s, frontend 46s, browser 3m06s,
   Nginx 1m22s). A manual frontend `npm audit` on 2026-12-09 resolved the two
   recorded development-tooling findings (`cross-spawn`, `minimatch`) to zero;
-  no automated audit gate is approved. Run
+  no automated audit gate was approved at that time. Run
   [`48329141416`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48329141416)
   on `b70f98d` passed all four jobs with the updated lockfile. Branch protection,
   required checks and review settings remain open.
@@ -29,6 +29,15 @@
   `scripts/db/verify-backup-restore.sh` drill, and runs both `npm audit` modes in
   the frontend job. The Nginx job additionally proves `X-Request-ID`
   replacement and the dedicated `/api/v1/auth/oidc/start` rate limit.
+- **2026-12-11 hardening:** run `48534242970` on `ae334b2` failed the Backend
+  restore-drill step (runner PostgreSQL 18 client against the pinned 16 server)
+  and the Browser Chromium-install step (apt package-list miss). The database
+  steps now run from `postgres:16-alpine` on the host network and Chromium
+  installation retries after `apt-get update`. The Backend job also runs
+  `pip-audit==2.10.1` against the locked Python export and
+  `rhysd/actionlint:1.7.12` on the workflow itself. The Nginx gate now fails if
+  either access log contains a sentinel query string. These additions have local
+  evidence but no completed CI run for their commit yet.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
   persistent database or request production secrets. All databases, credentials
@@ -83,23 +92,35 @@ Steps:
    (falling back to the parent commit, then `git show --check` for a root
    commit). Full history is required because a shallow pull-request checkout
    does not contain the base commit.
-2. Install Python and `uv`.
-3. Validate `compose.yaml` with `docker compose --env-file .env.example config
+2. Lint the workflow itself with `rhysd/actionlint:1.7.12`, so a malformed
+   expression or shell fragment fails before any job runs.
+3. Install Python and `uv`.
+4. Validate `compose.yaml` with `docker compose --env-file .env.example config
    --quiet`.
-4. Install locked Python dependencies with `uv sync --locked --extra dev`.
-5. Run `uv run ruff check apps/api tests`.
-6. Run the default suite with `uv run pytest -q`. Opt-in database suites are
+5. Install locked Python dependencies with `uv sync --locked --extra dev`.
+6. Run `uv run ruff check apps/api tests`.
+7. Export the locked dependencies (`uv export --locked --no-hashes
+   --no-emit-project`) and audit them with pinned `pip-audit==2.10.1`. A known
+   vulnerability fails the job. The export excludes the workspace package so it
+   is not audited as an installed dependency.
+8. Run the default suite with `uv run pytest -q`. Opt-in database suites are
    skipped at this point.
-7. Install `postgresql-client`.
-8. Provision the disposable PostgreSQL service with
-   `infra/db/provision/10_provision_roles.sql`.
-9. Apply every checked-in migration with `scripts/db/apply-migrations.sh`, then
-   run `--check` to prove each recorded version has a checked-in file.
-10. Run `scripts/db/verify-backup-restore.sh` against a scratch
+9. Run the disposable-database steps from a `postgres:16-alpine` container on
+   the host network so the client major always matches the pinned server major.
+   The runner's Ubuntu image ships a newer `postgresql-client` (PostgreSQL 18 on
+   the 2026-12-10 image), and a newer `pg_dump` writes settings such as
+   `SET transaction_timeout = 0` that a 16 server rejects.
+10. Provision the disposable PostgreSQL service with
+    `infra/db/provision/10_provision_roles.sql`.
+11. Apply every checked-in migration with `scripts/db/apply-migrations.sh`, then
+    run `--check` to prove each recorded version has a checked-in file.
+12. Run `scripts/db/verify-backup-restore.sh` against a scratch
     `opspilot_restore_drill_ci` database: `pg_dump`, `pg_restore
     --exit-on-error`, ledger/row-count comparison and RLS/function presence
-    checks.
-11. Run `tests/test_database_rls.py`, `tests/test_identity_database.py` and
+    checks. The drill now refuses to start if the `pg_dump`/`pg_restore` major
+    does not equal the server major, so client drift fails with an actionable
+    message instead of a mid-restore error.
+13. Run `tests/test_database_rls.py`, `tests/test_identity_database.py` and
     `tests/test_inventory_database.py` with the integration switches enabled. The
     identity suite starts and removes its own disposable PostgreSQL container. The
     inventory suite uses `INVENTORY_ADMIN_DATABASE_URL` only for synthetic
@@ -138,11 +159,17 @@ scenario.
 Steps:
 
 1. Check out the repository and install locked Python/frontend dependencies.
-2. Install Chromium with `npx playwright install --with-deps chromium`.
+2. Install Chromium with `npx playwright install --with-deps chromium`, retrying
+   up to three times after refreshing the apt package lists. `--with-deps`
+   shells out to apt and GitHub-hosted runners can hand out stale or partially
+   refreshed lists; the 2026-12-10 run failed once with `Unable to locate
+   package` for font packages while the same step passed in the parallel Nginx
+   job.
 3. Start a named disposable `postgres:16-alpine` container
    (`opspilot-e2e-db`) on `127.0.0.1:5432`.
 4. Provision roles, apply every checked-in migration through
-   `scripts/db/apply-migrations.sh` and seed `tests/e2e/fixtures.sql`.
+   `scripts/db/apply-migrations.sh` and seed `tests/e2e/fixtures.sql`, all from a
+   `postgres:16-alpine` client container on the host network.
 5. Start the deterministic OIDC stub on `:9000` and FastAPI on `:8000`; wait for
    `/health` and `/api/v1/health/ready`.
 6. Run `npx playwright test` from `apps/web`. Playwright starts Next dev on
@@ -163,7 +190,8 @@ can use different public-origin configuration from the direct browser job.
 Steps:
 
 1. Check out the repository and install locked Python/frontend dependencies.
-2. Install Chromium with `npx playwright install --with-deps chromium`.
+2. Install Chromium with the same retrying `npx playwright install --with-deps
+   chromium` step as the browser job.
 3. Run `bash scripts/ci/run-nginx-e2e.sh`.
 4. Upload `apps/web/test-results` for seven days on every outcome.
 
@@ -179,6 +207,9 @@ certificate and Nginx containers. It:
   version;
 - sends a client-supplied `X-Request-ID` and proves Nginx replaces it with its
   own 32-hex id that FastAPI echoes and logs;
+- sends a query-string sentinel to a logged route and proves neither the Nginx
+  access log nor the FastAPI log contains it, while the path-only API record and
+  the probe's request ID are present;
 - runs `E2E-PROXY-002` through Nginx: a public-Origin authenticated write
   returns `201`, the session cookie keeps its attributes, and foreign, missing,
   internal-bind, forwarded-header-spoofed and cross-site-fetch requests return
@@ -194,6 +225,8 @@ certificate and Nginx containers. It:
 All credentials, users, certificates and data are synthetic and disposable. The
 job removes its containers and processes on exit and does not touch any
 pre-existing container. Run `48282933591` on `81a6be9` passed this job in 1m22s.
+The 2026-12-11 local run passed every check, including the new log-exclusion
+assertions; the CI run for that commit is pending.
 
 ## What is intentionally absent
 
@@ -207,10 +240,10 @@ pre-existing container. Run `48282933591` on `81a6be9` passed this job in 1m22s.
   disposable databases; the workflow has no persistent-database migration step.
 - **No production database or real identity provider.** All CI database work is
   disposable.
-- **The audit gate is not an approved SCA policy.** `npm audit` runs on every
-  frontend build against the lockfile, but no production dependency,
-  container-image or SBOM scanning policy is approved. A zero result is
-  point-in-time.
+- **The audit gates are not an approved SCA policy.** `npm audit` runs on every
+  frontend build against the lockfile and `pip-audit` runs on the locked Python
+  export, but no production dependency, container-image or SBOM scanning policy
+  is approved. A zero result is point-in-time.
 - **No sanitized release evidence package.** The browser job uploads raw
   `test-results` for short-term debugging only; QA has not accepted it as release
   evidence.

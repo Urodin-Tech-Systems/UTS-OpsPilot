@@ -99,7 +99,10 @@ state may depend on process memory or one server's local disk.
 ## Observability and health
 
 - Structured JSON logs to stdout with request/correlation IDs; no tokens,
-  secrets or unnecessary personal data.
+  secrets or unnecessary personal data. Access logs record the normalized path,
+  not the query string, so authorization codes and state are not retained;
+  Nginx uses `$uri`, and the Uvicorn access logger is disabled in favour of the
+  structured path-only record.
 - Liveness and readiness endpoints distinguish process health from dependency
   health.
 - Prometheus/Grafana are the intended monitoring direction but are not deployed.

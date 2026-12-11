@@ -32,7 +32,12 @@ missing*; each file remains responsible for its own transaction and ledger row.
 ## 2. Preconditions
 
 1. A verified backup or a disposable copy of the target database.
-2. `psql` (and `pg_dump`/`pg_restore` for the restore drill) on `PATH`.
+2. `psql` on `PATH`, and `pg_dump`/`pg_restore` for the restore drill. The
+   client major must equal the server major. A newer client can write settings
+   that an older server rejects (for example a PostgreSQL 17+ `pg_dump` emits
+   `SET transaction_timeout = 0`, which a 16 server refuses). Run the tools from
+   an image that matches the server, such as `postgres:16-alpine`; the restore
+   drill refuses a mismatched client instead of failing mid-restore.
 3. `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` set for the intended
    database, or an explicit `MIGRATIONS_DIR` if the files are mounted elsewhere.
 4. A change record naming the operator, reviewer, migrations, backup location and
@@ -52,9 +57,17 @@ docker run -d --name opspilot-migrate-drill \
   -v "$PWD/scripts:/scripts:ro" \
   postgres:16-alpine
 
-# Provision cluster roles once (synthetic passwords only).
+# Wait for PostgreSQL before provisioning; the entrypoint starts it
+# asynchronously.
+until docker exec opspilot-migrate-drill pg_isready -U postgres -d opspilot; do
+  sleep 2
+done
+
+# Provision cluster roles once (synthetic passwords only). Provisioning rejects
+# passwords shorter than 16 characters.
 docker exec -i \
-  -e APP_DB_PASSWORD=drill-app -e AUTH_DB_PASSWORD=drill-auth \
+  -e APP_DB_PASSWORD=drill-app-password-2026 \
+  -e AUTH_DB_PASSWORD=drill-auth-password-2026 \
   -e POSTGRES_DB=opspilot opspilot-migrate-drill \
   psql -U postgres -d opspilot -v ON_ERROR_STOP=1 \
   -f - < infra/db/provision/10_provision_roles.sql
@@ -103,13 +116,19 @@ the pre-change backup under the approved recovery procedure.
 - removes the scratch database and temporary files.
 
 ```bash
-PGHOST=127.0.0.1 PGPORT=55440 PGUSER=postgres PGPASSWORD=drill-only-password \
-PGDATABASE=opspilot RESTORE_DRILL_DB=opspilot_restore_drill_local \
-  sh scripts/db/verify-backup-restore.sh
+# Run from a client whose major matches the server. This is the same shape CI
+# uses; the script also refuses a mismatched pg_dump/pg_restore.
+docker run --rm --network host \
+  -e PGHOST=127.0.0.1 -e PGPORT=55440 -e PGUSER=postgres \
+  -e PGPASSWORD=drill-only-password -e PGDATABASE=opspilot \
+  -e RESTORE_DRILL_DB=opspilot_restore_drill_local \
+  -v "$PWD/scripts:/scripts:ro" \
+  postgres:16-alpine sh /scripts/db/verify-backup-restore.sh
 ```
 
-The script refuses a scratch name outside the `opspilot_restore_drill` prefix and
-refuses to use the source database as the scratch database.
+The script refuses a scratch name outside the `opspilot_restore_drill` prefix,
+refuses to use the source database as the scratch database, and refuses a
+`pg_dump`/`pg_restore` major that differs from the server major.
 
 ## 6. What a passing drill proves
 

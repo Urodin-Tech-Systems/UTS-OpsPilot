@@ -140,7 +140,10 @@ migration `0004`. See [local setup](../setup/README.md).
   are not load-tested; tuning remains an operational decision.
 - Nginx overwrites any client `X-Request-ID` with its own request ID; the
   Next.js proxy validates or generates one, FastAPI validates it and echoes it,
-  and structured request logs carry it.
+  and structured request logs carry it. The access logs record the normalized
+  path (`$uri`) and not the raw request target, and the Uvicorn access logger is
+  disabled, so the OIDC callback's `code` and `state` query values are not
+  written to disk or stdout.
 - Tenant GUCs remain forgeable by arbitrary SQL under the tenant runtime
   credential; the residual is accepted only for Release 0.2A non-production
   implementation.

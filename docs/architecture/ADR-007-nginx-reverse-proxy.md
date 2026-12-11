@@ -74,9 +74,12 @@ existing containers.
   envsubst-configurable bucket (`OIDC_START_RATE`, default `2r/m`;
   `OIDC_START_BURST`, default `20`) applies only to
   `GET /api/v1/auth/oidc/start` and returns `429`.
-- **Correlation:** Nginx sets `X-Request-ID` from `$request_id`, replacing any
-  client value; the Next.js proxy validates or generates it and FastAPI echoes
-  and logs it.
+- **Correlation and log hygiene:** Nginx sets `X-Request-ID` from
+  `$request_id`, replacing any client value; the Next.js proxy validates or
+  generates it and FastAPI echoes and logs it. The access-log format records
+  `$request_method $uri $server_protocol` (not the raw `$request` target) and
+  `request_id=$request_id`, so query strings such as the OIDC callback `code`
+  and `state` are not retained.
 - **Health:** `/nginx-health` on HTTP and HTTPS; `/api/v1/health/` forwarded
   directly to FastAPI.
 - **WebSockets/dev HMR:** `Upgrade`/`Connection` headers are forwarded.

@@ -5,12 +5,13 @@ approval, not a QA approval, and not a release acceptance. Release 0.2A remains
 **NOT READY** until an independent reviewer records a verdict and the Managing
 Director retains final release authority.
 
-**Date:** 2026-12-10 (original package 2026-11-30; SEC-02 2026-12-08;
+**Date:** 2026-12-11 (original package 2026-11-30; SEC-02 2026-12-08;
 dependency-audit and malformed-input addenda 2026-12-09; release-control addendum
-2026-12-10)
+2026-12-10; access-log and CI-hardening addendum 2026-12-11)
 **Scope:** the identity/session and Inventory Core slice committed on
 `release/0.2a-verification`, plus the 2026-12-10 retention, rate-limit,
-configuration, observability, migration/recovery and CI changes
+configuration, observability, migration/recovery and CI changes and the
+2026-12-11 access-log correction and lockfile audits
 **Base:** `02c5cb8` (Release 0.1)
 **Current gate register:** [Release 0.2A gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md)
 
@@ -266,8 +267,12 @@ The two residuals above were addressed after the 2026-12-09 record:
   `GET /api/v1/auth/oidc/start`, returning `429` after its burst.
 - Production configuration now rejects unknown environments, debug mode,
   placeholder/shared/short secrets and loopback origins outside development.
-- Request correlation is validated end to end and structured access logs carry
-  method, path, status and duration without query strings or credentials.
+- Request correlation is validated end to end and the FastAPI structured access
+  record carries method, path, status and duration without query strings or
+  credentials. **Correction (2026-12-11):** the default Uvicorn access log and
+  the Nginx access format still wrote the full request target, including the
+  OIDC callback `code` and `state`. That leak is fixed in the 2026-12-11
+  addendum below; the earlier claim applied only to the application record.
 
 | Command | Result |
 |---|---|
@@ -291,6 +296,62 @@ Remaining limitations for the reviewer:
   remain unimplemented or owner decisions.
 - These results are local for the addendum worktree; the commit's CI run must be
   recorded before they are CI evidence.
+
+### 2026-12-11 access-log correction and CI hardening
+
+**Confirmed security-relevant defect: OIDC query material in access logs.** The
+application's structured `http_request_completed` record never included a query
+string, but two other sinks did:
+
+- Uvicorn's default `uvicorn.access` logger wrote lines such as
+  `GET /api/v1/auth/oidc/callback?code=...&state=...`.
+- The Nginx `log_format` used `"$request"`, which includes the query string, and
+  `$http_referer`.
+
+A short-lived authorization code is a credential while valid, and retaining the
+state/binding pair in logs widens replay and correlation exposure. The fix
+disables the `uvicorn.access` logger, because the middleware already emits one
+path-only structured record per request, and changes the Nginx format to
+`"$request_method $uri $server_protocol"` with `request_id=$request_id`. The
+Nginx E2E gate now sends a sentinel query, asserts it is absent from both logs,
+and asserts the probe's request ID and the path-only API record are present.
+
+**Additional CI security controls:**
+
+- `pip-audit==2.10.1` audits the locked Python export in the Backend job. The
+  export omits the local project (`--no-emit-project`) so the workspace package
+  is not mistaken for an installed dependency.
+- `rhysd/actionlint:1.7.12` lints the workflow file itself.
+- The database steps run from a `postgres:16-alpine` client on the host network,
+  so the client major cannot drift from the pinned server major. The restore
+  drill fails fast on a mismatch instead of mid-restore.
+- `RUNBOOK-003` was corrected to use provisioning-compatible passwords, a
+  database readiness wait and matching client/server majors.
+
+| Check | Result |
+|---|---|
+| `uv run ruff check apps/api tests` | `All checks passed!` |
+| `uv run pytest -q` | `205 passed, 49 skipped, 1 warning` |
+| Identity/session PostgreSQL suite | `38 passed in 103.74s` |
+| RLS + inventory database suites | `11 passed in 4.50s` |
+| Python audit | `No known vulnerabilities found` |
+| Frontend `npm audit` (both modes) | 0 findings |
+| Frontend lint/typecheck/unit/build | passed; unit `21 passed` |
+| Browser E2E | `45 passed, 1 skipped`, no unexpected or flaky tests |
+| Nginx gate | `E2E-PROXY-002` passed; spoofed request ID replaced; sentinel query absent from both logs; OIDC starts `302 302 302 429 429` |
+| Workflow lint | actionlint clean |
+
+Remaining limitations:
+
+- CI logs may still contain query strings added by future middleware or a
+  hosting/load-balancer access log. The regression gate covers this repository's
+  Nginx and FastAPI paths only; the production log pipeline needs its own
+  sanitisation decision.
+- The Python audit is a lockfile gate, not an approved vulnerability-management
+  or container-scanning policy.
+- These are local results for the worktree carrying this addendum; the commit's
+  CI run must be recorded. Independent Security review remains outstanding.
+  Release 0.2A remains **NOT READY**.
 
 ## 5. Known limitations and open questions for the reviewer
 
@@ -330,10 +391,11 @@ Remaining limitations for the reviewer:
    configuration rejects `false` and non-`__Host-` cookie names.
 7. **No real identity provider is configured.** All OIDC evidence uses a
    controlled in-process issuer with generated keys and `httpx.MockTransport`.
-8. **Frontend dependency audit runs in CI but is still point-in-time.** The
-   `Frontend checks` job now runs `npm audit --audit-level=low` and
-   `npm audit --omit=dev --audit-level=low`; a finding fails the job. No
-   production dependency, container-image or SBOM scanning policy is approved,
+8. **Lockfile audits run in CI but are still point-in-time.** The `Frontend
+   checks` job runs `npm audit --audit-level=low` and
+   `npm audit --omit=dev --audit-level=low`; the `Backend checks` job runs
+   `pip-audit==2.10.1` against the locked Python export. A finding fails the job.
+   No production dependency, container-image or SBOM scanning policy is approved,
    so the gate is limited to the lockfile at build time.
 9. **Abuse limits and transaction retention are implemented but not
    review-approved.** `/auth/oidc/start` has a dedicated per-instance Nginx
