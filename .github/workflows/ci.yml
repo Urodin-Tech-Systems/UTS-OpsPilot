@@ -394,6 +394,22 @@ jobs:
         working-directory: apps/web
         run: |
           set -euo pipefail
+          # The runner's unrelated Microsoft apt source
+          # (packages.microsoft.com/ubuntu/26.04/prod) intermittently
+          # returns HTTP 403, which makes the apt-get update inside
+          # `playwright install --with-deps` fail on every retry before
+          # Chromium's Ubuntu dependencies can install (run 48845344839,
+          # this job; the Browser job's identical step succeeded on the
+          # same commit). Playwright's dependencies come from the Ubuntu
+          # repositories, never Microsoft's, so disable that source on
+          # this ephemeral runner only, then refresh the lists. The
+          # installation below stays mandatory: no failure is downgraded.
+          microsoft_sources=$(grep -rl "packages.microsoft.com" /etc/apt/sources.list.d/ 2>/dev/null || true)
+          if [ -n "$microsoft_sources" ]; then
+            echo "disabling unrelated Microsoft apt source(s): $microsoft_sources" >&2
+            printf '%s\n' "$microsoft_sources" | xargs sudo rm -f
+          fi
+          sudo apt-get update -y
           # `--with-deps` shells out to apt, and GitHub-hosted runners can hand
           # out stale or partially refreshed package lists. Retry with a fresh
           # `apt-get update` instead of failing the whole gate on a mirror blip.

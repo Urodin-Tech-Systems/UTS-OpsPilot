@@ -339,6 +339,11 @@ def test_migrations_are_contiguous_and_the_runner_discovers_them() -> None:
     # DB-CL-10: a retry-masked (flaky) browser result must fail the job.
     assert "Assert browser E2E was not flaky" in workflow
     assert "stats.flaky" in workflow
+    # Run 48845344839: the Nginx job disables the runner's unrelated
+    # Microsoft apt source (HTTP 403 broke apt-get update) before the
+    # mandatory Playwright install; the install itself stays mandatory.
+    assert "packages.microsoft.com" in workflow
+    assert "playwright install failed after 3 attempts" in workflow
 
     e2e_runner = E2E_RUNNER.read_text(encoding="utf-8")
     assert "/scripts/db/apply-migrations.sh" in e2e_runner
