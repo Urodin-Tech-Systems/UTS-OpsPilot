@@ -1,7 +1,9 @@
 """Executable PostgreSQL tests for the identity/session foundation.
 
 These tests are intentionally opt-in because they start a disposable Docker
-container. They provision the cluster roles, apply migrations 0001-0004, and
+container. They provision the cluster roles, apply migrations 0001-0008 in
+order (including the 0005 inventory tables, whose grants interact with the
+same tenant GUC boundary), and
 exercise the SQL boundary as the tenant runtime role, the auth runtime role,
 and the administrative role.
 
@@ -38,8 +40,10 @@ MIGRATION_FILES = (
     "0002_runtime_role_privileges.sql",
     "0003_identity_session_foundation.sql",
     "0004_oidc_transaction_store.sql",
+    "0005_inventory_core.sql",
     "0006_oidc_browser_binding.sql",
     "0007_oidc_transaction_retention.sql",
+    "0008_revoke_tenant_runtime_delete.sql",
 )
 LEGACY_MIGRATION_FILES = (
     "0001_organisation_members.sql",
@@ -1102,14 +1106,15 @@ def test_self_membership_read_is_discovery_only(
         )
         == 0
     )
-    assert (
-        _with_context_count(
-            database.container,
-            "opspilot_app",
-            {"app.user_id": str(account_id)},
-            f"DELETE FROM organisation_members WHERE id = {_uuid_literal(member_id)};",
-        )
-        == 0
+    # Migration 0008 revoked DELETE from the tenant runtime role: the
+    # denial is now at the privilege layer (42501), stronger than the
+    # previous RLS row-hiding that returned a zero row count (DB-CL-04).
+    _expect_context_sqlstate(
+        database.container,
+        "opspilot_app",
+        {"app.user_id": str(account_id)},
+        f"DELETE FROM organisation_members WHERE id = {_uuid_literal(member_id)};",
+        "42501",
     )
 
 
@@ -1177,14 +1182,15 @@ def test_cross_tenant_writes_are_denied(
         )
         == 0
     )
-    assert (
-        _with_context_count(
-            database.container,
-            "opspilot_app",
-            {"app.tenant_id": str(tenant_a)},
-            f"DELETE FROM organisations WHERE id = {_uuid_literal(tenant_b)};",
-        )
-        == 0
+    # Migration 0008 revoked DELETE from the tenant runtime role for every
+    # tenant, so cross-tenant deletes are denied at the privilege layer
+    # (42501) rather than merely hidden by RLS (DB-CL-04).
+    _expect_context_sqlstate(
+        database.container,
+        "opspilot_app",
+        {"app.tenant_id": str(tenant_a)},
+        f"DELETE FROM organisations WHERE id = {_uuid_literal(tenant_b)};",
+        "42501",
     )
     _expect_context_sqlstate(
         database.container,
@@ -2447,3 +2453,49 @@ def test_oidc_browser_binding_migration_is_one_shot(
     result = _run_sql(database.container, sql, check=False)
     assert result.returncode != 0
     assert "0006_oidc_browser_binding is already recorded" in result.stderr
+
+
+def test_tenant_runtime_has_no_delete_privilege(
+    database: DisposableDatabase,
+) -> None:
+    """Migration 0008: opspilot_app cannot DELETE even its own tenant rows."""
+    tenant, member_id = _seed_tenant(database.container)
+    _expect_context_sqlstate(
+        database.container,
+        "opspilot_app",
+        {"app.tenant_id": str(tenant)},
+        f"DELETE FROM organisations WHERE id = {_uuid_literal(tenant)};",
+        "42501",
+    )
+    _expect_context_sqlstate(
+        database.container,
+        "opspilot_app",
+        {"app.tenant_id": str(tenant)},
+        f"DELETE FROM organisation_members WHERE id = {_uuid_literal(member_id)};",
+        "42501",
+    )
+
+
+def test_inventory_migration_is_one_shot(database: DisposableDatabase) -> None:
+    sql = (MIGRATIONS_DIR / "0005_inventory_core.sql").read_text(encoding="utf-8")
+    result = _run_sql(database.container, sql, check=False)
+    assert result.returncode != 0
+    assert "0005_inventory_core is already recorded" in result.stderr
+
+
+def test_oidc_transaction_retention_migration_is_one_shot(
+    database: DisposableDatabase,
+) -> None:
+    sql = (MIGRATIONS_DIR / "0007_oidc_transaction_retention.sql").read_text(encoding="utf-8")
+    result = _run_sql(database.container, sql, check=False)
+    assert result.returncode != 0
+    assert "0007_oidc_transaction_retention is already recorded" in result.stderr
+
+
+def test_revoke_tenant_delete_migration_is_one_shot(
+    database: DisposableDatabase,
+) -> None:
+    sql = (MIGRATIONS_DIR / "0008_revoke_tenant_runtime_delete.sql").read_text(encoding="utf-8")
+    result = _run_sql(database.container, sql, check=False)
+    assert result.returncode != 0
+    assert "0008_revoke_tenant_runtime_delete is already recorded" in result.stderr

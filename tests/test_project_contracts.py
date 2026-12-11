@@ -14,6 +14,9 @@ IDENTITY_MIGRATION = ROOT / "infra/db/migrations/0003_identity_session_foundatio
 OIDC_TRANSACTION_MIGRATION = ROOT / "infra/db/migrations/0004_oidc_transaction_store.sql"
 OIDC_BROWSER_BINDING_MIGRATION = ROOT / "infra/db/migrations/0006_oidc_browser_binding.sql"
 OIDC_RETENTION_MIGRATION = ROOT / "infra/db/migrations/0007_oidc_transaction_retention.sql"
+TENANT_DELETE_REVOKE_MIGRATION = (
+    ROOT / "infra/db/migrations/0008_revoke_tenant_runtime_delete.sql"
+)
 PROVISION = ROOT / "infra/db/provision/10_provision_roles.sql"
 COMPOSE = ROOT / "compose.yaml"
 WEB_PROXY = ROOT / "apps/web/src/app/api/v1/[...path]/route.ts"
@@ -292,6 +295,30 @@ def test_oidc_transaction_retention_is_bounded_and_least_privilege() -> None:
     assert not re.search(r"\bALTER\s+ROLE\b", sql, re.I)
 
 
+def test_tenant_runtime_delete_is_revoked_and_provisioning_denies_public_connect() -> None:
+    # DB-CL-04: 0008 revokes the 0002 DELETE grant on both tenant tables.
+    sql = TENANT_DELETE_REVOKE_MIGRATION.read_text(encoding="utf-8")
+    assert re.search(
+        r"REVOKE DELETE ON organisations, organisation_members FROM opspilot_app",
+        sql,
+        re.I,
+    )
+    assert "0007_oidc_transaction_retention must be applied before 0008" in sql
+    assert "0008_revoke_tenant_runtime_delete is already recorded" in sql
+    assert not re.search(r"\bCREATE\s+ROLE\b", sql, re.I)
+    assert not re.search(r"\bDROP\s+POLICY\b", sql, re.I)
+
+    # DB-CL-09: provisioning removes the default PUBLIC CONNECT grant before
+    # issuing the explicit runtime-role CONNECT grants.
+    provision = (ROOT / "infra/db/provision/10_provision_roles.sql").read_text(
+        encoding="utf-8"
+    )
+    revoke_at = provision.index("REVOKE CONNECT ON DATABASE")
+    grant_at = provision.index("GRANT CONNECT ON DATABASE")
+    assert "FROM PUBLIC" in provision[revoke_at:grant_at]
+    assert revoke_at < grant_at
+
+
 def test_migrations_are_contiguous_and_the_runner_discovers_them() -> None:
     versions = sorted(path.stem for path in (ROOT / "infra/db/migrations").glob("*.sql"))
     numbers = [version.split("_", 1)[0] for version in versions]
@@ -302,6 +329,9 @@ def test_migrations_are_contiguous_and_the_runner_discovers_them() -> None:
     assert "--check" in runner
     assert "schema_migrations" in runner
     assert "no matching migration file exists" in runner
+    # DB-CL-12: the version interpolated into SQL is shape-validated first.
+    assert "[0-9][0-9][0-9][0-9]_[a-z0-9_]*" in runner
+    assert "does not match the expected version pattern" in runner
 
     workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     assert "scripts/db/apply-migrations.sh" in workflow

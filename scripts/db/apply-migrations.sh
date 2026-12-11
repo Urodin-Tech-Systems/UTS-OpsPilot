@@ -76,6 +76,17 @@ for file in "$MIGRATIONS_DIR"/*.sql; do
   [ -e "$file" ] || fail "no migration files found in $MIGRATIONS_DIR"
   version=$(basename "$file" .sql)
 
+  # The version is interpolated into SQL below; accept only the checked-in
+  # naming shape (four digits, underscore, lowercase name) so a stray or
+  # hostile filename can never reach the ledger queries (DB-CL-12).
+  case "$version" in
+    [0-9][0-9][0-9][0-9]_[a-z0-9_]*)
+      ;;
+    *)
+      fail "migration filename does not match the expected version pattern: $file"
+      ;;
+  esac
+
   if grep -Fxq "$version" "$applied_file"; then
     summary_recorded=$((summary_recorded + 1))
     continue

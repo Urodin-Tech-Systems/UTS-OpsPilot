@@ -89,6 +89,17 @@ printf 'recreating scratch database: %s\n' "$SCRATCH_DB"
 printf 'restoring: %s\n' "$SCRATCH_DB"
 "$PG_RESTORE" --exit-on-error --no-password --dbname="$SCRATCH_DB" "$dump_file"
 
+source_versions=$(
+  "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SOURCE_DB" \
+    -c "SELECT string_agg(version, ',' ORDER BY version) FROM public.schema_migrations"
+)
+restored_versions=$(
+  "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SCRATCH_DB" \
+    -c "SELECT string_agg(version, ',' ORDER BY version) FROM public.schema_migrations"
+)
+[ "$source_versions" = "$restored_versions" ] \
+  || fail "migration ledger mismatch: source=($source_versions) restored=($restored_versions)"
+
 source_ledger=$(
   "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SOURCE_DB" \
     -c "SELECT count(*) FROM public.schema_migrations"
@@ -100,7 +111,7 @@ restored_ledger=$(
 [ "$source_ledger" = "$restored_ledger" ] \
   || fail "migration ledger mismatch: source=$source_ledger restored=$restored_ledger"
 
-for table in organisation_members sites assets auth.accounts auth.web_sessions auth.oidc_transactions; do
+for table in organisations organisation_members audit_events sites assets auth.accounts auth.external_identities auth.global_audit_events auth.web_sessions auth.oidc_transactions; do
   source_count=$(
     "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SOURCE_DB" \
       -c "SELECT count(*) FROM $table"
@@ -128,11 +139,34 @@ restored_function=$(
 )
 [ "$restored_function" = "t" ] || fail "restored database is missing the OIDC creation function"
 
+# Compare the function's catalog identity (owner, SECURITY DEFINER flag and
+# pinned search_path) between source and restored databases, not only its
+# existence (DB-CL-07).
+function_catalog='SELECT pg_get_userbyid(proowner) || ''|'' || prosecdef || ''|'' || coalesce(array_to_string(proconfig, '',''), '''') FROM pg_proc WHERE oid = to_regprocedure(''auth.create_oidc_transaction(bytea, bytea, text, bytea, text, uuid)'')'
+source_function_catalog=$(
+  "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SOURCE_DB" -c "$function_catalog"
+)
+restored_function_catalog=$(
+  "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SCRATCH_DB" -c "$function_catalog"
+)
+[ "$source_function_catalog" = "$restored_function_catalog" ] \
+  || fail "restored database OIDC function catalog mismatch: source=($source_function_catalog) restored=($restored_function_catalog)"
+
+rls_summary='SELECT count(*) || '':'' || bool_and(relforcerowsecurity) FROM pg_class WHERE relnamespace IN (''public''::regnamespace, ''auth''::regnamespace) AND relkind = ''r'' AND relrowsecurity'
+source_rls=$(
+  "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SOURCE_DB" -c "$rls_summary"
+)
+restored_rls=$(
+  "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SCRATCH_DB" -c "$rls_summary"
+)
+[ "$source_rls" = "$restored_rls" ] \
+  || fail "restored database RLS summary mismatch: source=$source_rls restored=$restored_rls"
+
 rls_forced=$(
   "$PSQL" -v ON_ERROR_STOP=1 -tA -d "$SCRATCH_DB" \
     -c "SELECT bool_and(relforcerowsecurity) FROM pg_class WHERE oid IN ('organisation_members'::regclass, 'auth.oidc_transactions'::regclass)"
 )
 [ "$rls_forced" = "t" ] || fail "restored database did not preserve forced row-level security"
 
-printf 'ok: backup/restore drill verified %s migration(s) and all sampled tables\n' \
+printf 'ok: backup/restore drill verified %s migration(s), all sampled tables, RLS summary and function catalog\n' \
   "$restored_ledger"

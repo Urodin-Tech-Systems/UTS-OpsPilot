@@ -167,6 +167,16 @@ BEGIN
         EXECUTE format('REVOKE %I FROM %I', v_granted_role, v_member_role);
     END LOOP;
 
+    -- PostgreSQL grants CONNECT on a new database to PUBLIC by default.
+    -- Remove that implicit grant so only the explicitly granted runtime
+    -- roles below (and the superuser) can connect to this database
+    -- (DB-CL-09). Existing databases need one provisioning re-run to pick
+    -- this up; the grants that follow are unchanged.
+    EXECUTE format(
+        'REVOKE CONNECT ON DATABASE %I FROM PUBLIC',
+        v_database
+    );
+
     EXECUTE format(
         'GRANT CONNECT ON DATABASE %I TO opspilot_app, opspilot_auth_login',
         v_database
