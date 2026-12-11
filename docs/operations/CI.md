@@ -53,8 +53,15 @@
   on `25063da` subsequently passed all four jobs. The 2026-12-11 FCC-review
   hardening commits after `25063da` (fail-closed nonce/loopback/proxy fixes,
   migration `0008`, strengthened runner/drill/provisioning, and a browser-job
-  assertion that no test passed only on retry) require their own recorded run;
-  see the FCC addendum in the release gate register. Branch protection and
+  assertion that no test passed only on retry) initially failed run
+  `48845344839` at `28b3456` (restore-drill shell quoting; the Nginx job's
+  Chromium install blocked by the runner's unrelated Microsoft apt source
+  returning HTTP 403). Repairs `17c6e35` (drill quoting) and `48ddd29`
+  (Nginx job disables that apt source) were verified by run
+  [`48858535393`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48858535393)
+  on `48ddd29`, which passed all four jobs; see the FCC addendum in the
+  release gate register. A passing run is CI execution evidence only and
+  closes no independent review or governance gate. Branch protection and
   required checks remain administrator/MD decisions and are not configured by
   this document.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
