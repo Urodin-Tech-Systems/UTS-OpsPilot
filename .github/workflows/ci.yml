@@ -339,6 +339,15 @@ jobs:
         working-directory: apps/web
         run: npx playwright test
 
+      # DB-CL-10: retries:1 in CI must not silently mask a flaky test as a
+      # green run. (The run step above already fails the job on unexpected
+      # failures; this additionally fails when any test only passed on
+      # retry, i.e. Playwright JSON stats report flaky > 0.)
+      - name: Assert browser E2E was not flaky
+        working-directory: apps/web
+        run: |
+          node -e 'const fs=require("fs"); const report=JSON.parse(fs.readFileSync("test-results/results.json","utf8")); const stats=report.stats||{}; console.log("playwright stats flaky="+(stats.flaky||0)+" unexpected="+(stats.unexpected||0)+" expected="+(stats.expected||0)+" skipped="+(stats.skipped||0)); if((stats.flaky||0)>0||(stats.unexpected||0)>0){console.error("browser E2E masked a flaky or unexpected result"); process.exit(1);}'
+
       - name: Upload browser E2E evidence
         if: always()
         uses: actions/upload-artifact@v4

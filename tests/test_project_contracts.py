@@ -336,6 +336,9 @@ def test_migrations_are_contiguous_and_the_runner_discovers_them() -> None:
     workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     assert "scripts/db/apply-migrations.sh" in workflow
     assert "for migration in" not in workflow
+    # DB-CL-10: a retry-masked (flaky) browser result must fail the job.
+    assert "Assert browser E2E was not flaky" in workflow
+    assert "stats.flaky" in workflow
 
     e2e_runner = E2E_RUNNER.read_text(encoding="utf-8")
     assert "/scripts/db/apply-migrations.sh" in e2e_runner
