@@ -2172,7 +2172,11 @@ def test_oidc_transaction_creation_prunes_consumed_and_expired_rows(
         f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-consumed', "
         f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
         "now() - interval '30 minutes', now() - interval '20 minutes', "
-        "now() - interval '19 minutes');",
+        "now() - interval '19 minutes'), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-consumed-live', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now(), now() + interval '10 minutes', now());",
     )
 
     _rows(
@@ -2194,7 +2198,7 @@ def test_oidc_transaction_creation_prunes_consumed_and_expired_rows(
             "WHERE nonce LIKE 'prune-one-%';",
         )
     }
-    assert remaining == {"prune-one-live", "prune-one-new"}
+    assert remaining == {"prune-one-live", "prune-one-new", "prune-one-consumed-live"}
 
 
 def test_oidc_transaction_pruning_is_bounded_per_creation(
