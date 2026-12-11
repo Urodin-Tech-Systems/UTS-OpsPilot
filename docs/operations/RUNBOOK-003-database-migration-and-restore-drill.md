@@ -109,10 +109,15 @@ the pre-change backup under the approved recovery procedure.
 - creates or recreates a scratch database whose name must start with
   `opspilot_restore_drill`;
 - restores with `pg_restore --exit-on-error`;
-- compares the migration-ledger count and row counts for
-  `organisation_members`, `sites`, `assets`, `auth.accounts`,
-  `auth.web_sessions` and `auth.oidc_transactions`;
-- verifies forced RLS is preserved and `auth.create_oidc_transaction(...)` exists;
+- compares the sorted migration-version list (not only its count) and row
+  counts for `organisations`, `organisation_members`, `audit_events`, `sites`,
+  `assets`, `auth.accounts`, `auth.external_identities`,
+  `auth.global_audit_events`, `auth.web_sessions` and
+  `auth.oidc_transactions`;
+- verifies the RLS summary (RLS-enabled relation count and forced-RLS flag
+  across the `public` and `auth` schemas) matches on both databases, and that
+  `auth.create_oidc_transaction(...)` exists with the same catalog identity
+  (owner, `SECURITY DEFINER` flag and pinned `search_path`);
 - removes the scratch database and temporary files.
 
 ```bash
@@ -133,8 +138,8 @@ refuses to use the source database as the scratch database, and refuses a
 ## 6. What a passing drill proves
 
 - The logical dump restores into a clean database in the same cluster.
-- The schema, ledger, sampled data, forced RLS and the OIDC creation function
-  survive the round trip.
+- The schema, ledger versions, sampled data, forced RLS and the OIDC creation
+  function's catalog identity survive the round trip.
 - A restore procedure exists that another operator can execute.
 
 It does **not** prove:

@@ -36,8 +36,8 @@
   installation retries after `apt-get update`. The Backend job also runs
   `pip-audit==2.10.1` against the locked Python export and
   `rhysd/actionlint:1.7.12` on the workflow itself. The Nginx gate now fails if
-  either access log contains a sentinel query string. These additions have local
-  evidence but no completed CI run for their commit yet. **Closure:** run
+  either access log contains a sentinel query string. These additions initially
+  had local evidence only. **Closure:** run
   [`48827861035`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48827861035)
   on `9451a81` failed both containerized provisioning steps (psql exit code 3;
   only `PG*` variables were forwarded into the client container, while
@@ -48,6 +48,15 @@
   on `b75dbdc` passed all four jobs (Backend 62s, Frontend 45s, Nginx 1m47s,
   Browser 3m14s). Duplicate push/PR runs for the same SHA were cancelled by
   the branch concurrency group.
+  Run
+  [`48832809456`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48832809456)
+  on `25063da` subsequently passed all four jobs. The 2026-12-11 FCC-review
+  hardening commits after `25063da` (fail-closed nonce/loopback/proxy fixes,
+  migration `0008`, strengthened runner/drill/provisioning, and a browser-job
+  assertion that no test passed only on retry) require their own recorded run;
+  see the FCC addendum in the release gate register. Branch protection and
+  required checks remain administrator/MD decisions and are not configured by
+  this document.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
   persistent database or request production secrets. All databases, credentials

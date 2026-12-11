@@ -143,7 +143,11 @@ migration `0004`. See [local setup](../setup/README.md).
   and structured request logs carry it. The access logs record the normalized
   path (`$uri`) and not the raw request target, and the Uvicorn access logger is
   disabled, so the OIDC callback's `code` and `state` query values are not
-  written to disk or stdout.
+  written by the access logs to disk or stdout. Residual (SEC-OC-03,
+  suspected): the global Nginx `error_log` at `warn` may embed the request
+  line, including a query string, on upstream errors; the sentinel gate
+  probes successful requests only. Independent security review must
+  disposition this residual.
 - Tenant GUCs remain forgeable by arbitrary SQL under the tenant runtime
   credential; the residual is accepted only for Release 0.2A non-production
   implementation.

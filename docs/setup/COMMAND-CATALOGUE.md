@@ -363,7 +363,7 @@ MSYS_NO_PATHCONV=1 docker exec \
   insert a ledger row by hand. Use forward correction or an approved restore; see
   [RUNBOOK-003](../operations/RUNBOOK-003-database-migration-and-restore-drill.md).
 - **Verification:** `TESTED` locally and in Nginx E2E on 2026-12-10 against
-  disposable PostgreSQL 16 Alpine (7 migrations applied from empty).
+  disposable PostgreSQL 16 Alpine (8 migrations applied from empty).
 - **Related:** [RUNBOOK-003](../operations/RUNBOOK-003-database-migration-and-restore-drill.md).
 
 ### CMD-DB-010 - Verify the migration ledger without applying
@@ -419,7 +419,7 @@ MSYS_NO_PATHCONV=1 docker exec \
 - **Failure / recovery:** inspect the failing comparison; do not overwrite the
   source. If the scratch name is rejected, use the required prefix.
 - **Verification:** `TESTED` locally on 2026-12-10 against disposable PostgreSQL
-  16 Alpine with all 7 migrations.
+  16 Alpine with all 8 migrations.
 - **Related:** [RUNBOOK-003](../operations/RUNBOOK-003-database-migration-and-restore-drill.md),
   [Geographic recovery](../deployment/GEOGRAPHIC-RECOVERY.md).
 

@@ -3,7 +3,7 @@
 - **Status:** Accepted residual risk for Release 0.2A non-production implementation. The Managing Director explicitly accepted the documented risk; tighter database-layer binding will be revisited only if enterprise compliance requires it.
 - **Date:** 2026-11-27
 - **Acceptance date:** 2026-11-29
-- **Scope:** PostgreSQL row level security (RLS) tenant context in migrations `0001`, `0002`, and `0003`.
+- **Scope:** PostgreSQL row level security (RLS) tenant context in migrations `0001`, `0002`, and `0003` (the scope explicitly accepted by the Managing Director on 2026-11-29). Migration `0005` (Inventory Core) additionally puts `sites` and `assets` under the same forgeable-GUC policies with `SELECT, INSERT, UPDATE` grants to `opspilot_app` (no `DELETE`); migration `0008` later revoked the `DELETE` grant on `organisations`/`organisation_members` left by `0002`. The `0005` extension is recorded here explicitly so the independent Security/Database reviewers (gates G-13/G-14) disposition it; this document does **not** claim a separate MD acceptance for `0005`, and none is recorded (DB-CL-03).
 - **Related:** [ADR-002](../architecture/ADR-002-verified-tenant-context-and-rbac.md), [ADR-005](../architecture/ADR-005-identity-provider-and-session-boundary.md), [Identity and access architecture](../architecture/identity-access-architecture.md), [Release 0.2A architecture closure](../architecture/RELEASE-0.2A-ARCHITECTURE-CLOSURE.md).
 
 ## Risk statement
@@ -33,6 +33,10 @@ access the corresponding tenant-scoped records that the role is granted:
 - Read active `organisations` metadata for an organisation where the forged
   `app.user_id` matches an active membership through the
   `organisations_select` membership-exists predicate.
+- Forge `app.tenant_id` to read or write `sites` and `assets` rows for any
+  organisation (migration `0005`, `SELECT`/`INSERT`/`UPDATE` only; archive is
+  an `UPDATE`). After migration `0008`, `DELETE` on `organisations` and
+  `organisation_members` is no longer granted to `opspilot_app` at all.
 
 This is demonstrated by the integration tests that set these GUCs directly as
 `opspilot_app` and observe policy-scoped access, for example

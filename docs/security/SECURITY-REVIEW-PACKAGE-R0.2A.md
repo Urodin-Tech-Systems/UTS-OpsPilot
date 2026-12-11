@@ -279,7 +279,7 @@ The two residuals above were addressed after the 2026-12-09 record:
 | `uv run ruff check apps/api tests` | `All checks passed!` |
 | `uv run pytest -q` | **175 passed, 49 skipped, 1 warning** |
 | Database suites against disposable PostgreSQL 16 Alpine | **49 passed in 42.14s** (6 RLS + 38 identity + 5 inventory) |
-| Migration runner / `--check` | 7 migrations applied from empty; all 7 recorded and present |
+| Migration runner / `--check` | 8 migrations applied from empty (including `0008_revoke_tenant_runtime_delete`); all 8 recorded and present. The version interpolated into ledger SQL is shape-validated (DB-CL-12), and provisioning revokes the default `PUBLIC` CONNECT grant (DB-CL-09). |
 | Restore drill | ledger, six tables, forced RLS and OIDC function verified; scratch database removed |
 | `npm run lint`, `typecheck`, `test:unit`, `build` | passed; unit suite **21 passed** |
 | Browser E2E | **45 passed, 1 skipped** (Nginx-only test) |
@@ -437,3 +437,23 @@ production suitability, provider selection, browser verification, or
 independently verified database isolation. Those remain separate authorities and
 gates. Record the review verdict, date, reviewer, and any findings in the
 project review record rather than editing this package to imply approval.
+
+## 8. 2026-12-11 FCC multi-agent review (pre-review hardening)
+
+At HEAD `25063da`, role-mapped read-only reviewers returned seven
+security findings (SEC-OC-01 to SEC-OC-07: six Low, one Info; none
+Critical/High/Medium). Codex validated each against source. Fixed in
+`0650abd` (SEC-OC-01 non-ASCII nonce, SEC-OC-02 403 `no-store`,
+SEC-OC-04 proxy fail-closed on unconfigured issuer, SEC-OC-05 loopback
+spellings, SEC-OC-06 exception-log `error_type` only), with regression
+tests. SEC-OC-03 (Nginx `error_log` may embed the request line on
+upstream errors) remains a suspected residual for the independent
+reviewer; SEC-OC-07 (client-secret length/equality) is Info/no-action.
+On the database side, migration `0008` revokes the tenant-runtime
+`DELETE` grant (DB-CL-04) and SEC-001 now explicitly records migration
+`0005` in the forgeable-GUC residual scope pending independent review,
+without claiming any MD re-acceptance (DB-CL-03). Full dispositions are
+in the FCC addendum of
+`docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md`. This section records
+engineering fixes only; gate G-13 remains OPEN and this package still
+makes none of the approval claims in section 7.
