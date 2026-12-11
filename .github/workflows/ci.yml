@@ -117,6 +117,7 @@ jobs:
           # major, and a newer pg_dump emits settings an older server rejects.
           docker run --rm --network host \
             --env PGPASSWORD --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE \
+            --env APP_DB_PASSWORD --env AUTH_DB_PASSWORD --env POSTGRES_DB \
             --volume "$PWD:/repo" --workdir /repo \
             postgres:16-alpine \
             sh -c 'psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql \
@@ -302,6 +303,7 @@ jobs:
           # Match the client major to the pinned server image.
           docker run --rm --network host \
             --env PGPASSWORD --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE \
+            --env APP_DB_PASSWORD --env AUTH_DB_PASSWORD --env POSTGRES_DB \
             --volume "$PWD:/repo" --workdir /repo \
             postgres:16-alpine \
             sh -c 'psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql \

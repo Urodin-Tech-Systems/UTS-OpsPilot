@@ -328,6 +328,13 @@ def test_backup_restore_drill_is_scoped_and_verifies_the_restore() -> None:
     assert "postgres:16-alpine" in workflow
     assert "postgresql-client" not in workflow
     assert workflow.count("for attempt in 1 2 3; do") == 2
+    # Provisioning reads APP_DB_PASSWORD/AUTH_DB_PASSWORD/POSTGRES_DB via
+    # psql \getenv, so both containerized provisioning steps must pass them
+    # into the client container; forwarding only PG* makes provisioning
+    # raise (psql exit code 3) inside the container.
+    assert workflow.count("--env APP_DB_PASSWORD") == 2
+    assert workflow.count("--env AUTH_DB_PASSWORD") == 2
+    assert workflow.count("--env POSTGRES_DB") == 2
 
 
 def test_nginx_limits_oidc_start_separately_and_marks_request_ids() -> None:
