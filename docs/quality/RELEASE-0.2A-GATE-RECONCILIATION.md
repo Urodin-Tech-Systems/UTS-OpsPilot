@@ -572,12 +572,31 @@ production systems, PR #1, tags and deployment were not touched.
 | Nginx gate | `bash scripts/ci/run-nginx-e2e.sh` (API in a container because this host cannot load the pinned SQLAlchemy native module) against real Nginx | `E2E-PROXY-002` `1 passed`; spoofed `X-Request-ID` replaced with 32 hex; sentinel query absent from Nginx and FastAPI logs; OIDC starts `302 302 302 429 429`; readiness and `/` `200`; missing/malformed origin `503 ORIGIN_NOT_CONFIGURED` |
 | Local callback log probe | Uvicorn with `?probe_secret=SENTINEL` before/after the fix | before: 1 occurrence in the access log; after: 0, with only the path-only structured record |
 
+### CI closure (2026-12-11)
+
+The four implementation commits (`a06eb55` logging, `e7c866c` CI hardening,
+`f201abf` tests, `9451a81` docs) were pushed to `release/0.2a-verification`.
+Run [`48827861035`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48827861035)
+failed the Backend step 13 and Browser step 10 provisioning steps with psql
+exit code 3: the containerized steps forwarded only `PG*` variables, while
+provisioning reads `APP_DB_PASSWORD`, `AUTH_DB_PASSWORD` and `POSTGRES_DB`
+via `\getenv` inside the client container. Fix commit `b75dbdc` forwards the
+three variables in both steps and asserts the forwarding in the project
+contracts. Run
+[`48830189684`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48830189684)
+on `b75dbdc` then passed all four jobs (Backend 62s including pip-audit,
+actionlint, the restore drill and the database suites without skips; Frontend
+45s; Nginx 1m47s including the log-exclusion gate; Browser 3m14s). Duplicate
+push/PR runs for the same SHA were cancelled by the branch concurrency group.
+G-26 to G-31 are now **CI EVIDENCE** for the code commits; the run for the
+commit carrying this record is the pending confirmation. This is CI evidence
+only, not independent review.
+
 ### Current status
 
-G-26 to G-31 remain **LOCAL EVIDENCE / CI PENDING** until the commit carrying
-this addendum has a successful GitHub Actions run. G-13 to G-16 (independent
-Security, Database, Backend/API and QA review) and G-19 (release-owner go/no-go)
-remain **OPEN**. Release 0.2A remains **NOT READY**.
+G-13 to G-16 (independent Security, Database, Backend/API and QA review) and
+G-19 (release-owner go/no-go) remain **OPEN**. Release 0.2A remains
+**NOT READY**.
 
 ### Decisions still required
 

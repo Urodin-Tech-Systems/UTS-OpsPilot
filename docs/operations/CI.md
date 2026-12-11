@@ -37,7 +37,17 @@
   `pip-audit==2.10.1` against the locked Python export and
   `rhysd/actionlint:1.7.12` on the workflow itself. The Nginx gate now fails if
   either access log contains a sentinel query string. These additions have local
-  evidence but no completed CI run for their commit yet.
+  evidence but no completed CI run for their commit yet. **Closure:** run
+  [`48827861035`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48827861035)
+  on `9451a81` failed both containerized provisioning steps (psql exit code 3;
+  only `PG*` variables were forwarded into the client container, while
+  provisioning reads `APP_DB_PASSWORD`/`AUTH_DB_PASSWORD`/`POSTGRES_DB` via
+  `\getenv`). Fix `b75dbdc` forwards all three variables and asserts the
+  forwarding in the project contracts; run
+  [`48830189684`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48830189684)
+  on `b75dbdc` passed all four jobs (Backend 62s, Frontend 45s, Nginx 1m47s,
+  Browser 3m14s). Duplicate push/PR runs for the same SHA were cancelled by
+  the branch concurrency group.
 - **File:** [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
 - **Scope:** checks only. The workflow does not deploy, publish, migrate a
   persistent database or request production secrets. All databases, credentials

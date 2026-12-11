@@ -349,9 +349,16 @@ Remaining limitations:
   sanitisation decision.
 - The Python audit is a lockfile gate, not an approved vulnerability-management
   or container-scanning policy.
-- These are local results for the worktree carrying this addendum; the commit's
-  CI run must be recorded. Independent Security review remains outstanding.
-  Release 0.2A remains **NOT READY**.
+- Local results were subsequently confirmed in CI: run
+  [`48827861035`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48827861035)
+  exposed a defect in the new containerized provisioning steps (only `PG*`
+  variables were forwarded, so provisioning's `\getenv` reads failed inside
+  the client container); fix `b75dbdc` forwards `APP_DB_PASSWORD`,
+  `AUTH_DB_PASSWORD` and `POSTGRES_DB` and adds contract assertions. Run
+  [`48830189684`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48830189684)
+  on `b75dbdc` passed all four jobs, including the Nginx log-exclusion gate.
+  Independent Security review remains outstanding. Release 0.2A remains
+  **NOT READY**.
 
 ## 5. Known limitations and open questions for the reviewer
 
