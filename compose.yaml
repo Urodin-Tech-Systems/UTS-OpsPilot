@@ -16,6 +16,8 @@ services:
       - ./infra/db/provision:/provision:ro
       - ./infra/db/operations:/operations:ro
       - ./infra/db/init:/docker-entrypoint-initdb.d:ro
+      - ./scripts/db:/opt/opspilot-scripts/db:ro
+      - ./scripts/demo:/opt/opspilot-scripts/demo:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
@@ -23,5 +25,110 @@ services:
       retries: 10
       start_period: 5s
 
+  # -------------------------------------------------------------------------
+  # Demonstration stack (profile: demo). The default Compose project
+  # (PostgreSQL only, used by CI and local development) is unchanged:
+  #   docker compose --env-file .env.demo --profile demo up -d --build
+  # All demo credentials are synthetic and local-only; see .env.demo.example
+  # and docs/demo/DEMO-ENVIRONMENT.md. Never use this stack with real data.
+  # -------------------------------------------------------------------------
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3.2
+    profiles: ["demo"]
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-demo-keycloak-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-demo-keycloak-admin-password}
+      KC_DB: dev-file
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME_URL: http://localhost:${KEYCLOAK_PORT:-8081}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8081}:8080"
+    volumes:
+      - opspilot-keycloak-data:/opt/keycloak/data
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'timeout 2 cat < /dev/null > /dev/tcp/127.0.0.1/9000'"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    profiles: ["demo"]
+    restart: unless-stopped
+    environment:
+      APP_NAME: ${APP_NAME:-UTS OpsPilot}
+      APP_ENV: development
+      APP_DEBUG: "false"
+      LOG_LEVEL: INFO
+      DATABASE_URL: postgresql+psycopg://opspilot_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env.demo}@db:5432/${POSTGRES_DB:-opspilot}
+      AUTH_DATABASE_URL: postgresql+psycopg://opspilot_auth_login:${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env.demo}@db:5432/${POSTGRES_DB:-opspilot}
+      OIDC_ISSUER: http://localhost:${KEYCLOAK_PORT:-8081}/realms/opspilot-demo
+      OIDC_CLIENT_ID: opspilot-demo
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-demo-oidc-client-secret-local-only}
+      OIDC_CALLBACK_URL: https://localhost:${NGINX_HTTPS_PORT:-8443}/api/v1/auth/oidc/callback
+      OIDC_SCOPES: openid profile email
+      OIDC_STATE_SECRET: ${OIDC_STATE_SECRET:-demo-oidc-state-secret-local-only-32b}
+      SESSION_CSRF_SECRET: ${SESSION_CSRF_SECRET:-demo-session-csrf-secret-local-only32b}
+      SESSION_COOKIE_SECURE: "true"
+      PUBLIC_WEB_ORIGIN: https://localhost:${NGINX_HTTPS_PORT:-8443}
+      TRUSTED_ORIGINS: https://localhost:${NGINX_HTTPS_PORT:-8443}
+    # The API resolves the configured localhost issuer from inside the demo
+    # network. host-gateway maps `localhost` to the host, where Keycloak is
+    # published on loopback, so discovery/token/JWKS use the exact public
+    # issuer the browser sees. The API port itself is not published.
+    extra_hosts:
+      - "localhost:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    profiles: ["demo"]
+    restart: unless-stopped
+    environment:
+      OPSPILOT_API_BASE_URL: http://api:8000
+      OPSPILOT_OIDC_ISSUER: http://localhost:${KEYCLOAK_PORT:-8081}/realms/opspilot-demo
+      OPSPILOT_PUBLIC_ORIGIN: https://localhost:${NGINX_HTTPS_PORT:-8443}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  nginx:
+    build:
+      context: ./infra/nginx
+      dockerfile: Dockerfile
+    profiles: ["demo"]
+    restart: unless-stopped
+    environment:
+      WEB_UPSTREAM: web:3000
+      API_UPSTREAM: api:8000
+      SERVER_NAME: localhost
+      TLS_CERT_NAME: dev.crt
+      TLS_KEY_NAME: dev.key
+    ports:
+      - "127.0.0.1:${NGINX_HTTP_PORT:-8080}:80"
+      - "127.0.0.1:${NGINX_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./infra/nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
 volumes:
   opspilot-postgres-data:
+  opspilot-keycloak-data:
