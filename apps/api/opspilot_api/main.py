@@ -5,14 +5,19 @@ from contextlib import asynccontextmanager
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from .auth import router as auth_router
 from .authz import TenantAuthorizationError
 from .config import get_settings
 from .health import router as health_router
+from .inventory import router as inventory_router
+from .inventory_store import InventoryConflict, InventoryNotFound, InventoryValidationError
 from .logging_config import configure_logging
 from .me import router as me_router
 from .oidc import OidcConfigurationError, OidcProvider
+from .organisations import router as organisations_router
+from .request_context import request_context_middleware
 
 
 @asynccontextmanager
@@ -32,21 +37,78 @@ async def lifespan(_: FastAPI):
 def create_app() -> FastAPI:
     """Build the application with routes and runtime metadata."""
     settings = get_settings()
+    # BE15-01: interactive docs and the OpenAPI schema describe the full API
+    # surface and are a development convenience, not a runtime feature.
+    # Outside development they are not registered at all (404), regardless
+    # of whether the API port is reachable directly.
+    docs_enabled = settings.app_env == "development"
     application = FastAPI(
         title=settings.app_name,
         debug=settings.app_debug,
         lifespan=lifespan,
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
     )
 
     @application.exception_handler(TenantAuthorizationError)
     async def _tenant_authorization_error(
         _request: Request, _exc: TenantAuthorizationError
     ) -> JSONResponse:
-        return JSONResponse(status_code=403, content={"detail": "Forbidden"})
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Forbidden"},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(InventoryNotFound)
+    async def _inventory_not_found(
+        _request: Request, _exc: InventoryNotFound
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "NOT_FOUND"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(InventoryConflict)
+    async def _inventory_conflict(
+        _request: Request, exc: InventoryConflict
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(InventoryValidationError)
+    async def _inventory_validation(
+        _request: Request, exc: InventoryValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(SQLAlchemyError)
+    async def _database_unavailable(
+        _request: Request, _exc: SQLAlchemyError
+    ) -> JSONResponse:
+        structlog.get_logger(__name__).warning("database_operation_failed")
+        return JSONResponse(
+            status_code=503,
+            content={"detail": {"code": "SERVICE_UNAVAILABLE"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    application.middleware("http")(request_context_middleware)
 
     application.include_router(health_router, prefix=settings.api_v1_prefix)
     application.include_router(auth_router, prefix=settings.api_v1_prefix)
     application.include_router(me_router, prefix=settings.api_v1_prefix)
+    application.include_router(organisations_router, prefix=settings.api_v1_prefix)
+    application.include_router(inventory_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

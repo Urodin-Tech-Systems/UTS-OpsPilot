@@ -99,7 +99,8 @@ Statuses use **PASS**, **FAIL**, **BLOCKED**, and **NOT VERIFIED**. PASS is limi
 | Web lint | `npm run lint` from `apps/web` | **PASS**. |
 | Web typecheck | `npm run typecheck` from `apps/web` | **PASS**. |
 | Web build | `npm run build` from `apps/web` | **PASS** — build succeeded with webpack cache warnings. |
-| npm audit | `npm audit` from `apps/web` | **PASS** — zero findings reported. |
+| npm audit | `npm audit` from `apps/web` | **PASS** — historical Release 0.1 result: zero findings at that time. The current Release 0.2A audit and the `cross-spawn`/`minimatch` remediation are recorded in the [security review package](../security/SECURITY-REVIEW-PACKAGE-R0.2A.md). |
+| Malformed OIDC/CSRF input hardening (local, 2026-12-09) | Backend targeted and full suites, Ruff, frontend lint/typecheck/unit/build, browser E2E and Nginx E2E | **PASS for the executed checks** — targeted `78 passed`; full `148 passed, 45 skipped`; Ruff clean; unit `17 passed`; build succeeded; browser `45 passed, 1 skipped`; Nginx gate passed. Implementation evidence only, recorded in the [security review package](../security/SECURITY-REVIEW-PACKAGE-R0.2A.md); independent QA/Security acceptance remains **NOT VERIFIED**. |
 | Startup locale warning | Startup logs | Warning observed; impact/disposition **NOT VERIFIED**. |
 | Auth/session/RBAC/organization workflows | Release scope | **NOT VERIFIED** — moved by MD to Release 0.2; outside R0.1 gate. |
 
@@ -127,7 +128,7 @@ Clarification: the supplied MD declaration confirms release completion/publicati
 
 ### Browser E2E evidence rule
 
-Browser E2E criteria (`WEB-01`, `WEB-02`, `PCP-WEB-01`, `PCP-WEB-02`) are satisfied only by executed browser evidence recorded as **PASS** with fixture IDs, command, and sanitized evidence path. **BLOCKED and NOT VERIFIED evidence can never be represented as PASS**, in any summary row, gate statement, or release note. The R0.1 browser criterion remains **BLOCKED** (computer-use URL policy), and no R0.2 browser E2E execution has occurred. Passing non-browser checks — HTTP 200 on the readiness proxy, `next build`, lint/typecheck/audit — do not cover the browser gate and must not be aggregated into it.
+Browser E2E criteria (`WEB-01`, `WEB-02`, `PCP-WEB-01`, `PCP-WEB-02`) are satisfied only by executed browser evidence recorded as **PASS** with fixture IDs, command, and sanitized evidence path. **BLOCKED and NOT VERIFIED evidence can never be represented as PASS**, in any summary row, gate statement, or release note. The R0.1 browser criterion remains **BLOCKED** (computer-use URL policy). A R0.2 browser E2E run occurred locally on 2026-12-06 (`43 passed`: 29 auth/tenant + 14 inventory, including desktop and mobile accessibility and `E2E-ERROR-002` database-outage recovery), and the same suite passed in CI run `47622254409` on commit `3860273` (`43 passed (1.9m)`). It retains only reviewed screenshots rather than a sanitized full evidence package, and QA has not accepted it. It is therefore not a `PASS` for `WEB-01`, `WEB-02`, `PCP-WEB-01` or `PCP-WEB-02`. Passing non-browser checks — HTTP 200 on the readiness proxy, `next build`, lint/typecheck/audit — do not cover the browser gate and must not be aggregated into it.
 
 ## Release 0.2 security acceptance matrix (planning baseline)
 
@@ -199,9 +200,25 @@ profile paths and validates the OIDC start redirect against the configured
 issuer. The opt-in identity/session suite (`29 passed`) and tenant RLS suite
 (`5 passed`) were also executed against disposable PostgreSQL containers on
 2026-11-30; they remain implementation evidence, not independent QA or release
-approval. Browser E2E evidence for `WEB-02` and `PCP-WEB-02` has **not** been
-executed; those remain future acceptance criteria requiring browser/proxy
-evidence against a working authenticated API.
+approval. Fresh database runs on 2026-12-06 after migration `0005` also passed:
+identity `32 passed`, tenant RLS `6 passed`, and inventory store `5 passed`
+including deterministic asset-write/site-archive serialisation in both
+directions. A local tenant browser run on 2026-12-06 exercised `WEB-01`/`WEB-02`
+flows and the Inventory Core UI (`43 passed`: 29 auth/tenant + 14 inventory,
+including `E2E-PROXY-001` for allowlist, spoofed headers, `Set-Cookie`
+preservation and CORS absence, and `E2E-ERROR-002` for a database outage with
+safe `503` responses and recovery). The same suite passed in CI run
+`47622254409` on `3860273` (`43 passed (1.9m)`), but QA has not accepted it.
+Reviewed screenshots are retained under `docs/quality/evidence/s3.4/`; full
+sanitized evidence, a sanitized evidence-retention decision and QA acceptance
+remain outstanding.
+Multiple simultaneous `Set-Cookie` headers are now exercised by
+`E2E-PROXY-003` (local 2026-12-09; CI run `48270423502` on `1849319`) and
+by a route-handler integration matrix covering zero, one and three cookies plus
+`Secure` and comma-bearing `Expires`. This closes the coverage gap but does not
+convert `WEB-02` to `PASS`; independent QA acceptance remains outstanding.
+`PCP-WEB-01`/`PCP-WEB-02` remain `NOT IMPLEMENTED / NOT VERIFIED`
+because no platform routes exist.
 
 **Proposed platform routes (design only; not implemented):** `GET /api/v1/platform/overview`; `GET|POST /api/v1/platform/organisations`; `GET /api/v1/platform/organisations/{organisation_id}`; `POST /api/v1/platform/organisations/{organisation_id}/status`; `GET|POST /api/v1/platform/staff`; `GET /api/v1/platform/roles`; `GET /api/v1/platform/entitlements`; `GET /api/v1/platform/audit`; `POST /api/v1/platform/support-grants`; `POST /api/v1/platform/support-grants/{grant_id}/approve`; `POST /api/v1/platform/support-grants/{grant_id}/revoke`; `GET /api/v1/platform/integrations`; `GET /api/v1/platform/feature-flags`; `GET /api/v1/platform/operations`.
 

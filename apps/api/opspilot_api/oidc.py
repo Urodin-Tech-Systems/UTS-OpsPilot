@@ -43,6 +43,7 @@ ALLOWED_SIGNING_ALGORITHMS = frozenset(
 
 _DISCOVERY_CACHE_SECONDS = 300
 _CLAIM_LEEWAY_SECONDS = 60
+_REQUIRED_PKCE_METHOD = "S256"
 
 
 class OidcError(Exception):
@@ -72,6 +73,7 @@ class ProviderMetadata:
     token_endpoint: str
     jwks_uri: str
     id_token_signing_alg_values_supported: tuple[str, ...]
+    code_challenge_methods_supported: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -163,12 +165,28 @@ class OidcProvider:
         if not permitted:
             raise OidcDiscoveryError("issuer offers no permitted signing algorithm")
 
+        # OpsPilot always sends a PKCE S256 challenge. A provider that does not
+        # advertise S256 cannot be trusted to honour it, and downgrading to
+        # ``plain`` would defeat the protection, so discovery fails closed.
+        advertised_methods = document.get("code_challenge_methods_supported")
+        if not isinstance(advertised_methods, list) or not advertised_methods:
+            raise OidcDiscoveryError(
+                "discovery metadata does not advertise PKCE S256 support"
+            )
+        if not all(isinstance(method, str) for method in advertised_methods):
+            raise OidcDiscoveryError(
+                "discovery metadata contains malformed PKCE methods"
+            )
+        if _REQUIRED_PKCE_METHOD not in advertised_methods:
+            raise OidcDiscoveryError("issuer does not advertise PKCE S256 support")
+
         metadata = ProviderMetadata(
             issuer=self.issuer,
             authorization_endpoint=authorization_endpoint,
             token_endpoint=token_endpoint,
             jwks_uri=jwks_uri,
             id_token_signing_alg_values_supported=permitted,
+            code_challenge_methods_supported=tuple(advertised_methods),
         )
         self._metadata = metadata
         self._metadata_fetched_at = now
@@ -180,6 +198,10 @@ class OidcProvider:
         transaction: OidcTransactionSecrets,
     ) -> str:
         """Build the redirect URL for the configured trusted issuer."""
+        if _REQUIRED_PKCE_METHOD not in metadata.code_challenge_methods_supported:
+            # Defence in depth: never emit an authorization request for metadata
+            # that was not validated for S256 support.
+            raise OidcDiscoveryError("issuer does not advertise PKCE S256 support")
         parts = urlsplit(metadata.authorization_endpoint)
         query = dict(parse_qsl(parts.query, keep_blank_values=True))
         query.update(
@@ -297,7 +319,15 @@ class OidcProvider:
             raise OidcValidationError("ID token subject is missing")
 
         nonce = claims.get("nonce")
-        if not isinstance(nonce, str) or not hmac.compare_digest(nonce, expected_nonce):
+        # hmac.compare_digest raises TypeError for non-ASCII str arguments.
+        # Reject a non-ASCII nonce claim before comparing, so a malformed
+        # signed token fails closed as OidcValidationError instead of a 500
+        # (same guard as verify_csrf_token in security.py).
+        if (
+            not isinstance(nonce, str)
+            or not nonce.isascii()
+            or not hmac.compare_digest(nonce, expected_nonce)
+        ):
             raise OidcValidationError("ID token nonce is invalid")
 
         issuer = claims.get("iss")

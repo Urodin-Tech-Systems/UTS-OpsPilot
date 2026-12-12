@@ -1,6 +1,6 @@
 # Identity and access architecture
 
-**Status:** Technical baseline selected for non-production implementation under AI Operations Director delegation (MD, 2026-11-26); provider selection remains pending. The Managing Director has approved the Platform Control Plane as a first-class Release 0.2 component (ADR-006); this document now reconciles platform, organisation, and future MSP authority. The uncommitted worktree implements the identity/session boundary described below; migrations `0003_identity_session_foundation.sql` and `0004_oidc_transaction_store.sql` are present but remain **unapproved** until independent review. The superseded draft `0003_identity_control_plane.sql` is archived unapproved and is not executed. Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**; its findings are reviewer opinions, not implementation facts, and confer no approval.  
+**Status:** Technical baseline selected for non-production implementation under AI Operations Director delegation (MD, 2026-11-26); provider selection remains pending. The Managing Director has approved the Platform Control Plane as a first-class Release 0.2 component (ADR-006); this document now reconciles platform, organisation, and future MSP authority. The identity/session boundary described below is committed on `release/0.2a-verification` (PR #1, draft); migrations `0003_identity_session_foundation.sql`, `0004_oidc_transaction_store.sql` and `0006_oidc_browser_binding.sql` remain **unapproved** until independent review. The superseded draft `0003_identity_control_plane.sql` is archived unapproved and is not executed. Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**; its findings are reviewer opinions, not implementation facts, and confer no approval.
 **Date:** 2026-11-26  
 **Scope:** OIDC, browser sessions, local accounts and memberships, platform versus organisation RBAC, PostgreSQL tenant context, and audit for the Next.js + FastAPI + PostgreSQL modular monolith.
 
@@ -19,7 +19,7 @@ The MD delegated technical architecture decisions for this phase to the AI Opera
 - ADR-001 accepts a Next.js frontend, one FastAPI modular monolith, and PostgreSQL. Avoid a separate authentication service absent demonstrated need.
 - ADR-002 says FastAPI validates credentials and constructs a trusted principal; it resolves active organization membership, applies server-side RBAC, and derives tenant scope. A client tenant identifier is only a selector. Cross-organization support must be explicit and audited.
 - FastAPI now implements the authentication/session boundary: provider-neutral OIDC Authorization Code + PKCE S256, PostgreSQL-backed opaque sessions, CSRF and Origin validation, logout, `/api/v1/me`, and `/api/v1/me/organisations`. OIDC login remains disabled until issuer and client configuration is supplied.
-- Migrations `0003_identity_session_foundation` and `0004_oidc_transaction_store` add the `auth` schema, issuer/subject identity links, account-bound sessions, global audit events, and one-time OIDC transaction storage. Runtime roles cannot read auth tables directly; they execute only reviewed `auth.*` functions.
+- Migrations `0003_identity_session_foundation` and `0004_oidc_transaction_store` add the `auth` schema, issuer/subject identity links, account-bound sessions, global audit events, and one-time OIDC transaction storage. Migration `0006_oidc_browser_binding` binds each transaction to the browser that started it (SEC-01). Runtime roles cannot read auth tables directly; they execute only reviewed `auth.*` functions.
 - FastAPI establishes tenant context only after session validation, verified account resolution, active membership, and a permission check. `set_tenant_context(session, tenant_id)` still accepts any UUID and transaction-local GUCs remain caller-settable; RLS is defence in depth, not authentication.
 - `organisation_members` now carries a nullable `account_id` linked to `auth.accounts`. Email is not an identity key and is never used for automatic linking.
 - Authenticated tenant operations are implemented for account profile and organisation discovery. Broader tenant workflows, platform administration, and MSP authority remain deferred.
@@ -30,8 +30,8 @@ The MD delegated technical architecture decisions for this phase to the AI Opera
 
 | Route | Behaviour |
 |---|---|
-| `GET /api/v1/auth/oidc/start` | Generates state, nonce, and PKCE S256 values; persists a one-time transaction; redirects only to the configured issuer. |
-| `GET /api/v1/auth/oidc/callback` | Consumes the transaction, redeems the code, validates the ID token, resolves `(issuer, subject)`, creates a session, and sets the cookie. |
+| `GET /api/v1/auth/oidc/start` | Generates state, nonce, PKCE S256 values, and a browser-binding secret; persists a one-time transaction and sets the binding as a short-lived cookie; redirects only to the configured issuer. |
+| `GET /api/v1/auth/oidc/callback` | Consumes the transaction only when state **and** browser binding match, redeems the code, validates the ID token, resolves `(issuer, subject)`, creates a session, and sets the cookie. |
 | `GET /api/v1/auth/session` | Returns `authenticated`, safe account/session timestamps, and the session-bound CSRF token; never the raw token or digest. |
 | `POST /api/v1/auth/logout` | Requires Origin and CSRF validation when authenticated, revokes the server session, and clears the cookie. Repeated calls are safe. |
 | `GET /api/v1/me` | Returns safe profile metadata for the verified account only. |
@@ -42,20 +42,29 @@ The MD delegated technical architecture decisions for this phase to the AI Opera
 The issuer, client ID, client secret, callback URI, scopes, and discovery URL
 are configuration only; no request value is accepted as an issuer or discovery
 URL. Discovery must return the exact configured issuer. Only asymmetric
-signing algorithms are accepted. The ID token signature, issuer, audience,
-authorized party, expiry, issued-at time, subject, and nonce are validated
-against the issuer JWKS with a bounded cache and one forced refresh for key
-rotation. Login stays disabled unless all required OIDC settings are present;
-production rejects HTTP issuer, callback, or web origins and insecure cookies.
+signing algorithms are accepted. Discovery must also advertise `S256` in
+`code_challenge_methods_supported`; a missing, malformed or non-S256 value
+fails closed before any authorization redirect and is never downgraded to
+`plain`. The ID token signature, issuer, audience, authorized party, expiry,
+issued-at time, subject, and nonce are validated against the issuer JWKS with a
+bounded cache and one forced refresh for key rotation. Login stays disabled
+unless all required OIDC settings are present; production rejects HTTP issuer,
+callback, or web origins and insecure cookies.
 
 ### OIDC transaction persistence
 
-`auth.oidc_transactions` stores a SHA-256 digest of `state`, the expected
-`nonce`, an AES-GCM ciphertext of the PKCE verifier, a safe local return path,
-a request ID, and database-derived timestamps. `auth.create_oidc_transaction`
-sets a 10-minute expiry. `auth.consume_oidc_transaction` performs an atomic
-conditional update, so concurrent workers, restarts, replayed state, consumed
-transactions, and expired transactions all fail closed.
+`auth.oidc_transactions` stores SHA-256 digests of `state` and the browser
+binding, the expected `nonce`, an AES-GCM ciphertext of the PKCE verifier, a safe
+local return path, a request ID, and database-derived timestamps.
+`auth.create_oidc_transaction` sets a 10-minute expiry. The binding value is a
+256-bit CSPRNG secret returned only to the initiating browser as an `HttpOnly`,
+`Secure` outside local HTTP, `SameSite=Lax` cookie scoped to the callback
+directory; a `__Secure-` prefix is used outside development.
+`auth.consume_oidc_transaction` performs an atomic conditional update that
+requires both digests, so concurrent workers, restarts, missing or mismatched
+bindings, replayed state, consumed transactions, and expired transactions all
+fail closed. A mismatched binding consumes nothing, so an injected callback
+cannot burn the legitimate login.
 
 ### Session lifecycle
 
@@ -111,11 +120,34 @@ migration `0004`. See [local setup](../setup/README.md).
 - No production identity provider is selected, registered, or deployed.
 - No platform-administrator, MSP, billing, invitation, or self-service
   organisation capability is included.
-- Session rotation exists in the database and auth store but no renewal route
-  is exposed in this slice; login creates a new session.
-- Expired OIDC transaction rows are retained; a future retention/cleanup job is
-  required before production.
-- Browser end-to-end login and the Next.js proxy remain non-browser-verified.
+- Session rotation exists in the database, auth store and `POST
+  /api/v1/auth/renew`; it remains subject to independent review.
+- Expired OIDC transaction rows are pruned in bounded batches (100 rows per
+  new transaction) by migration `0007_oidc_transaction_retention`, which also
+  adds an `expires_at` index and a delete policy restricted to already-expired
+  rows for the function owner. There is no separate scheduler; cleanup happens
+  only when a login starts, so an idle instance keeps expired rows until the
+  next login or an operator-run cleanup. A production housekeeping schedule and
+  retention period remain owner decisions.
+- Browser end-to-end login through the Next.js proxy is exercised by the
+  deterministic-stub Playwright suite but remains subject to independent QA
+  acceptance.
+- The callback rejects malformed (non-ASCII, non-printable or oversized) state
+  and binding values before hashing so they fail closed. Nginx applies a
+  dedicated, configurable per-source limit (default `2r/m`, burst `20`) to
+  exactly `GET /api/v1/auth/oidc/start` and returns `429`. The limit is
+  per-instance and in-memory, so it is not a distributed limiter and its values
+  are not load-tested; tuning remains an operational decision.
+- Nginx overwrites any client `X-Request-ID` with its own request ID; the
+  Next.js proxy validates or generates one, FastAPI validates it and echoes it,
+  and structured request logs carry it. The access logs record the normalized
+  path (`$uri`) and not the raw request target, and the Uvicorn access logger is
+  disabled, so the OIDC callback's `code` and `state` query values are not
+  written by the access logs to disk or stdout. Residual (SEC-OC-03,
+  suspected): the global Nginx `error_log` at `warn` may embed the request
+  line, including a query string, on upstream errors; the sentinel gate
+  probes successful requests only. Independent security review must
+  disposition this residual.
 - Tenant GUCs remain forgeable by arbitrary SQL under the tenant runtime
   credential; the residual is accepted only for Release 0.2A non-production
   implementation.
@@ -137,8 +169,8 @@ flowchart LR
   F --> A[Security/domain audit events]
 ```
 
-1. Browser starts sign-in at FastAPI. FastAPI creates transaction-specific `state`, `nonce`, and PKCE `S256` verifier/challenge values and stores one-time flow state server-side. It redirects to a configured, allowlisted issuer with an exact registered callback URI. No user-supplied issuer/discovery URL is accepted.
-2. Provider returns an authorization code to FastAPI. FastAPI checks one-time state, redeems the code server-side, and validates the OIDC response: signature and permitted algorithm, exact issuer, client audience/authorized party as applicable, expiry/not-before, nonce, and code/PKCE binding. Use a maintained library, pinned issuer configuration, safe JWKS caching/rotation, HTTPS, and no implicit flow.
+1. Browser starts sign-in at FastAPI. FastAPI creates transaction-specific `state`, `nonce`, PKCE `S256` verifier/challenge values, and a 256-bit browser binding, then stores only the state and binding digests plus one-time flow state server-side. It returns the binding in a short-lived, host-only, `HttpOnly`, `SameSite=Lax` cookie scoped to the callback path and redirects to a configured, allowlisted issuer with an exact registered callback URI. No user-supplied issuer/discovery URL is accepted.
+2. Provider returns an authorization code to FastAPI. FastAPI consumes the one-time transaction only when the callback state and browser-binding cookie both match, then redeems the code server-side and validates the OIDC response: signature and permitted algorithm, exact issuer, client audience/authorized party as applicable, expiry/not-before, nonce, and code/PKCE binding. A missing, mismatched, expired, or replayed binding fails closed without consuming the legitimate transaction. Use a maintained library, pinned issuer configuration, safe JWKS caching/rotation, HTTPS, and no implicit flow.
 3. From the verified `(issuer, subject)`, FastAPI resolves an existing local account mapping or follows an explicitly approved provisioning path. `(iss, sub)` is the stable external identity key; email, display name, groups, and organization claims are mutable attributes, never account keys or grants. Do not automatically link by email. Linking requires proof of both identities or an audited administrative action.
 4. FastAPI creates a cryptographically random opaque session identifier, stores only its hash and bounded metadata in PostgreSQL, and returns it as a `Secure`, `HttpOnly`, host-only, `SameSite=Lax` cookie (`__Host-` prefix where deployable; `Path=/`, no `Domain`). The callback response redirects to a safe local UI route. Provider and API tokens are never exposed to browser JavaScript or stored in browser storage.
 5. Browser calls same-origin `/api/v1/*`. Next.js proxy passes the cookie and request through without creating identity headers, changing authorization, or making tenant decisions. FastAPI hashes and validates the session, expiry, revocation, and account status; it constructs the trusted principal. Direct calls to FastAPI require the same valid session and authorization. UI route gating is only user experience.
@@ -288,7 +320,7 @@ Platform administrators must not automatically receive unrestricted access to cu
 
 The superseded draft `0003_identity_control_plane.sql` is archived at `docs/architecture/archive/0003_identity_control_plane.unapproved.sql`; it is **not approved and must not be executed**. Its confirmed defects are recorded in the [Release 0.2A closure](RELEASE-0.2A-ARCHITECTURE-CLOSURE.md): forgeable custom GUCs; a second permissive self-select policy combined with the existing `ALL` policies; removal of the tenant audit path without a replacement; existing RLS tests invalidated; an init-only login role dependency; a cluster-level role created by a database migration; incomplete session rotation/CSRF storage; caller-supplied session time; no platform schema, routes, or permissions.
 
-The current migrations are `0003_identity_session_foundation.sql` and `0004_oidc_transaction_store.sql`. They implement the `auth` schema, digest-only sessions, one-time OIDC transactions, RLS/FORCE RLS, dedicated function owners, and server-derived expiry, and they pass the opt-in disposable-PostgreSQL suite. They remain unapproved until the independent review gate in §"Approval requirements" is recorded.
+The current migrations are `0003_identity_session_foundation.sql`, `0004_oidc_transaction_store.sql` and `0006_oidc_browser_binding.sql`. They implement the `auth` schema, digest-only sessions, one-time browser-bound OIDC transactions, RLS/FORCE RLS, dedicated function owners, and server-derived expiry, and they pass the opt-in disposable-PostgreSQL suite. They remain unapproved until the independent review gate in §"Approval requirements" is recorded.
 
 ### Identity resolver: documented contract versus current SQL implementation
 
@@ -318,7 +350,7 @@ Consequences recorded here:
 
 ## Release 0.2A architecture closure proposal
 
-**Status:** Proposed for independent review and Managing Director approval. Design only; no migration or application code is authorized.
+**Status:** Proposed for independent review and Managing Director approval. The boundary is committed on `release/0.2a-verification` (PR #1, draft; migration `0003_identity_session_foundation.sql` and the auth module) but remains **unapproved**; no additional migration or application code is authorized.
 
 ### Identity resolution recommendation
 

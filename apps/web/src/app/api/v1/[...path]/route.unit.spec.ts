@@ -1,0 +1,157 @@
+import { expect, test } from "@playwright/test";
+import { NextRequest } from "next/server";
+
+// The route module reads its upstream base URL at import time. Point it at an
+// unroutable host because every request is served by the stubbed fetch below.
+process.env.OPSPILOT_API_BASE_URL = "http://upstream.invalid";
+
+const originalFetch = globalThis.fetch;
+
+const SESSION_COOKIE =
+  "opspilot_session=session-token; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax";
+const BINDING_COOKIE =
+  'opspilot_oidc_binding=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/api/v1/auth/oidc; ' +
+  "Max-Age=0; HttpOnly; Secure; SameSite=Lax";
+const THEME_COOKIE = "theme=dark; Path=/settings; Max-Age=60; SameSite=Strict";
+
+function upstreamResponse(
+  cookies: string[] | null,
+  extraHeaders: Record<string, string> = {},
+): Response {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(extraHeaders)) {
+    headers.set(name, value);
+  }
+  for (const cookie of cookies ?? []) {
+    headers.append("set-cookie", cookie);
+  }
+  return new Response(null, { status: 200, headers });
+}
+
+async function proxyGetWithUpstreamHeaders(
+  cookies: string[] | null,
+  extraHeaders: Record<string, string> = {},
+  requestHeaders: Record<string, string> = {},
+): Promise<{ response: Response; upstream: Headers }> {
+  let upstream: Headers | null = null;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    upstream = new Headers(init?.headers);
+    return upstreamResponse(cookies, extraHeaders);
+  }) as unknown as typeof fetch;
+  try {
+    const { GET } = await import("./route");
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/v1/auth/session", {
+        headers: requestHeaders,
+      }),
+      {
+        params: Promise.resolve({ path: ["auth", "session"] }),
+      },
+    );
+    return { response, upstream: upstream ?? new Headers() };
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+async function proxyGet(
+  cookies: string[] | null,
+  extraHeaders: Record<string, string> = {},
+  requestHeaders: Record<string, string> = {},
+): Promise<Response> {
+  return (await proxyGetWithUpstreamHeaders(cookies, extraHeaders, requestHeaders))
+    .response;
+}
+
+test.afterAll(() => {
+  globalThis.fetch = originalFetch;
+});
+
+test.describe("proxy Set-Cookie forwarding", () => {
+  test("forwards multiple independent cookies without combining or dropping", async () => {
+    const response = await proxyGet([
+      SESSION_COOKIE,
+      BINDING_COOKIE,
+      THEME_COOKIE,
+    ]);
+
+    const forwarded = response.headers.getSetCookie();
+    expect(forwarded).toHaveLength(3);
+    // Byte-for-byte preservation proves attributes, paths, expiry dates and
+    // the comma inside Expires survive instead of being re-serialised.
+    expect(forwarded).toEqual([SESSION_COOKIE, BINDING_COOKIE, THEME_COOKIE]);
+    expect(forwarded[0]).not.toContain("opspilot_oidc_binding");
+    expect(forwarded[1]).not.toContain("opspilot_session");
+    expect(forwarded[2]).not.toContain("opspilot_session");
+  });
+
+  test("preserves a single cookie unchanged", async () => {
+    const response = await proxyGet([BINDING_COOKIE]);
+    expect(response.headers.getSetCookie()).toEqual([BINDING_COOKIE]);
+  });
+
+  test("forwards no cookie header when the upstream sends none", async () => {
+    const response = await proxyGet(null);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  test("copies only allowlisted upstream response headers", async () => {
+    const response = await proxyGet([SESSION_COOKIE], {
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "x-request-id": "req-1",
+      authorization: "Bearer upstream-secret",
+      "x-upstream-internal": "leak",
+      "www-authenticate": "Basic",
+      "access-control-allow-origin": "*",
+    });
+
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-request-id")).toBe("req-1");
+    expect(response.headers.get("authorization")).toBeNull();
+    expect(response.headers.get("x-upstream-internal")).toBeNull();
+    expect(response.headers.get("www-authenticate")).toBeNull();
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+    expect(response.headers.getSetCookie()).toEqual([SESSION_COOKIE]);
+  });
+});
+
+test.describe("proxy request correlation", () => {
+  test("forwards a well-formed request ID to the API", async () => {
+    const { response, upstream } = await proxyGetWithUpstreamHeaders(
+      null,
+      {},
+      { "x-request-id": "trace-abc.123:span-4" },
+    );
+
+    expect(upstream.get("x-request-id")).toBe("trace-abc.123:span-4");
+    expect(response.headers.get("x-request-id")).toBe("trace-abc.123:span-4");
+  });
+
+  test("replaces a malformed request ID instead of forwarding it", async () => {
+    const { response, upstream } = await proxyGetWithUpstreamHeaders(
+      null,
+      {},
+      { "x-request-id": "bad value\n" },
+    );
+
+    const forwarded = upstream.get("x-request-id");
+    expect(forwarded).toMatch(/^[0-9a-f]{32}$/);
+    expect(forwarded).not.toContain("bad value");
+    expect(response.headers.get("x-request-id")).toBe(forwarded);
+  });
+
+  test("generates a request ID when the client sends none", async () => {
+    const { response, upstream } = await proxyGetWithUpstreamHeaders(null, {});
+
+    const forwarded = upstream.get("x-request-id");
+    expect(forwarded).toMatch(/^[0-9a-f]{32}$/);
+    expect(response.headers.get("x-request-id")).toBe(forwarded);
+  });
+
+  test("keeps the generated ID even if the upstream omits it", async () => {
+    const { response } = await proxyGetWithUpstreamHeaders(null, {});
+    expect(response.headers.get("x-request-id")).toMatch(/^[0-9a-f]{32}$/);
+  });
+});

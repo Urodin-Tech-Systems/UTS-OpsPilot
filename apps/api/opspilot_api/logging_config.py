@@ -27,6 +27,12 @@ def configure_logging(level: str) -> None:
         level=level.upper(),
         force=True,
     )
+    # Uvicorn's default access log records the full request target, including
+    # the query string. The OIDC callback carries a short-lived authorization
+    # code and state there, so the server access log must not duplicate it.
+    # request_context.py already emits one path-only access record per request.
+    logging.getLogger("uvicorn.access").disabled = True
+
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,

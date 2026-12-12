@@ -1,9 +1,10 @@
 # Sprint 3 plan
 
-- **Status:** `PROPOSED / NOT APPROVED`.
-- **Date:** 2026-12-01
-- **Baseline:** `ba3f19835e98947b9600e5f654bf0f71057388fa` plus the
-  documentation/CI worktree changes from 2026-12-01.
+- **Status:** `IN PROGRESS / NOT APPROVED`.
+- **Date:** 2026-12-07 (original plan 2026-12-01).
+- **Baseline:** S3.0 committed at `bfedb22b50770ae25db0de9a91fc002aca1cef89`
+  on `main`; S3.1-S3.4 are committed on `release/0.2a-verification` at
+  `3860273` (pull request #1, still draft).
 - **Release effect:** Release 0.2A remains **NOT READY**. This plan sequences
   work; it does not approve any gate.
 
@@ -23,28 +24,43 @@ ready. The plan is deliberately gate-first:
 
 | Item | State |
 |---|---|
-| Branch/base | `main` at `ba3f198`; documentation/CI changes uncommitted in the worktree. |
+| Branch/base | `main` at `bfedb22`; S3.1-S3.4 committed on `release/0.2a-verification` (`3860273`), PR #1 draft. |
 | Identity/session implementation | Present, non-production only; unapproved. |
-| Session rotation API | **NOT IMPLEMENTED** (`AuthStore.rotate_session` exists; no renewal route). |
-| Tenant authorization wiring | **NOT IMPLEMENTED** on a real operational route. |
-| Route-to-permission register | **INCOMPLETE**. |
-| Browser E2E | **BLOCKED / NOT EXECUTED**; plan exists. |
-| Inventory Core | **PROPOSED** design only; no code, migration or UI. |
-| CI | Workflow present; first remote run pending. |
+| Session rotation API | **COMMITTED + CI EVIDENCE / REVIEW OPEN**; `POST /api/v1/auth/renew`, API tests and browser rotation test pass locally and in CI run `47622254409`. |
+| Tenant authorization wiring | **COMMITTED + CI EVIDENCE / REVIEW OPEN**; `GET /api/v1/organisations/{organisation_id}/inventory/access` uses `authorize_organisation()` and is covered by API and browser tests. |
+| Route-to-permission register | **COMMITTED / PENDING REVIEW**; see [ROUTE-PERMISSION-REGISTER.md](../quality/ROUTE-PERMISSION-REGISTER.md). |
+| Browser E2E | **COMMITTED + CI EVIDENCE; QA REVIEW OPEN**; Playwright harness and OIDC stub; `43 passed (1.9m)` in CI run `47622254409` (29 auth/tenant + 14 inventory), including `E2E-ERROR-002`. |
+| Inventory Core DB/API | **COMMITTED + CI EVIDENCE; REVIEW OPEN**; migration, store and routes pass local and CI tests. |
+| Inventory Core UI (S3.4) | **COMMITTED + CI EVIDENCE; REVIEW OPEN**; organisation inventory page, forms, read-only/denied states and 14 browser tests across 13 IDs; reviewed screenshots in `docs/quality/evidence/s3.4/`. |
+| Deployment/proxy foundation | **COMMITTED (LOCAL EVIDENCE)**; Nginx local proxy, TLS and docs. Production hosting `NOT IMPLEMENTED`. |
+| CI | Run `47622254409` passed all three jobs on `3860273`; branch protection remains open. |
 | Independent review | Security, Database, Backend/API and QA closure remain open. |
 
-Historical executed evidence (not rerun by the documentation/CI task): default
-backend suite `78 passed, 34 skipped`; identity database suite `29 passed`;
-tenant RLS suite `5 passed` (2026-11-30). See
+Fresh local evidence on 2026-12-06 against the S3.1/S3.2/S3.3/S3.4 worktree
+plus remediation (now committed): default backend suite `118 passed, 43
+skipped`;
+inventory API and constraint mapping `22 passed`; inventory store/DB `5 passed`
+(including both deterministic site-lock serialisation tests);
+tenant RLS suite `6 passed`; identity database suite `32 passed`; browser E2E
+`43 passed` (29 auth/tenant + 14 inventory, including `E2E-ERROR-002`); backend
+lint and frontend lint/typecheck/build passed. Nginx local `nginx -t` passed and
+health/readiness returned `200`. The E2E runner now pins
+`ghcr.io/astral-sh/uv:python3.13-bookworm-slim`, waits on real database
+queries and fails the run with container logs on error. The CI `Browser E2E
+checks` job ran green on 2026-12-06 (run `47622254409`, `43 passed (1.9m)`).
+Historical 2026-11-30
+evidence remains `78 passed, 34 skipped`, `29 passed` and `5 passed`. See
 [QA-001](../quality/QA-001-test-strategy.md) and the
-[gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
+[gate reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md). These
+are local and CI results for an unreviewed implementation, not independent
+review or release approval.
 
 ## 3. Increment order
 
-### Phase S3.0 - Documentation and CI foundation (this task)
+### Phase S3.0 - Documentation and CI foundation (S3.0 baseline)
 
-**Status:** documentation and CI files present in the worktree; verification and
-review pending. No application code or migration was changed.
+**Status:** committed and pushed as `bfedb22`; CI run `46661290922` passed both
+backend and frontend jobs. Branch protection/review settings remain open.
 
 Scope:
 
@@ -69,7 +85,8 @@ review.
 
 ### Phase S3.1 - Identity/session gate closure
 
-**Status:** blocked on decisions and review; not started.
+**Status:** local implementation complete for S3.1-A/B/C and the evidence rerun;
+commit, fresh CI and independent review remain open.
 
 Work packages:
 
@@ -90,6 +107,11 @@ Work packages:
 5. **S3.1-E Evidence rerun** - rerun the backend, identity, RLS and frontend
    checks on the commit under review; record commands and sanitized evidence.
 
+Completed locally on 2026-12-02 (uncommitted): renewal route and tests; tenant
+authorization route and tests; updated route register; backend default suite,
+identity database suite, tenant RLS suite, lint/typecheck and browser E2E all
+passed. Fresh CI, sanitized evidence and independent review are still required.
+
 Exit criteria:
 
 - rotation is exposed and tested, or is explicitly deferred by the accountable
@@ -104,18 +126,18 @@ Exit criteria:
 
 ### Phase S3.2 - Browser E2E foundation
 
-**Status:** proposed; can begin for existing flows once tooling is approved.
+**Status:** local harness implemented; `43 passed` on 2026-12-06 (29 auth/tenant
++ 14 inventory). Commit, CI, sanitized evidence retention and QA review remain
+open.
 
 Work packages:
 
-1. Approve Playwright (or an alternative) and add dependencies/scripts in a
-   reviewed change.
-2. Implement the test-only OIDC fixture and synthetic seed/cleanup.
-3. Implement current-flow scenarios: unauthenticated state, successful login,
-   callback failures, logout/back replay, no-membership state, API unavailable,
-   CSRF/Origin rejection.
-4. Add rotation scenarios only after S3.1-A exists.
-5. Run twice for determinism, sanitize evidence and submit for QA review.
+1. `[x]` Add Playwright/axe dependencies, scripts and configuration.
+2. `[x]` Implement the test-only OIDC fixture and synthetic seed/cleanup.
+3. `[x]` Implement current-flow scenarios.
+4. `[x]` Add rotation and tenant-route scenarios after S3.1-A/B existed.
+5. `[~]` Run twice for determinism (done); sanitize evidence and submit for QA
+   review (outstanding).
 
 Exit criteria:
 
@@ -126,7 +148,11 @@ Exit criteria:
 
 ### Phase S3.3 - Inventory Core database and API
 
-**Status:** not started; blocked on S3.1 and approval of the remaining Inventory fields, lifecycle and audit details.
+**Status:** `IMPLEMENTED / LOCAL EVIDENCE / UNCOMMITTED; REVIEW OPEN`. Work
+proceeded on the uncommitted S3.1/S3.2 worktree (extended by S3.4) under the
+MD-approved permission
+matrix. Independent Database/Backend/Security/QA review, fresh CI and the
+remaining field/lifecycle/audit approvals are still open.
 
 Prerequisites:
 
@@ -138,16 +164,16 @@ Prerequisites:
 
 Work packages:
 
-1. Reviewed migration for sites/assets, constraints, indexes, forced RLS and
-   least-privilege grants (suggested number `0005`, not created).
-2. Repository/service layer using parameterized SQL and a single transaction
-   boundary.
-3. API routes with `inventory.read/write/manage`, CSRF/Origin, tenant selector
-   validation and the error contract in the
-   [Inventory design](INVENTORY-CORE-DESIGN.md).
-4. Audit events and fail-closed behaviour for sensitive mutations.
-5. API/database tests for auth, RBAC, tenant isolation, RLS, archive invariants,
-   validation and audit.
+1. `[x]` Migration `0005_inventory_core.sql` for sites/assets, constraints,
+   indexes, forced RLS and least-privilege grants (review open).
+2. `[x]` Store/service layer using parameterized SQL and a single transaction
+   boundary (`inventory_store.py`).
+3. `[x]` API routes with `inventory.read/write/manage`, CSRF/Origin, tenant
+   selector validation and the error contract (`inventory.py`).
+4. `[x]` Audit events and fail-closed behaviour for sensitive mutations.
+5. `[x]` API/database tests for auth, RBAC, tenant isolation, RLS, archive
+   invariants, validation and audit.
+6. `[ ]` Independent database/backend/security review and CI evidence.
 
 Exit criteria:
 
@@ -159,16 +185,20 @@ Exit criteria:
 
 ### Phase S3.4 - Inventory Core web experience
 
-**Status:** not started; blocked on S3.3.
+**Status:** `IMPLEMENTED / LOCAL EVIDENCE / UNCOMMITTED; REVIEW OPEN`. The
+organisation inventory page, permission-aware controls, read-only/denied states
+and browser coverage exist locally. S3.3 review, commit, fresh CI and independent
+QA review remain open.
 
 Work packages:
 
-1. Approved organisation inventory page and navigation entry.
-2. Loading, empty, denied, error/retry and read-only states.
-3. Create/edit and archive/restore flows with permission-aware controls and
+1. `[x]` Approved organisation inventory page and navigation entry.
+2. `[x]` Loading, empty, denied, error/retry and read-only states.
+3. `[x]` Create/edit and archive/restore flows with permission-aware controls and
    server-confirmed state.
-4. Keyboard/accessibility checks.
-5. Browser E2E for member/admin/viewer and tenant-boundary cases.
+4. `[x]` Keyboard/accessibility checks (desktop and 390x844 mobile).
+5. `[x]` Browser E2E for member/admin/owner/viewer and tenant-boundary cases
+   (`apps/web/e2e/inventory.spec.ts`, 14 passed locally).
 
 Exit criteria:
 
@@ -217,21 +247,24 @@ S3.1 Identity/session gate closure ---- S3.2 Browser E2E foundation
                  S3.5 Review and disposition
 ```
 
-S3.2 can start in parallel only for flows that do not require S3.1-A/B. Browser
-evidence for rotation and tenant authorization is blocked until those routes
-exist.
+S3.2 now covers the rotation and tenant-authorization flows because S3.1-A/B
+are committed on the release branch. The evidence is local and CI, not
+independent review.
 
 ## 5. Now-unblocked versus gate-blocked work
 
 | Work | Status | Reason |
 |---|---|---|
 | Documentation index, gate reconciliation, command catalogue | **Unblocked, present** | Documentation only. |
-| CI workflow | **Unblocked, unverified** | Uses disposable services; first remote run pending. |
-| Browser E2E plan | **Unblocked, proposed** | Planning only. |
-| Inventory design correction | **Unblocked, proposed** | Design only; no schema/code. |
-| Inventory schema/API/UI | **Blocked** | Permission approval, S3.1 route wiring, route register and DB review. |
-| Session renewal route | **Blocked pending approval** | Changes security behaviour; requires review and tests. |
-| Tenant authorization route | **Blocked pending approval** | Changes protected-route surface; requires route register and tests. |
+| CI workflow | **CI VERIFIED (`3860273`)** | Run `47622254409` passed all three jobs on `3860273`; branch protection/review settings remain open. |
+| Browser E2E harness | **Committed, CI-verified** | Playwright + OIDC stub; `43 passed (1.9m)` in CI (29 auth/tenant + 14 inventory); QA review open. |
+| Inventory design and implementation | **Committed, CI-verified** | Migration `0005`, store/API, tests and the S3.4 UI exist and pass local/CI checks; independent Database/Backend/Security/QA review open. |
+| Inventory schema/API | **Committed, CI-verified** | Migration/store/routes and tests pass locally and in CI; independent review open. |
+| Inventory UI | **Committed, CI-verified** | Inventory page and 14 browser tests across 13 IDs pass locally and in CI; reviewed screenshots captured; S3.3 review and QA review open. |
+| Nginx reverse-proxy foundation | **Committed (local evidence)** | Local TLS/headers/routing verified; production TLS/DNS `NOT IMPLEMENTED`. |
+| Central hosting / geographic recovery / customer-hosted / managed support | **Design only** | ADR/direction recorded; infrastructure and implementation `NOT IMPLEMENTED`. |
+| Session renewal route | **Committed, CI-verified** | API and browser tests pass; independent review required. |
+| Tenant authorization route | **Committed, CI-verified** | API and browser tests pass; independent review required. |
 | Live provider/production deployment | **Blocked** | Provider, hosting, budget, DPA/residency and production-risk decisions. |
 | Platform Control Plane implementation | **Blocked** | Mandatory identity/session review sequence; not Sprint 3 scope. |
 
@@ -241,7 +274,7 @@ exist.
 |---|---|
 | Documentation claims outrun evidence | Status labels, dated evidence, gate reconciliation, no `BLOCKED` as pass. |
 | CI green is mistaken for release approval | CI states checks only; independent review remains separate. |
-| Permission matrix remains ambiguous | MD-approved matrix; any change requires approval and action-to-permission tests. |
+| Permission matrix drifts from the MD-approved definition | MD-approved matrix; any change requires approval and action-to-permission tests. |
 | Inventory scope expands into monitoring/CMDB | Explicit non-goals; reject out-of-scope fields and workflows. |
 | Local Windows tests fail due Application Control | Use Linux runner; never patch compiled extensions or skip DB tests. |
 | Browser E2E depends on a real provider | Deterministic test-only OIDC fixture; no real credentials. |
@@ -255,7 +288,8 @@ exist.
    lifecycle and audit details remain to be approved.
 2. Approval to add a session renewal route and a minimal tenant authorization
    route, with their exact contracts.
-3. Approval of the browser E2E tool and test-only OIDC fixture approach.
+3. Review/approval of the implemented Playwright harness and test-only OIDC
+   fixture, plus sanitized evidence retention and a CI browser-job decision.
 4. Migration numbering/runner and database review process.
 5. Audit action names, detail bounds and retention/export policy.
 6. Production provider, hosting/region, budget, DPA/data handling and production

@@ -1,0 +1,10 @@
+# Normalise text on commit; keep POSIX shell and SQL executable on Windows.
+* text=auto
+*.sh text eol=lf
+*.sql text eol=lf
+*.template text eol=lf
+Dockerfile text eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.zip binary

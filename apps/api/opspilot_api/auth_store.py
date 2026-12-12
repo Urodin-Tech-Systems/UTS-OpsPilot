@@ -54,6 +54,7 @@ class AuthStore:
         self,
         *,
         state_digest: bytes,
+        binding_digest: bytes,
         nonce: str,
         code_verifier_ciphertext: bytes,
         return_path: str,
@@ -65,10 +66,12 @@ class AuthStore:
                     text(
                         "SELECT transaction_id, expires_at "
                         "FROM auth.create_oidc_transaction("
-                        ":state_digest, :nonce, :code_verifier, :return_path, :request_id)"
+                        ":state_digest, :binding_digest, :nonce, :code_verifier, "
+                        ":return_path, :request_id)"
                     ),
                     {
                         "state_digest": state_digest,
+                        "binding_digest": binding_digest,
                         "nonce": nonce,
                         "code_verifier": code_verifier_ciphertext,
                         "return_path": return_path,
@@ -85,15 +88,19 @@ class AuthStore:
             expires_at=row["expires_at"],
         )
 
-    def consume_oidc_transaction(self, state_digest: bytes) -> OidcTransactionRecord | None:
+    def consume_oidc_transaction(
+        self,
+        state_digest: bytes,
+        binding_digest: bytes,
+    ) -> OidcTransactionRecord | None:
         with self._session_factory() as session, session.begin():
             row = (
                 session.execute(
                     text(
                         "SELECT nonce, code_verifier_ciphertext, return_path, request_id "
-                        "FROM auth.consume_oidc_transaction(:state_digest)"
+                        "FROM auth.consume_oidc_transaction(:state_digest, :binding_digest)"
                     ),
-                    {"state_digest": state_digest},
+                    {"state_digest": state_digest, "binding_digest": binding_digest},
                 )
                 .mappings()
                 .first()

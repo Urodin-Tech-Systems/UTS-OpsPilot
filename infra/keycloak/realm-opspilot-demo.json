@@ -1,0 +1,103 @@
+{
+  "id": "opspilot-demo",
+  "realm": "opspilot-demo",
+  "displayName": "OpsPilot Demonstration",
+  "enabled": true,
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 43200,
+  "offlineSessionIdleTimeout": 2592000,
+  "clientSessionIdleTimeout": 1800,
+  "clientSessionMaxLifespan": 43200,
+  "defaultSignatureAlgorithm": "RS256",
+  "revokeRefreshToken": false,
+  "refreshTokenMaxReuse": 0,
+  "clients": [
+    {
+      "id": "5c8f7d2e-0000-4000-8000-000000000001",
+      "clientId": "opspilot-demo",
+      "secret": "demo-oidc-client-secret-local-only",
+      "name": "OpsPilot Demonstration Client",
+      "description": "Confidential OIDC client for the local OpsPilot demonstration environment only. Synthetic data only; never use outside a disposable local demo.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": [
+        "https://localhost:8443/api/v1/auth/oidc/callback"
+      ],
+      "webOrigins": [
+        "https://localhost:8443"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "post.logout.redirect.uris": "https://localhost:8443/*"
+      },
+      "protocolMappers": []
+    }
+  ],
+  "users": [
+    {
+      "id": "d1000000-0000-4000-8000-000000000001",
+      "username": "demo.admin",
+      "email": "demo.admin@demo.invalid",
+      "firstName": "Demo",
+      "lastName": "Admin",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-admin-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "d1000000-0000-4000-8000-000000000002",
+      "username": "demo.user",
+      "email": "demo.user@demo.invalid",
+      "firstName": "Demo",
+      "lastName": "User",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-user-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "d1000000-0000-4000-8000-000000000003",
+      "username": "demo.viewer",
+      "email": "demo.viewer@demo.invalid",
+      "firstName": "Demo",
+      "lastName": "Viewer",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-viewer-password",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

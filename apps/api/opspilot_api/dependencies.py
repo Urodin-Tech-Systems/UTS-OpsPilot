@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .auth_store import AuthStore
 from .config import Settings, get_settings
 from .db import get_auth_session_factory, get_session_factory
+from .inventory_store import InventoryStore
 from .oidc import OidcConfigurationError, OidcProvider
 from .security import (
     decode_session_token,
@@ -45,6 +46,10 @@ def get_auth_store() -> AuthStore:
 
 def get_tenant_store() -> TenantStore:
     return TenantStore(get_session_factory())
+
+
+def get_inventory_store() -> InventoryStore:
+    return InventoryStore(get_session_factory())
 
 
 def get_oidc_provider(request: Request) -> OidcProvider:
@@ -145,6 +150,7 @@ def require_csrf(
 __all__ = [
     "AuthStore",
     "AuthStoreDep",
+    "InventoryStore",
     "OidcConfigurationError",
     "OidcProviderDep",
     "OptionalPrincipalDep",
@@ -153,6 +159,7 @@ __all__ = [
     "SettingsDep",
     "TenantStoreDep",
     "get_auth_store",
+    "get_inventory_store",
     "get_oidc_provider",
     "get_optional_principal",
     "get_tenant_store",

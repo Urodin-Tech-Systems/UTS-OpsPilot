@@ -2,15 +2,20 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - "release/**"
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# Push and pull-request runs for the same branch share a group so the release
+# branch is not checked twice for one commit.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -40,10 +45,33 @@ jobs:
       AUTH_DB_PASSWORD: ci_auth_password_2026
       DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
       AUTH_DATABASE_URL: postgresql+psycopg://opspilot_auth_login:ci_auth_password_2026@127.0.0.1:5432/opspilot
+      INVENTORY_ADMIN_DATABASE_URL: postgresql+psycopg://postgres:ci_admin_password_2026@127.0.0.1:5432/opspilot
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          # Full history so the whitespace gate can diff against the pull
+          # request base commit instead of a shallow parent that is not fetched.
+          fetch-depth: 0
+
+      - name: Check committed whitespace
+        run: |
+          set -euo pipefail
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            base="$(git rev-parse HEAD^ 2>/dev/null || true)"
+          fi
+          if [ -n "$base" ]; then
+            git diff --check "$base" HEAD
+          else
+            git show --check --format= HEAD
+          fi
+
+      - name: Lint GitHub Actions workflow
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            rhysd/actionlint:1.7.12 -no-color .github/workflows/ci.yml
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -64,43 +92,65 @@ jobs:
       - name: Run backend lint
         run: uv run ruff check apps/api tests
 
+      - name: Audit backend dependencies
+        run: |
+          set -euo pipefail
+          uv export --locked --no-hashes --no-emit-project \
+            --format requirements-txt --output-file /tmp/requirements-audit.txt
+          uvx --from pip-audit==2.10.1 pip-audit --strict \
+            --progress-spinner off -r /tmp/requirements-audit.txt
+
       - name: Run default backend suite
         run: uv run pytest -q
 
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client
-
-      - name: Provision roles and apply migrations
+      - name: Provision roles, apply migrations and verify the ledger
         env:
           PGPASSWORD: ci_admin_password_2026
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGDATABASE: opspilot
         run: |
           set -euo pipefail
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/provision/10_provision_roles.sql
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/migrations/0001_organisation_members.sql
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/migrations/0002_runtime_role_privileges.sql
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/migrations/0003_identity_session_foundation.sql
-          psql -h 127.0.0.1 -p 5432 -U postgres -d opspilot \
-            -v ON_ERROR_STOP=1 \
-            -f infra/db/migrations/0004_oidc_transaction_store.sql
+          # Run the SQL from an image whose client major matches the pinned
+          # server major. The runner's apt client has already drifted to a newer
+          # major, and a newer pg_dump emits settings an older server rejects.
+          docker run --rm --network host \
+            --env PGPASSWORD --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE \
+            --env APP_DB_PASSWORD --env AUTH_DB_PASSWORD --env POSTGRES_DB \
+            --volume "$PWD:/repo" --workdir /repo \
+            postgres:16-alpine \
+            sh -c 'psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql \
+              && sh scripts/db/apply-migrations.sh \
+              && sh scripts/db/apply-migrations.sh --check'
+
+      - name: Verify database backup and restore
+        env:
+          PGPASSWORD: ci_admin_password_2026
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGDATABASE: opspilot
+          RESTORE_DRILL_DB: opspilot_restore_drill_ci
+        run: |
+          set -euo pipefail
+          docker run --rm --network host \
+            --env PGPASSWORD --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE \
+            --env RESTORE_DRILL_DB \
+            --volume "$PWD:/repo" --workdir /repo \
+            postgres:16-alpine \
+            sh scripts/db/verify-backup-restore.sh
 
       - name: Run database integration suites without skips
         env:
           RUN_DATABASE_INTEGRATION: "1"
           RUN_IDENTITY_DATABASE_INTEGRATION: "1"
+          RUN_INVENTORY_DATABASE_INTEGRATION: "1"
           DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
         run: |
           set -euo pipefail
-          uv run pytest tests/test_database_rls.py tests/test_identity_database.py -q -rs | tee /tmp/database-tests.out
+          uv run pytest tests/test_database_rls.py tests/test_identity_database.py \
+            tests/test_inventory_database.py -q -rs | tee /tmp/database-tests.out
           if grep -Eq '[0-9]+ skipped' /tmp/database-tests.out; then
             echo "Database integration tests were skipped; failing CI." >&2
             exit 1
@@ -126,6 +176,13 @@ jobs:
         working-directory: apps/web
         run: npm ci
 
+      - name: Audit frontend dependencies
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          npm audit --audit-level=low
+          npm audit --omit=dev --audit-level=low
+
       - name: Lint frontend
         working-directory: apps/web
         run: npm run lint
@@ -134,8 +191,247 @@ jobs:
         working-directory: apps/web
         run: npm run typecheck
 
+      - name: Run frontend unit checks
+        working-directory: apps/web
+        run: npm run test:unit
+
       - name: Build frontend
         working-directory: apps/web
         env:
           NEXT_TELEMETRY_DISABLED: "1"
         run: npm run build
+
+  browser-e2e:
+    name: Browser E2E checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    env:
+      POSTGRES_DB: opspilot
+      APP_DB_PASSWORD: e2e-app-password-2026
+      AUTH_DB_PASSWORD: e2e-auth-password-2026
+      DATABASE_URL: postgresql+psycopg://opspilot_app:e2e-app-password-2026@127.0.0.1:5432/opspilot
+      AUTH_DATABASE_URL: postgresql+psycopg://opspilot_auth_login:e2e-auth-password-2026@127.0.0.1:5432/opspilot
+      APP_ENV: development
+      OIDC_ISSUER: http://localhost:9000
+      OIDC_CLIENT_ID: opspilot-e2e
+      OIDC_CLIENT_SECRET: e2e-client-secret-2026
+      OIDC_CALLBACK_URL: http://localhost:3000/api/v1/auth/oidc/callback
+      OIDC_STATE_SECRET: e2e-oidc-state-secret-0123456789abcdef
+      SESSION_CSRF_SECRET: e2e-session-csrf-secret-0123456789abcdef
+      SESSION_COOKIE_SECURE: "false"
+      PUBLIC_WEB_ORIGIN: http://localhost:3000
+      OIDC_TOKEN_AUTH_METHOD: client_secret_basic
+      OPSPILOT_API_BASE_URL: http://localhost:8000
+      OPSPILOT_OIDC_ISSUER: http://localhost:9000
+      E2E_DB_CONTAINER: opspilot-e2e-db
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install locked Python dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Install locked frontend dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          # `--with-deps` shells out to apt, and GitHub-hosted runners can hand
+          # out stale or partially refreshed package lists. Retry with a fresh
+          # `apt-get update` instead of failing the whole gate on a mirror blip.
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "playwright install failed on attempt ${attempt}; refreshing apt lists" >&2
+            sudo apt-get update -y || true
+            sleep 15
+          done
+          echo "playwright install failed after 3 attempts" >&2
+          exit 1
+
+      - name: Start disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          docker run -d --name opspilot-e2e-db \
+            -e POSTGRES_DB=opspilot \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=e2e-postgres-admin-2026 \
+            -p 127.0.0.1:5432:5432 \
+            postgres:16-alpine
+          for _ in $(seq 1 60); do
+            if docker exec opspilot-e2e-db pg_isready -U postgres -d opspilot; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready" >&2
+          docker logs opspilot-e2e-db
+          exit 1
+
+      - name: Provision roles, apply migrations and seed synthetic fixtures
+        env:
+          PGPASSWORD: e2e-postgres-admin-2026
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGDATABASE: opspilot
+        run: |
+          set -euo pipefail
+          # Match the client major to the pinned server image.
+          docker run --rm --network host \
+            --env PGPASSWORD --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE \
+            --env APP_DB_PASSWORD --env AUTH_DB_PASSWORD --env POSTGRES_DB \
+            --volume "$PWD:/repo" --workdir /repo \
+            postgres:16-alpine \
+            sh -c 'psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql \
+              && sh scripts/db/apply-migrations.sh \
+              && psql -v ON_ERROR_STOP=1 -f tests/e2e/fixtures.sql'
+
+      - name: Start deterministic OIDC stub and API
+        env:
+          OIDC_STUB_HOST: 0.0.0.0
+          OIDC_STUB_PORT: "9000"
+          OIDC_STUB_ISSUER: http://localhost:9000
+          OIDC_STUB_CLIENT_ID: opspilot-e2e
+          OIDC_STUB_CLIENT_SECRET: e2e-client-secret-2026
+        run: |
+          set -euo pipefail
+          nohup .venv/bin/python tests/e2e/oidc_stub.py \
+            > /tmp/oidc-stub.log 2>&1 &
+          nohup .venv/bin/python -m uvicorn opspilot_api.main:app \
+            --app-dir apps/api --host 0.0.0.0 --port 8000 \
+            > /tmp/api.log 2>&1 &
+          for _ in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:9000/health > /dev/null \
+              && curl -fsS http://127.0.0.1:8000/api/v1/health/ready > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API or OIDC stub did not become ready" >&2
+          cat /tmp/oidc-stub.log /tmp/api.log
+          exit 1
+
+      - name: Run browser E2E suite
+        working-directory: apps/web
+        run: npx playwright test
+
+      # DB-CL-10: retries:1 in CI must not silently mask a flaky test as a
+      # green run. (The run step above already fails the job on unexpected
+      # failures; this additionally fails when any test only passed on
+      # retry, i.e. Playwright JSON stats report flaky > 0.)
+      - name: Assert browser E2E was not flaky
+        working-directory: apps/web
+        run: |
+          node -e 'const fs=require("fs"); const report=JSON.parse(fs.readFileSync("test-results/results.json","utf8")); const stats=report.stats||{}; console.log("playwright stats flaky="+(stats.flaky||0)+" unexpected="+(stats.unexpected||0)+" expected="+(stats.expected||0)+" skipped="+(stats.skipped||0)); if((stats.flaky||0)>0||(stats.unexpected||0)>0){console.error("browser E2E masked a flaky or unexpected result"); process.exit(1);}'
+
+      - name: Upload browser E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-e2e-results
+          path: apps/web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  nginx-e2e:
+    name: Nginx E2E checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install locked Python dependencies
+        run: uv sync --locked --extra dev
+
+      - name: Install locked frontend dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          # The runner's unrelated Microsoft apt source
+          # (packages.microsoft.com/ubuntu/26.04/prod) intermittently
+          # returns HTTP 403, which makes the apt-get update inside
+          # `playwright install --with-deps` fail on every retry before
+          # Chromium's Ubuntu dependencies can install (run 48845344839,
+          # this job; the Browser job's identical step succeeded on the
+          # same commit). Playwright's dependencies come from the Ubuntu
+          # repositories, never Microsoft's, so disable that source on
+          # this ephemeral runner only, then refresh the lists. The
+          # installation below stays mandatory: no failure is downgraded.
+          microsoft_sources=$(grep -rl "packages.microsoft.com" /etc/apt/sources.list.d/ 2>/dev/null || true)
+          if [ -n "$microsoft_sources" ]; then
+            echo "disabling unrelated Microsoft apt source(s): $microsoft_sources" >&2
+            printf '%s\n' "$microsoft_sources" | xargs sudo rm -f
+          fi
+          sudo apt-get update -y
+          # `--with-deps` shells out to apt, and GitHub-hosted runners can hand
+          # out stale or partially refreshed package lists. Retry with a fresh
+          # `apt-get update` instead of failing the whole gate on a mirror blip.
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "playwright install failed on attempt ${attempt}; refreshing apt lists" >&2
+            sudo apt-get update -y || true
+            sleep 15
+          done
+          echo "playwright install failed after 3 attempts" >&2
+          exit 1
+
+      - name: Run Nginx origin and proxy integration
+        run: bash scripts/ci/run-nginx-e2e.sh
+
+      - name: Upload Nginx E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nginx-e2e-results
+          path: apps/web/test-results
+          if-no-files-found: ignore
+          retention-days: 7

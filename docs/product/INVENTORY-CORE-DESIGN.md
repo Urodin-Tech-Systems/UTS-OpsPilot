@@ -1,13 +1,38 @@
 # Inventory Core design
 
-- **Status:** `PROPOSED`. No Inventory Core application code, API, table,
-  migration, permission grant, seed or UI exists.
-- **Date:** 2026-12-01
+- **Status:** `IMPLEMENTED / LOCAL EVIDENCE / UNVERIFIED`. The database migration,
+  store/service layer, API routes and the S3.4 web experience exist and pass local
+  tests. Independent Database/Backend/Security/QA review is `OPEN`. The MD-approved
+  permission matrix is authoritative; the remaining schema, lifecycle and audit
+  details are implemented as the proposed baseline and still require review.
+- **Date:** 2026-12-01 (implementation updates 2026-12-03 and 2026-12-06).
 - **Scope owner:** Product/engineering. The default permission matrix was approved by the MD on 2026-12-01; the rest of this design still requires review.
 - **Dependencies:** the Release 0.2A identity/session boundary, a wired
   `authorize_organisation()` path, an approved route-permission register and a
   reviewed database migration.
 - **Release effect:** This design does not clear any Release 0.2A gate.
+
+## 0. Implementation status
+
+| Component | Location | Status |
+|---|---|---|
+| Migration (sites, assets, RLS, grants) | `infra/db/migrations/0005_inventory_core.sql` | `COMMITTED / CI-VERIFIED / REVIEW OPEN` |
+| Store/service layer | `apps/api/opspilot_api/inventory_store.py` | `COMMITTED / CI-VERIFIED / REVIEW OPEN` |
+| API routes | `apps/api/opspilot_api/inventory.py` | `COMMITTED / CI-VERIFIED / REVIEW OPEN` |
+| Wiring | `apps/api/opspilot_api/main.py`, `dependencies.py` | `COMMITTED / CI-VERIFIED` |
+| API contract tests | `apps/api/tests/test_inventory.py`, `apps/api/tests/test_inventory_integrity.py` | `22 passed` locally; included in the CI default suite |
+| Store/DB integration tests | `tests/test_inventory_database.py` | `5 passed` locally and in CI (opt-in) |
+| RLS catalog tests | `tests/test_database_rls.py` | Includes sites/assets; `6 passed` locally and in CI |
+| E2E fixture/migration | `scripts/e2e/run-e2e.ps1`, `tests/e2e/fixtures.sql` | Updated with migration 0005 and synthetic data |
+| CI migration application | `.github/workflows/ci.yml` | Applies migrations and runs the database suites; verified by run `47622254409` |
+| Web/UI | `apps/web/src/app/organisations/[organisationId]/inventory/`, `apps/web/src/components/inventory/`, `apps/web/src/lib/inventory.ts` | `COMMITTED / CI-VERIFIED / REVIEW OPEN` (S3.4) |
+| Browser E2E | `apps/web/e2e/inventory.spec.ts` | `14 passed` locally and in CI (incl. owner and mobile a11y) |
+| Visual evidence | `docs/quality/evidence/s3.4/` | 5 reviewed screenshots (desktop, assets, form, mobile, denied) |
+
+The implementation is committed on `release/0.2a-verification` at `3860273`
+(PR #1, draft). Local test counts are from 2026-12-06/07 and CI counts from run
+`47622254409`. Browser E2E covers inventory flows; the evidence is still
+independently unreviewed.
 
 ## 1. Purpose and approved boundary
 
@@ -36,9 +61,12 @@ Explicitly excluded from this increment:
 - hard deletion, bulk import and production data migration;
 - a general-purpose policy engine.
 
-The Inventory implementation must not begin until the identity gates in the
+Implementation proceeded on the S3.1/S3.2 worktree (extended by
+S3.3/S3.4, now committed on the release branch) under the
+MD-approved permission matrix. The identity/session gates in the
 [Release 0.2A reconciliation](../quality/RELEASE-0.2A-GATE-RECONCILIATION.md)
-and the permission/route prerequisites below are reviewed.
+and the schema/lifecycle/audit review items below remain **open**; local
+implementation is not gate closure.
 
 ## 2. Permission model
 
@@ -86,7 +114,7 @@ test updates; do not leave the matrix ambiguous.
 | Create/edit an asset | `inventory.write` | Includes assigning or clearing an optional site. |
 | Reassign an asset to another site | `inventory.write` | Both asset and target site must belong to the validated tenant. |
 | Archive/restore a site | `inventory.manage` | Archive fails if non-archived assets remain. |
-| Archive/restore an asset | `inventory.manage` | Restoring an asset never restores its site automatically. |
+| Archive/restore an asset | `inventory.manage` | Restoring an asset never restores its site automatically; a restore under an archived site is rejected. |
 | Hard delete a site or asset | none | Not offered in this increment. |
 
 The server is authoritative. The UI may hide controls for roles that lack a
@@ -94,7 +122,10 @@ permission, but hidden controls are not an authorization control.
 
 ## 3. Domain model
 
-The following is a logical schema proposal, not executable SQL.
+The following describes the implemented schema in
+`infra/db/migrations/0005_inventory_core.sql`. It is the proposed baseline
+awaiting independent Database review; this document is not the migration
+authority.
 
 ### 3.1 `sites`
 
@@ -156,17 +187,38 @@ Proposed constraints:
 4. An asset may have no site. An asset cannot reference a site in another
    organisation.
 5. A new or edited asset cannot be assigned to an archived site. Existing
-   associations must be handled explicitly during site archival.
-6. Restoring a site does not restore its assets. Restoring an asset does not
-   restore or validate its site automatically.
+   associations must be handled explicitly during site archival. Site validation
+   takes a share lock on the site row so a concurrent site archive cannot leave
+   an active asset beneath an archived site. The database suite exercises both
+   directions deterministically: an in-flight asset write blocks a site archive,
+   and an in-flight archive blocks an asset write.
+6. Restoring a site does not restore its assets. An asset cannot be restored
+   while its site is archived: the API returns `409 SITE_ARCHIVED` and the
+   operator must restore the site first. This preserves the invariant that an
+   archived site has no `active` or `maintenance` assets.
 7. All timestamps are generated/validated server-side; clients cannot assert
    authoritative audit timestamps.
+
+### 3.4 Database constraint error classification
+
+The store does not treat every integrity failure as a duplicate name:
+
+- SQLSTATE `23505` (unique violation) maps to `409 DUPLICATE_NAME`;
+- the composite `assets_organisation_site_fk` violation maps to
+  `422 INVALID_SITE`;
+- any other constraint violation maps to the client-safe
+  `422 CONSTRAINT_VIOLATION`.
+
+This is defensive: the API and database validation normally prevent the latter
+two, but a race or an unanticipated constraint must not be reported as a name
+conflict.
 
 ## 4. Tenant isolation and audit
 
 ### 4.1 Database boundary
 
-Both tables must eventually:
+The migration implements the following for both tables (local catalog tests
+cover the first five points; independent review is still required):
 
 - enable and force RLS;
 - use exactly the tenant predicate based on transaction-local
@@ -217,10 +269,13 @@ object. Details must exclude secrets, credentials, session values and
 unnecessary personal data. Audit failure for a sensitive mutation must roll back
 the mutation or return the approved fail-closed response.
 
-## 5. API proposal
+## 5. API (implemented)
 
 All routes are under the API v1 prefix and require a valid session. Every unsafe
-method requires CSRF and trusted-Origin validation.
+method requires CSRF and trusted-Origin validation. The routes below are
+implemented in `apps/api/opspilot_api/inventory.py` and covered by
+`apps/api/tests/test_inventory.py`; they are not yet part of the accepted
+route-permission baseline until review completes.
 
 | Method | Route | Permission | Purpose |
 |---|---|---|---|
@@ -253,10 +308,11 @@ body or header as a substitute for the path selector and membership check.
 | Database/audit unavailable | `503` with a non-sensitive code. |
 | CSRF/Origin failure | `403` `CSRF_REJECTED`. |
 
-## 6. Web experience
+## 6. Web experience (`IMPLEMENTED / LOCAL EVIDENCE`, S3.4)
 
-A future organisation inventory page (for example
-`/organisations/{organisation_id}/inventory`) should provide:
+The organisation inventory page at
+`/organisations/{organisation_id}/inventory` is implemented in the Next.js app.
+It consumes the same-origin proxy and provides:
 
 - a loading state with accessible status text;
 - an empty state that explains how to add the first site or asset;
@@ -270,12 +326,21 @@ A future organisation inventory page (for example
   roles;
 - no optimistic display of a mutation until the server confirms it.
 
-The UI must call the same-origin API, preserve the session cookie and send the
-CSRF token on unsafe methods. Hiding a button is not authorization.
+The UI calls the same-origin API, preserves the session cookie and sends the CSRF
+token on unsafe methods. Hiding a button is not authorization: every action is
+re-checked by the FastAPI permission matrix. The page, components and client are
+covered by `apps/web/e2e/inventory.spec.ts` (`14 passed` locally and in CI) and
+reviewed screenshots under `docs/quality/evidence/s3.4/`. This is
+implementation evidence, not independent review; QA review remains open.
 
 ## 7. Acceptance and test plan
 
-IDs are proposed; they become stable when approved.
+IDs below are the design baseline. Local coverage exists for auth/RBAC, tenant
+isolation, RLS, lifecycle, validation and audit in
+`apps/api/tests/test_inventory.py`, `apps/api/tests/test_inventory_integrity.py`,
+`tests/test_inventory_database.py` and `tests/test_database_rls.py`; browser
+coverage exists in `apps/web/e2e/inventory.spec.ts` (`E2E-INV-001` to
+`E2E-INV-013`, 14 tests, `PASS` locally on 2026-12-06).
 
 | ID | Test | Expected result |
 |---|---|---|
@@ -291,6 +356,7 @@ IDs are proposed; they become stable when approved.
 | `INV-LIFE-01` | Archive site with active/maintenance assets | `409 SITE_HAS_ACTIVE_ASSETS`; nothing archived. |
 | `INV-LIFE-02` | Archive/restore asset and site; mutate archived record | Archived records read-only; restore works; no hard delete. |
 | `INV-LIFE-03` | Assign asset to foreign/archived site | Rejected; asset unchanged. |
+| `INV-LIFE-04` | Restore an archived asset while its site is archived | `409 SITE_ARCHIVED`; asset stays archived; no audit row; succeeds after site restore. |
 | `INV-AUD-01` | Create/update/archive/restore each entity | One correct tenant audit event per action; actor/tenant derived server-side. |
 | `INV-AUD-02` | Force audit write failure | Mutation rolls back or returns approved fail-closed response. |
 | `INV-API-01` | Validation, pagination boundaries, duplicate names, missing records | Stable error contract; no information leak. |
@@ -303,21 +369,28 @@ fixtures.
 
 ## 8. Implementation prerequisites
 
-Before code or migrations:
+Status against the pre-implementation prerequisites:
 
-1. MD approval of the permission matrix and member write entitlement (recorded
-   2026-12-01).
-2. Approval of the site/asset fields and lifecycle rules.
-3. A reviewed route-permission register covering all current and new routes.
-4. Wiring and verification of `authorize_organisation()` on a real tenant route.
-5. Database review of the proposed tables, composite FKs, RLS policies and grants.
-6. A decision on the migration number and runner; no migration is created here.
-7. Approval of audit action names and detail bounds.
-8. Browser E2E harness availability for `INV-E2E-01`.
+1. MD approval of the permission matrix and member write entitlement: **DONE**
+   (recorded 2026-12-01).
+2. Approval of the site/asset fields and lifecycle rules: **OPEN** (implemented
+   as the proposed baseline, not independently approved).
+3. A reviewed route-permission register covering all current and new routes:
+   **OPEN** (inventory rows added; review pending).
+4. Wiring and verification of `authorize_organisation()` on a real tenant route:
+   **DONE locally** (inventory routes use it).
+5. Database review of tables, composite FKs, RLS policies and grants: **OPEN**.
+6. Migration number and runner decision: partially resolved (`0005` created;
+   version-aware runner still future work).
+7. Approval of audit action names and detail bounds: **OPEN**.
+8. Browser E2E harness availability for `INV-E2E-01`: **DONE locally** (S3.4;
+   inventory scenarios pass; QA review open).
 
 ## 9. Explicit non-goals and non-claims
 
-This document is not an approval, migration, implementation or test result. It
-does not claim that Inventory Core exists, that members are authorised, that RLS
-is installed, that audit works, or that the browser flow is available. Those
-claims require reviewed code and executed evidence.
+Migration, API, store and web code exist and pass local tests, but this document
+is not an approval. It does not claim independent verification, production
+readiness or accepted browser evidence. Local tests and screenshots do not
+replace the independent Database, Backend/API, Security and QA reviews, and the
+inventory routes and UI must not be treated as accepted until those reviews and
+CI evidence exist.

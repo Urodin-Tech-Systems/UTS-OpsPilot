@@ -1,0 +1,90 @@
+# Route-to-permission and QA trace register
+
+- **Status:** Dated snapshot (evidence statuses below are historical, anchored at commit `3860273` / run `47622254409` unless a row cites a later run). `PENDING REVIEW`. Current CI evidence is recorded only in [RELEASE-0.2A-GATE-RECONCILIATION.md](RELEASE-0.2A-GATE-RECONCILIATION.md); do not cite this register as current CI verification (DB-CL-02).
+- **Date:** 2026-12-07 (original register 2026-12-01).
+- **Scope:** Routes implemented in the repository at the time of this register,
+  including the Inventory Core sites/assets API routes added in S3.3 and the
+  organisation inventory web page added in S3.4. Future platform and other
+  routes are not accepted until they add a row here before implementation. Local
+  rows do not imply acceptance.
+- **Release effect:** This register does not close Release 0.2A. It records the
+  current route surface and the tests that exercise each row.
+
+## Rules
+
+- Every protected route declares one named permission. Unlisted actions deny.
+- A request-supplied organisation UUID is only a selector. Tenant context comes
+  from the validated membership row, never from the selector.
+- Anonymous and transport-only proxy routes are listed explicitly so their
+  protection level is not inferred.
+- A route is not accepted without a test ID and an evidence status.
+
+## Current route surface
+
+| Method | Path | Authentication | Named permission | Scope | Denial behaviour | Test / evidence | Status |
+|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/health/live` | Anonymous | n/a | Process liveness | n/a | `apps/api/tests/test_health.py` | Implemented |
+| GET | `/api/v1/health/ready` | Anonymous | n/a | Database readiness | 503 when unavailable | `apps/api/tests/test_health.py` | Implemented |
+| GET | `/api/v1/auth/oidc/start` | Anonymous | n/a | Starts one-time OIDC transaction | 503 `AUTH_NOT_CONFIGURED` / `AUTH_UNAVAILABLE` | `apps/api/tests/test_auth_api.py`; `E2E-AUTH-002`/`003` | Committed + CI evidence (run 47622254409) |
+| GET | `/api/v1/auth/oidc/callback` | Anonymous transaction; browser-bound cookie | n/a | Single-use state/nonce/PKCE callback bound to the initiating browser | Generic safe failure redirect; no session on missing, mismatched, expired or replayed binding | `apps/api/tests/test_auth_api.py`, `tests/test_identity_database.py`; `E2E-AUTH-002`/`003` | Committed + CI evidence (run `48013688271` on `3a2af77`); SEC-01 binding added 2026-12-08 |
+| GET | `/api/v1/auth/session` | Optional session | n/a | Reports safe session state | 200 unauthenticated state | `apps/api/tests/test_auth_api.py`; `E2E-AUTH-001`, `E2E-SESSION-001` | Committed + CI evidence (run 47622254409) |
+| POST | `/api/v1/auth/logout` | Optional session; Origin always; CSRF when authenticated | n/a | Revokes the current session | 403 `CSRF_REJECTED`; idempotent success | `apps/api/tests/test_auth_api.py`; `E2E-CSRF-001`, `E2E-SESSION-003` | Committed + CI evidence (run 47622254409) |
+| POST | `/api/v1/auth/renew` | Required session; Origin and session-bound CSRF | n/a | Rotates the current opaque session | 401 `SESSION_INVALID`; 403 `CSRF_REJECTED`; 503 `AUTH_UNAVAILABLE` | `apps/api/tests/test_auth_api.py`, `tests/test_identity_database.py::test_concurrent_rotate_session_allows_exactly_one_winner`; `E2E-SESSION-002` | Committed + CI evidence (run 47622254409) |
+| GET | `/api/v1/me` | Required session | n/a | Current account metadata | 401 `UNAUTHENTICATED` | `apps/api/tests/test_auth_api.py`; `E2E-PROXY-001` | Committed + CI evidence (run 47622254409) |
+| GET | `/api/v1/me/organisations` | Required session | n/a | Active memberships only | 401 `UNAUTHENTICATED` | `apps/api/tests/test_auth_api.py`; `E2E-TENANT-001`/`003` | Committed + CI evidence (run 47622254409) |
+| GET | `/api/v1/organisations/{organisation_id}/inventory/access` | Required session | `inventory.read` | Validated tenant only | 403 `Forbidden` for missing/inactive membership, unknown role, or foreign selector; 503 `TENANT_UNAVAILABLE` on database failure | `apps/api/tests/test_organisations.py`, `apps/api/tests/test_authz.py`; `E2E-TENANT-002`/`003` | Committed + CI evidence (run 47622254409) |
+| GET | `/api/v1/organisations/{organisation_id}/sites` | Required session | `inventory.read` | Validated tenant only; status filter, bounded pagination | 403 `ACCESS_DENIED`; 401 `AUTH_REQUIRED` | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| POST | `/api/v1/organisations/{organisation_id}/sites` | Required session; Origin and CSRF | `inventory.manage` | Validated tenant only | 403; 422 validation; 409 archived/conflict | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| GET | `/api/v1/organisations/{organisation_id}/sites/{site_id}` | Required session | `inventory.read` | Validated tenant only | 404 `NOT_FOUND` without foreign detail | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| PATCH | `/api/v1/organisations/{organisation_id}/sites/{site_id}` | Required session; Origin and CSRF | `inventory.manage` | Validated tenant only | 403; 404; 409 `RECORD_ARCHIVED`; 422 | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| POST | `/api/v1/organisations/{organisation_id}/sites/{site_id}/archive` | Required session; Origin and CSRF | `inventory.manage` | Validated tenant only | 409 `SITE_HAS_ACTIVE_ASSETS`; 409 archived | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| POST | `/api/v1/organisations/{organisation_id}/sites/{site_id}/restore` | Required session; Origin and CSRF | `inventory.manage` | Validated tenant only | 403; 404 | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| GET | `/api/v1/organisations/{organisation_id}/assets` | Required session | `inventory.read` | Validated tenant only; status/site filters, bounded pagination | 403; 401 | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| POST | `/api/v1/organisations/{organisation_id}/assets` | Required session; Origin and CSRF | `inventory.write` | Validated tenant only; site must be same tenant and active | 403; 422; 409 archived/conflict | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| GET | `/api/v1/organisations/{organisation_id}/assets/{asset_id}` | Required session | `inventory.read` | Validated tenant only | 404 `NOT_FOUND` without foreign detail | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| PATCH | `/api/v1/organisations/{organisation_id}/assets/{asset_id}` | Required session; Origin and CSRF | `inventory.write` | Validated tenant only; site reassignment constrained | 403; 404; 409; 422 | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| POST | `/api/v1/organisations/{organisation_id}/assets/{asset_id}/archive` | Required session; Origin and CSRF | `inventory.manage` | Validated tenant only | 403; 404; 409 archived | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| POST | `/api/v1/organisations/{organisation_id}/assets/{asset_id}/restore` | Required session; Origin and CSRF | `inventory.manage` | Validated tenant only; the asset's site must be active | 403; 404; 409 `SITE_ARCHIVED` | `apps/api/tests/test_inventory.py` | Committed + CI evidence (run 47622254409) |
+| GET | `/api/v1/health/ready` via Next.js proxy | Same-origin transport | n/a | Forwards readiness only | Upstream response | `apps/web` build and proxy tests | Implemented |
+| GET | `/api/v1/organisations/{organisation_id}/inventory/access` via Next.js proxy | Same-origin transport | n/a (upstream enforces `inventory.read`) | Transport only; no identity injection | Allowlist and upstream denial | `E2E-TENANT-002`/`003`, `E2E-PROXY-001` | Committed + CI evidence (run 47622254409) |
+| Any | `/api/v1/{allowlisted path}` via Next.js proxy | Same-origin transport | n/a | Transport only; no identity injection | Allowlist rejection | `apps/web` build and proxy tests; `E2E-PROXY-001` | Committed + CI evidence (run 47622254409) |
+| GET | `/organisations/{organisation_id}/inventory` (web page) | Required session (web); upstream API enforces permissions | `inventory.read` (upstream) | Validated tenant only | Denied/expired state with no data | `E2E-INV-001` to `E2E-INV-013` | Committed + CI evidence (run 47622254409) |
+
+## Platform routes
+
+No platform control-plane route is implemented. Any future
+`/api/v1/platform/*` route must add a row here with a `platform.*` permission,
+scope, denial behaviour, test ID and evidence before acceptance. A platform route
+must not reuse tenant permissions.
+
+## Permission matrix reference
+
+The approved Inventory permission matrix is recorded in
+[INVENTORY-CORE-DESIGN.md](../product/INVENTORY-CORE-DESIGN.md): owner/admin get
+`inventory.read`, `inventory.write`, `inventory.manage`; member gets
+`inventory.read` and `inventory.write`; viewer gets `inventory.read`.
+
+## Evidence status
+
+Evidence is available for commit `3860273` (GitHub Actions run `47622254409`,
+all three jobs passed) plus the local runs of 2026-12-06 and 2026-12-07:
+
+- Default backend suite: `118 passed, 43 skipped`.
+- Inventory API and constraint mapping: `22 passed`
+  (`apps/api/tests/test_inventory.py`, `apps/api/tests/test_inventory_integrity.py`).
+- Inventory store/DB integration: `5 passed` against disposable PostgreSQL,
+  including deterministic asset-write/site-archive serialisation in both
+  directions.
+- Identity/session database suite: `32 passed` against disposable PostgreSQL.
+- Tenant RLS suite: `6 passed` as `opspilot_app` against the migrated disposable
+  database (includes `sites`/`assets`).
+- Browser E2E: `43 passed (1.9m)` with Playwright/Chromium in CI, including 14
+  inventory scenarios (`apps/web/e2e/inventory.spec.ts`), owner/mobile a11y
+  coverage and `E2E-ERROR-002` database-outage recovery.
+- Reviewed visual evidence: five screenshots under
+  `docs/quality/evidence/s3.4/`.
+- Backend lint and frontend lint/typecheck/build passed.
+
+These are local and CI results, not independent review. Raw browser traces were
+not retained or sanitized; only reviewed screenshots were kept. Independent
+review remains required before this register is accepted.

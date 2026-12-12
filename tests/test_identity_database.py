@@ -1,7 +1,9 @@
 """Executable PostgreSQL tests for the identity/session foundation.
 
 These tests are intentionally opt-in because they start a disposable Docker
-container. They provision the cluster roles, apply migrations 0001-0004, and
+container. They provision the cluster roles, apply migrations 0001-0009 in
+order (including the 0005 inventory tables, whose grants interact with the
+same tenant GUC boundary), and
 exercise the SQL boundary as the tenant runtime role, the auth runtime role,
 and the administrative role.
 
@@ -18,11 +20,14 @@ from __future__ import annotations
 
 import base64
 import os
+import queue
 import re
 import secrets
 import subprocess
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +42,11 @@ MIGRATION_FILES = (
     "0002_runtime_role_privileges.sql",
     "0003_identity_session_foundation.sql",
     "0004_oidc_transaction_store.sql",
+    "0005_inventory_core.sql",
+    "0006_oidc_browser_binding.sql",
+    "0007_oidc_transaction_retention.sql",
+    "0008_revoke_tenant_runtime_delete.sql",
+    "0009_oidc_transaction_prune_skip_locked.sql",
 )
 LEGACY_MIGRATION_FILES = (
     "0001_organisation_members.sql",
@@ -572,6 +582,27 @@ def test_provisioning_is_idempotent_and_rotates_passwords(
     assert {tuple(row) for row in memberships} == {("opspilot_auth_login", "opspilot_auth")}
 
 
+def test_provisioning_rerun_emits_no_role_membership_warnings(
+    database: DisposableDatabase,
+) -> None:
+    sql = (PROVISION_DIR / "10_provision_roles.sql").read_text(encoding="utf-8")
+    env = {
+        "APP_DB_PASSWORD": secrets.token_hex(24),
+        "AUTH_DB_PASSWORD": secrets.token_hex(24),
+        "POSTGRES_DB": "postgres",
+    }
+    for attempt in range(2):
+        result = _run_sql(database.container, sql, env=env, check=False)
+        assert result.returncode == 0, result.stderr
+        stderr = result.stderr.upper()
+        assert "WARNING" not in stderr, (
+            f"provisioning attempt {attempt + 1} emitted a warning: {result.stderr}"
+        )
+        assert "NOTICE" not in stderr, (
+            f"provisioning attempt {attempt + 1} emitted a notice: {result.stderr}"
+        )
+
+
 def test_runtime_roles_cannot_assume_owner_or_migrator_roles(
     database: DisposableDatabase,
 ) -> None:
@@ -689,6 +720,76 @@ def test_resolver_returns_only_active_identity(
         )
         == []
     )
+
+
+def test_tenant_authorization_reads_are_rls_scoped_before_tenant_context(
+    database: DisposableDatabase,
+) -> None:
+    """Prove the membership join used by ``authorize_organisation`` works.
+
+    ``authorize_organisation`` sets ``app.user_id`` first and resolves the
+    membership before it sets ``app.tenant_id``. Under forced RLS that only
+    works because migration 0003 grants a self-membership SELECT path. This test
+    exercises the exact policy composition as the runtime role and proves a
+    foreign tenant is never visible from the selector or the account context.
+    """
+    account_a = _create_account(database.container)
+    _link_identity(database.container, account_a)
+    account_b = _create_account(database.container)
+    _link_identity(database.container, account_b)
+    organisation_a, _ = _seed_tenant(database.container, account_a)
+    organisation_b, _ = _seed_tenant(database.container, account_b)
+
+    own_membership = _with_context(
+        database.container,
+        "opspilot_app",
+        {"app.user_id": str(account_a)},
+        "SELECT m.role, m.organisation_id, o.status "
+        "FROM organisation_members AS m "
+        "JOIN organisations AS o ON o.id = m.organisation_id "
+        f"WHERE m.organisation_id = {_uuid_literal(organisation_a)} "
+        f"AND m.account_id = {_uuid_literal(account_a)};",
+    )
+    assert own_membership == [["member", str(organisation_a), "active"]]
+
+    foreign_membership = _with_context(
+        database.container,
+        "opspilot_app",
+        {"app.user_id": str(account_a)},
+        "SELECT m.id FROM organisation_members AS m "
+        f"WHERE m.organisation_id = {_uuid_literal(organisation_b)};",
+    )
+    assert foreign_membership == []
+
+    foreign_organisation = _with_context(
+        database.container,
+        "opspilot_app",
+        {"app.user_id": str(account_a)},
+        f"SELECT id FROM organisations WHERE id = {_uuid_literal(organisation_b)};",
+    )
+    assert foreign_organisation == []
+
+    own_tenant_rows = _with_context(
+        database.container,
+        "opspilot_app",
+        {
+            "app.user_id": str(account_a),
+            "app.tenant_id": str(organisation_a),
+        },
+        "SELECT id FROM organisations ORDER BY id;",
+    )
+    assert own_tenant_rows == [[str(organisation_a)]]
+
+    foreign_tenant_rows = _with_context(
+        database.container,
+        "opspilot_app",
+        {
+            "app.user_id": str(account_a),
+            "app.tenant_id": str(organisation_a),
+        },
+        f"SELECT id FROM organisations WHERE id = {_uuid_literal(organisation_b)};",
+    )
+    assert foreign_tenant_rows == []
 
 
 def test_create_session_derives_expiry_and_records_success(
@@ -861,6 +962,59 @@ def test_rotate_session_links_old_digest_and_rejects_reuse(
     assert audit == [["session_rotated", str(account_id)]]
 
 
+def test_concurrent_rotate_session_allows_exactly_one_winner(
+    database: DisposableDatabase,
+) -> None:
+    account_id = _create_account(database.container)
+    issuer, subject = _link_identity(database.container, account_id)
+    old_digest, _, _ = _create_session(database.container, issuer, subject)
+    attempts = [
+        (secrets.token_bytes(32), uuid.uuid4()),
+        (secrets.token_bytes(32), uuid.uuid4()),
+    ]
+
+    def rotate(new_digest: bytes, request_id: uuid.UUID) -> str:
+        result = _psql(
+            database.container,
+            "opspilot_auth_login",
+            "SELECT session_id FROM auth.rotate_session("
+            f"{_bytea_literal(old_digest)}, {_bytea_literal(new_digest)}, "
+            f"{_uuid_literal(request_id)});",
+        )
+        return result.stdout.strip()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda attempt: rotate(*attempt), attempts))
+
+    assert len([result for result in results if result]) == 1, results
+    assert (
+        _rows(
+            database.container,
+            "opspilot_auth_login",
+            f"SELECT * FROM auth.validate_session({_bytea_literal(old_digest)});",
+        )
+        == []
+    )
+    active_new_sessions = [
+        new_digest
+        for new_digest, _ in attempts
+        if _rows(
+            database.container,
+            "opspilot_auth_login",
+            f"SELECT * FROM auth.validate_session({_bytea_literal(new_digest)});",
+        )
+    ]
+    assert len(active_new_sessions) == 1
+    audit_count = _scalar(
+        database.container,
+        "postgres",
+        "SELECT count(*) FROM auth.global_audit_events "
+        f"WHERE request_id IN ({_uuid_literal(attempts[0][1])}, "
+        f"{_uuid_literal(attempts[1][1])});",
+    )
+    assert audit_count == "1"
+
+
 def test_revoke_session_is_idempotent(
     database: DisposableDatabase,
 ) -> None:
@@ -955,14 +1109,15 @@ def test_self_membership_read_is_discovery_only(
         )
         == 0
     )
-    assert (
-        _with_context_count(
-            database.container,
-            "opspilot_app",
-            {"app.user_id": str(account_id)},
-            f"DELETE FROM organisation_members WHERE id = {_uuid_literal(member_id)};",
-        )
-        == 0
+    # Migration 0008 revoked DELETE from the tenant runtime role: the
+    # denial is now at the privilege layer (42501), stronger than the
+    # previous RLS row-hiding that returned a zero row count (DB-CL-04).
+    _expect_context_sqlstate(
+        database.container,
+        "opspilot_app",
+        {"app.user_id": str(account_id)},
+        f"DELETE FROM organisation_members WHERE id = {_uuid_literal(member_id)};",
+        "42501",
     )
 
 
@@ -1030,14 +1185,15 @@ def test_cross_tenant_writes_are_denied(
         )
         == 0
     )
-    assert (
-        _with_context_count(
-            database.container,
-            "opspilot_app",
-            {"app.tenant_id": str(tenant_a)},
-            f"DELETE FROM organisations WHERE id = {_uuid_literal(tenant_b)};",
-        )
-        == 0
+    # Migration 0008 revoked DELETE from the tenant runtime role for every
+    # tenant, so cross-tenant deletes are denied at the privilege layer
+    # (42501) rather than merely hidden by RLS (DB-CL-04).
+    _expect_context_sqlstate(
+        database.container,
+        "opspilot_app",
+        {"app.tenant_id": str(tenant_a)},
+        f"DELETE FROM organisations WHERE id = {_uuid_literal(tenant_b)};",
+        "42501",
     )
     _expect_context_sqlstate(
         database.container,
@@ -1878,6 +2034,7 @@ def test_oidc_transaction_is_single_use_and_database_expired(
 ) -> None:
     container = database.container
     state_digest = secrets.token_bytes(32)
+    binding_digest = secrets.token_bytes(32)
     nonce = f"nonce-{secrets.token_hex(8)}"
     ciphertext = secrets.token_bytes(64)
     return_path = "/organisations?tab=members"
@@ -1889,8 +2046,8 @@ def test_oidc_transaction_is_single_use_and_database_expired(
         "SELECT transaction_id, "
         "extract(epoch FROM (expires_at - now())) "
         "FROM auth.create_oidc_transaction("
-        f"{_bytea_literal(state_digest)}, {_q(nonce)}, "
-        f"{_bytea_literal(ciphertext)}, {_q(return_path)}, "
+        f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)}, "
+        f"{_q(nonce)}, {_bytea_literal(ciphertext)}, {_q(return_path)}, "
         f"{_uuid_literal(request_id)});",
     )
     assert len(rows) == 1
@@ -1901,7 +2058,8 @@ def test_oidc_transaction_is_single_use_and_database_expired(
         "opspilot_auth_login",
         "SELECT nonce, encode(code_verifier_ciphertext, 'hex'), "
         "return_path, request_id "
-        f"FROM auth.consume_oidc_transaction({_bytea_literal(state_digest)});",
+        "FROM auth.consume_oidc_transaction("
+        f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)});",
     )
     assert consumed == [[nonce, ciphertext.hex(), return_path, str(request_id)]]
 
@@ -1909,17 +2067,20 @@ def test_oidc_transaction_is_single_use_and_database_expired(
         _rows(
             container,
             "opspilot_auth_login",
-            f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(state_digest)});",
+            "SELECT * FROM auth.consume_oidc_transaction("
+            f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)});",
         )
         == []
     )
 
     expired_digest = secrets.token_bytes(32)
+    expired_binding = secrets.token_bytes(32)
     _rows(
         container,
         "opspilot_auth_login",
         "SELECT * FROM auth.create_oidc_transaction("
-        f"{_bytea_literal(expired_digest)}, {_q(f'nonce-{secrets.token_hex(8)}')}, "
+        f"{_bytea_literal(expired_digest)}, {_bytea_literal(expired_binding)}, "
+        f"{_q(f'nonce-{secrets.token_hex(8)}')}, "
         f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
         f"{_uuid_literal(uuid.uuid4())});",
     )
@@ -1935,10 +2096,344 @@ def test_oidc_transaction_is_single_use_and_database_expired(
         _rows(
             container,
             "opspilot_auth_login",
-            f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(expired_digest)});",
+            "SELECT * FROM auth.consume_oidc_transaction("
+            f"{_bytea_literal(expired_digest)}, {_bytea_literal(expired_binding)});",
         )
         == []
     )
+
+
+def test_oidc_transaction_requires_the_matching_browser_binding(
+    database: DisposableDatabase,
+) -> None:
+    container = database.container
+    state_digest = secrets.token_bytes(32)
+    binding_digest = secrets.token_bytes(32)
+    nonce = f"nonce-{secrets.token_hex(8)}"
+    ciphertext = secrets.token_bytes(64)
+    request_id = uuid.uuid4()
+
+    _rows(
+        container,
+        "opspilot_auth_login",
+        "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)}, "
+        f"{_q(nonce)}, {_bytea_literal(ciphertext)}, '/', "
+        f"{_uuid_literal(request_id)});",
+    )
+
+    # A mismatched binding must not consume or reveal the transaction.
+    assert (
+        _rows(
+            container,
+            "opspilot_auth_login",
+            "SELECT * FROM auth.consume_oidc_transaction("
+            f"{_bytea_literal(state_digest)}, {_bytea_literal(secrets.token_bytes(32))});",
+        )
+        == []
+    )
+    assert (
+        _scalar(
+            container,
+            "postgres",
+            "SELECT count(*) FROM auth.oidc_transactions "
+            f"WHERE state_digest = {_bytea_literal(state_digest)} "
+            "AND consumed_at IS NULL;",
+        )
+        == "1"
+    )
+
+    consumed = _rows(
+        container,
+        "opspilot_auth_login",
+        "SELECT nonce, encode(code_verifier_ciphertext, 'hex'), return_path, request_id "
+        "FROM auth.consume_oidc_transaction("
+        f"{_bytea_literal(state_digest)}, {_bytea_literal(binding_digest)});",
+    )
+    assert consumed == [[nonce, ciphertext.hex(), "/", str(request_id)]]
+
+
+def test_oidc_transaction_creation_prunes_consumed_and_expired_rows(
+    database: DisposableDatabase,
+) -> None:
+    container = database.container
+
+    _rows(
+        container,
+        "opspilot_auth_login",
+        "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-live', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
+        f"{_uuid_literal(uuid.uuid4())});",
+    )
+    _psql(
+        container,
+        "postgres",
+        "INSERT INTO auth.oidc_transactions ("
+        "state_digest, binding_digest, nonce, code_verifier_ciphertext, "
+        "return_path, request_id, created_at, expires_at, consumed_at) VALUES "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-expired', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '30 minutes', now() - interval '20 minutes', NULL), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-consumed', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '30 minutes', now() - interval '20 minutes', "
+        "now() - interval '19 minutes'), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-consumed-live', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now(), now() + interval '10 minutes', now());",
+    )
+
+    _rows(
+        container,
+        "opspilot_auth_login",
+        "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-one-new', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
+        f"{_uuid_literal(uuid.uuid4())});",
+    )
+
+    remaining = {
+        row[0]
+        for row in _rows(
+            container,
+            "postgres",
+            "SELECT nonce FROM auth.oidc_transactions "
+            "WHERE nonce LIKE 'prune-one-%';",
+        )
+    }
+    assert remaining == {"prune-one-live", "prune-one-new", "prune-one-consumed-live"}
+
+
+def test_oidc_transaction_pruning_is_bounded_per_creation(
+    database: DisposableDatabase,
+) -> None:
+    container = database.container
+
+    _psql(
+        container,
+        "postgres",
+        "INSERT INTO auth.oidc_transactions ("
+        "state_digest, binding_digest, nonce, code_verifier_ciphertext, "
+        "return_path, request_id, created_at, expires_at, consumed_at) "
+        "SELECT sha256(convert_to('prune-batch-state-' || g, 'UTF8')), "
+        "       sha256(convert_to('prune-batch-binding-' || g, 'UTF8')), "
+        "       'prune-batch-' || g, decode(repeat('00', 64), 'hex'), '/', "
+        "       gen_random_uuid(), now() - interval '30 minutes', "
+        "       now() - interval '20 minutes' + (g || ' seconds')::interval, "
+        "       CASE WHEN g % 2 = 0 THEN now() - interval '19 minutes' END "
+        "FROM generate_series(1, 105) AS g;",
+    )
+
+    _rows(
+        container,
+        "opspilot_auth_login",
+        "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-batch-new', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
+        f"{_uuid_literal(uuid.uuid4())});",
+    )
+
+    remaining = {
+        row[0]
+        for row in _rows(
+            container,
+            "postgres",
+            "SELECT nonce FROM auth.oidc_transactions "
+            "WHERE nonce LIKE 'prune-batch-%';",
+        )
+    }
+    assert remaining == {
+        "prune-batch-101",
+        "prune-batch-102",
+        "prune-batch-103",
+        "prune-batch-104",
+        "prune-batch-105",
+        "prune-batch-new",
+    }
+
+
+def test_create_oidc_transaction_prune_skips_locked_expired_rows(
+    database: DisposableDatabase,
+) -> None:
+    """DB-CL-08/0009: a locked expired row is skipped, never blocking creation.
+
+    A holder transaction locks the oldest expired row FOR UPDATE and stays
+    open. Creating a transaction must complete promptly (bounded here by a
+    10s statement timeout, which the pre-0009 prune would hit), prune the
+    unlocked expired rows, and leave the locked and live rows untouched.
+    """
+    container = database.container
+    _psql(
+        container,
+        "postgres",
+        "INSERT INTO auth.oidc_transactions ("
+        "state_digest, binding_digest, nonce, code_verifier_ciphertext, "
+        "return_path, request_id, created_at, expires_at, consumed_at) VALUES "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-lock-held', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '30 minutes', now() - interval '20 minutes', NULL), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-lock-free1', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '30 minutes', now() - interval '19 minutes', NULL), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-lock-free2', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '30 minutes', now() - interval '18 minutes', NULL), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-lock-live', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now(), now() + interval '10 minutes', NULL);",
+    )
+
+    holder = subprocess.Popen(
+        [
+            "docker",
+            "exec",
+            "-i",
+            container,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-q",
+            "-A",
+            "-t",
+            "-F",
+            "|",
+            "-f",
+            "-",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    lines: queue.Queue[str] = queue.Queue()
+
+    def pump() -> None:
+        assert holder.stdout is not None
+        for line in holder.stdout:
+            lines.put(line)
+
+    threading.Thread(target=pump, daemon=True).start()
+    try:
+        assert holder.stdin is not None
+        holder.stdin.write(
+            "BEGIN;\n"
+            "SELECT id FROM auth.oidc_transactions "
+            "WHERE nonce = 'prune-lock-held' FOR UPDATE;\n"
+            "SELECT 'LOCK_ACQUIRED';\n"
+        )
+        holder.stdin.flush()
+        deadline = time.monotonic() + 30
+        seen: list[str] = []
+        while "LOCK_ACQUIRED" not in seen:
+            remaining = deadline - time.monotonic()
+            assert remaining > 0, f"lock holder never acquired the row lock: {seen}"
+            seen.append(lines.get(timeout=remaining).strip())
+
+        created = _rows(
+            container,
+            "opspilot_auth_login",
+            "SET statement_timeout = '10s'; "
+            "SELECT * FROM auth.create_oidc_transaction("
+            f"{_bytea_literal(secrets.token_bytes(32))}, "
+            f"{_bytea_literal(secrets.token_bytes(32))}, 'prune-lock-new', "
+            f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
+            f"{_uuid_literal(uuid.uuid4())});",
+        )
+        assert len(created) == 1
+    finally:
+        try:
+            if holder.stdin is not None:
+                holder.stdin.write("ROLLBACK;\n")
+                holder.stdin.flush()
+                holder.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+        try:
+            holder.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            holder.kill()
+            holder.wait(timeout=15)
+
+    remaining = {
+        row[0]
+        for row in _rows(
+            container,
+            "postgres",
+            "SELECT nonce FROM auth.oidc_transactions "
+            "WHERE nonce LIKE 'prune-lock-%';",
+        )
+    }
+    assert remaining == {"prune-lock-held", "prune-lock-live", "prune-lock-new"}
+
+
+def test_auth_runtime_cannot_delete_oidc_transactions_directly(
+    database: DisposableDatabase,
+) -> None:
+    _expect_sqlstate(
+        database.container,
+        "opspilot_auth_login",
+        "DELETE FROM auth.oidc_transactions;",
+        "42501",
+    )
+
+
+def test_retention_delete_policy_only_admits_expired_rows(
+    database: DisposableDatabase,
+) -> None:
+    """The function owner's DELETE policy must not become a general delete grant."""
+
+    container = database.container
+    _psql(
+        container,
+        "postgres",
+        "INSERT INTO auth.oidc_transactions ("
+        "state_digest, binding_digest, nonce, code_verifier_ciphertext, "
+        "return_path, request_id, created_at, expires_at) VALUES "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'owner-delete-live', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now(), now() + interval '10 minutes'), "
+        f"({_bytea_literal(secrets.token_bytes(32))}, "
+        f"{_bytea_literal(secrets.token_bytes(32))}, 'owner-delete-expired', "
+        f"{_bytea_literal(secrets.token_bytes(64))}, '/', {_uuid_literal(uuid.uuid4())}, "
+        "now() - interval '20 minutes', now() - interval '10 minutes');",
+    )
+
+    deleted = _rows(
+        container,
+        "postgres",
+        "BEGIN;"
+        "SET LOCAL ROLE opspilot_session_fn_owner;"
+        "WITH removed AS ("
+        "  DELETE FROM auth.oidc_transactions"
+        "   WHERE nonce IN ('owner-delete-live', 'owner-delete-expired')"
+        "  RETURNING nonce"
+        ") SELECT nonce FROM removed ORDER BY nonce;"
+        "COMMIT;",
+    )
+    assert deleted == [["owner-delete-expired"]]
+
+    remaining = _rows(
+        container,
+        "postgres",
+        "SELECT nonce FROM auth.oidc_transactions WHERE nonce = 'owner-delete-live';",
+    )
+    assert remaining == [["owner-delete-live"]]
 
 
 def test_oidc_transaction_functions_validate_inputs(
@@ -1949,8 +2444,8 @@ def test_oidc_transaction_functions_validate_inputs(
         container,
         "opspilot_auth_login",
         "SELECT * FROM auth.create_oidc_transaction("
-        f"{_bytea_literal(b'x' * 31)}, 'nonce', "
-        f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
+        f"{_bytea_literal(b'x' * 31)}, {_bytea_literal(secrets.token_bytes(32))}, "
+        f"'nonce', {_bytea_literal(secrets.token_bytes(64))}, '/', "
         f"{_uuid_literal(uuid.uuid4())});",
         "22023",
     )
@@ -1958,6 +2453,16 @@ def test_oidc_transaction_functions_validate_inputs(
         container,
         "opspilot_auth_login",
         "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, {_bytea_literal(b'x' * 31)}, "
+        f"'nonce', {_bytea_literal(secrets.token_bytes(64))}, '/', "
+        f"{_uuid_literal(uuid.uuid4())});",
+        "22023",
+    )
+    _expect_sqlstate(
+        container,
+        "opspilot_auth_login",
+        "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
         f"{_bytea_literal(secrets.token_bytes(32))}, '', "
         f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
         f"{_uuid_literal(uuid.uuid4())});",
@@ -1967,6 +2472,7 @@ def test_oidc_transaction_functions_validate_inputs(
         container,
         "opspilot_auth_login",
         "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
         f"{_bytea_literal(secrets.token_bytes(32))}, 'nonce', "
         f"{_bytea_literal(b'')}, '/', "
         f"{_uuid_literal(uuid.uuid4())});",
@@ -1976,7 +2482,17 @@ def test_oidc_transaction_functions_validate_inputs(
         _rows(
             container,
             "opspilot_auth_login",
-            f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(b'x' * 31)});",
+            "SELECT * FROM auth.consume_oidc_transaction("
+            f"{_bytea_literal(b'x' * 31)}, {_bytea_literal(secrets.token_bytes(32))});",
+        )
+        == []
+    )
+    assert (
+        _rows(
+            container,
+            "opspilot_auth_login",
+            "SELECT * FROM auth.consume_oidc_transaction("
+            f"{_bytea_literal(secrets.token_bytes(32))}, {_bytea_literal(b'x' * 31)});",
         )
         == []
     )
@@ -1999,6 +2515,7 @@ def test_oidc_transaction_store_does_not_keep_raw_state(
     assert columns == {
         "id",
         "state_digest",
+        "binding_digest",
         "nonce",
         "code_verifier_ciphertext",
         "return_path",
@@ -2008,6 +2525,7 @@ def test_oidc_transaction_store_does_not_keep_raw_state(
         "consumed_at",
     }
     assert "state" not in columns
+    assert "binding" not in columns
     assert "code_verifier" not in columns
 
     rls = _rows(
@@ -2029,6 +2547,7 @@ def test_tenant_runtime_cannot_execute_oidc_transaction_functions(
         container,
         "opspilot_app",
         "SELECT * FROM auth.create_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, "
         f"{_bytea_literal(secrets.token_bytes(32))}, 'nonce', "
         f"{_bytea_literal(secrets.token_bytes(64))}, '/', "
         f"{_uuid_literal(uuid.uuid4())});",
@@ -2037,7 +2556,8 @@ def test_tenant_runtime_cannot_execute_oidc_transaction_functions(
     _expect_sqlstate(
         container,
         "opspilot_app",
-        f"SELECT * FROM auth.consume_oidc_transaction({_bytea_literal(secrets.token_bytes(32))});",
+        "SELECT * FROM auth.consume_oidc_transaction("
+        f"{_bytea_literal(secrets.token_bytes(32))}, {_bytea_literal(secrets.token_bytes(32))});",
         "42501",
     )
 
@@ -2049,3 +2569,69 @@ def test_oidc_transaction_migration_is_one_shot(
     result = _run_sql(database.container, sql, check=False)
     assert result.returncode != 0
     assert "0004_oidc_transaction_store is already recorded" in result.stderr
+
+
+def test_oidc_browser_binding_migration_is_one_shot(
+    database: DisposableDatabase,
+) -> None:
+    sql = (MIGRATIONS_DIR / "0006_oidc_browser_binding.sql").read_text(encoding="utf-8")
+    result = _run_sql(database.container, sql, check=False)
+    assert result.returncode != 0
+    assert "0006_oidc_browser_binding is already recorded" in result.stderr
+
+
+def test_tenant_runtime_has_no_delete_privilege(
+    database: DisposableDatabase,
+) -> None:
+    """Migration 0008: opspilot_app cannot DELETE even its own tenant rows."""
+    tenant, member_id = _seed_tenant(database.container)
+    _expect_context_sqlstate(
+        database.container,
+        "opspilot_app",
+        {"app.tenant_id": str(tenant)},
+        f"DELETE FROM organisations WHERE id = {_uuid_literal(tenant)};",
+        "42501",
+    )
+    _expect_context_sqlstate(
+        database.container,
+        "opspilot_app",
+        {"app.tenant_id": str(tenant)},
+        f"DELETE FROM organisation_members WHERE id = {_uuid_literal(member_id)};",
+        "42501",
+    )
+
+
+def test_inventory_migration_is_one_shot(database: DisposableDatabase) -> None:
+    sql = (MIGRATIONS_DIR / "0005_inventory_core.sql").read_text(encoding="utf-8")
+    result = _run_sql(database.container, sql, check=False)
+    assert result.returncode != 0
+    assert "0005_inventory_core is already recorded" in result.stderr
+
+
+def test_oidc_transaction_retention_migration_is_one_shot(
+    database: DisposableDatabase,
+) -> None:
+    sql = (MIGRATIONS_DIR / "0007_oidc_transaction_retention.sql").read_text(encoding="utf-8")
+    result = _run_sql(database.container, sql, check=False)
+    assert result.returncode != 0
+    assert "0007_oidc_transaction_retention is already recorded" in result.stderr
+
+
+def test_revoke_tenant_delete_migration_is_one_shot(
+    database: DisposableDatabase,
+) -> None:
+    sql = (MIGRATIONS_DIR / "0008_revoke_tenant_runtime_delete.sql").read_text(encoding="utf-8")
+    result = _run_sql(database.container, sql, check=False)
+    assert result.returncode != 0
+    assert "0008_revoke_tenant_runtime_delete is already recorded" in result.stderr
+
+
+def test_oidc_prune_skip_locked_migration_is_one_shot(
+    database: DisposableDatabase,
+) -> None:
+    sql = (MIGRATIONS_DIR / "0009_oidc_transaction_prune_skip_locked.sql").read_text(
+        encoding="utf-8"
+    )
+    result = _run_sql(database.container, sql, check=False)
+    assert result.returncode != 0
+    assert "0009_oidc_transaction_prune_skip_locked is already recorded" in result.stderr

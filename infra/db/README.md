@@ -53,15 +53,27 @@ docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /mi
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0002_runtime_role_privileges.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0003_identity_session_foundation.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0004_oidc_transaction_store.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0005_inventory_core.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0006_oidc_browser_binding.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0007_oidc_transaction_retention.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0008_revoke_tenant_runtime_delete.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0009_oidc_transaction_prune_skip_locked.sql
 ```
 
 If database name or user was overridden, use those values with `psql`.
 Migrations are intentionally explicit and are not run automatically by the
 container entrypoint. The SQL records each applied version in
-`schema_migrations`; apply each version once. `0003_identity_session_foundation`
-and `0004_oidc_transaction_store` are deliberately one-shot and raise a clear
-error if re-applied. Back up data before applying future migrations that alter
-or remove existing structures.
+`schema_migrations`; apply each version once. `0003_identity_session_foundation`,
+`0004_oidc_transaction_store`, `0005_inventory_core`,
+`0006_oidc_browser_binding`, `0007_oidc_transaction_retention`,
+`0008_revoke_tenant_runtime_delete` and
+`0009_oidc_transaction_prune_skip_locked` are deliberately
+one-shot and raise a clear error if re-applied. Prefer the migration runner
+(`scripts/db/apply-migrations.sh`), which discovers and applies every
+checked-in migration in order, over hand-listed sequences. Migration `0006` discards any
+in-flight OIDC transactions because they cannot be bound to a browser
+retroactively; they expire within ten minutes anyway. Back up data before
+applying future migrations that alter or remove existing structures.
 
 The official PostgreSQL image runs `infra/db/init` only when it initializes an
 empty data directory. On an existing data volume, the init script is skipped; do
@@ -193,9 +205,9 @@ must not contain credentials or secrets.
 ## Executable database tests
 
 The identity/session security tests start a disposable `postgres:16-alpine`
-container, provision roles, apply migrations `0001`–`0004`, and exercise the SQL
-boundary as `opspilot_app`, `opspilot_auth_login`, and the admin role. They
-require Docker and explicit opt-in:
+container, provision roles, apply migrations `0001`–`0009`, and
+exercise the SQL boundary as `opspilot_app`, `opspilot_auth_login`, and the admin
+role. They require Docker and explicit opt-in:
 
 ```powershell
 $env:RUN_IDENTITY_DATABASE_INTEGRATION = "1"

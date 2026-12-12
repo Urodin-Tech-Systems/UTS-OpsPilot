@@ -1,17 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import {
+  evaluateUnsafeOrigin,
+  parsePublicOrigin,
+} from "../../../../lib/proxy-origin";
+
 export const dynamic = "force-dynamic";
 
 const apiBaseUrl = process.env.OPSPILOT_API_BASE_URL ?? "http://localhost:8000";
+// Public browser origin of this application. Required for unsafe requests;
+// a missing or malformed value fails closed instead of trusting Host or
+// forwarded headers (which a client can influence).
+const publicOrigin = parsePublicOrigin(process.env.OPSPILOT_PUBLIC_ORIGIN);
 const allowedPaths = new Set([
   "auth/oidc/start",
   "auth/oidc/callback",
   "auth/session",
+  "auth/renew",
   "auth/logout",
   "me",
   "me/organisations",
 ]);
-const allowedMethods = new Set(["GET", "POST"]);
+const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const tenantInventoryAccessPath = new RegExp(
+  `^organisations/${uuid}/inventory/access$`,
+  "i",
+);
+const tenantInventoryRecordPath = new RegExp(
+  `^organisations/${uuid}/(sites|assets)(/${uuid}(/(archive|restore))?)?$`,
+  "i",
+);
+const allowedMethods = new Set(["GET", "POST", "PATCH"]);
+const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function resolveRequestId(request: NextRequest): string {
+  const incoming = request.headers.get("x-request-id");
+  if (incoming !== null && requestIdPattern.test(incoming)) return incoming;
+  return crypto.randomUUID().replaceAll("-", "");
+}
+
+function isAllowedPath(route: string): boolean {
+  return (
+    allowedPaths.has(route) ||
+    tenantInventoryAccessPath.test(route) ||
+    tenantInventoryRecordPath.test(route)
+  );
+}
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];
 const responseHeaders = ["cache-control", "content-type", "retry-after", "x-request-id"];
 
@@ -32,42 +66,58 @@ function trustedRedirectTarget(
   location: string,
   request: NextRequest,
 ): string | null {
-  const redirect = new URL(location, request.nextUrl.origin);
-  if (redirect.origin === request.nextUrl.origin) {
+  // Resolve relative redirects against the public origin so a browser behind
+  // TLS termination stays on the configured public host. If the public origin
+  // is not configured, keep the previous internal-origin behaviour for GET
+  // flows; unsafe requests already fail closed.
+  const sameOriginBase =
+    publicOrigin.state === "configured"
+      ? publicOrigin.origin
+      : request.nextUrl.origin;
+  const redirect = new URL(location, sameOriginBase);
+  if (redirect.origin === sameOriginBase) {
     return `${redirect.pathname}${redirect.search}${redirect.hash}`;
   }
   if (route !== "auth/oidc/start") return null;
 
-  if (configuredIssuerOrigin !== null) {
-    return redirect.origin === configuredIssuerOrigin ? redirect.toString() : null;
-  }
-
-  const localHttp =
-    redirect.protocol === "http:" &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(redirect.hostname);
-  return redirect.protocol === "https:" || localHttp ? redirect.toString() : null;
+  // Fail closed when the issuer origin is not configured in the web
+  // process: accepting any HTTPS (or local HTTP) redirect target would
+  // silently widen trust exactly in the misconfigured-deployment case the
+  // rest of this proxy fails closed on (missing public origin -> 503).
+  // The proxy returns 502 for a null target. OPSPILOT_OIDC_ISSUER is set
+  // in every documented deployment (see .env.example and the E2E runners).
+  if (configuredIssuerOrigin === null) return null;
+  return redirect.origin === configuredIssuerOrigin ? redirect.toString() : null;
 }
 
 async function proxy(request: NextRequest, context: RouteContext): Promise<NextResponse> {
   const { path } = await context.params;
   const route = path.join("/");
-  if (!allowedPaths.has(route) || !allowedMethods.has(request.method)) {
+  if (!isAllowedPath(route) || !allowedMethods.has(request.method)) {
     return NextResponse.json({ code: "NOT_FOUND" }, { status: 404 });
   }
 
   if (request.method !== "GET") {
-    const origin = request.headers.get("origin");
-    const fetchSite = request.headers.get("sec-fetch-site");
-    if (origin !== request.nextUrl.origin || (fetchSite !== null && fetchSite !== "same-origin")) {
-      return NextResponse.json({ code: "CSRF_REJECTED" }, { status: 403 });
+    const decision = evaluateUnsafeOrigin({
+      config: publicOrigin,
+      requestOrigin: request.headers.get("origin"),
+      fetchSite: request.headers.get("sec-fetch-site"),
+    });
+    if (!decision.allowed) {
+      return NextResponse.json(
+        { code: decision.code },
+        { status: decision.status },
+      );
     }
   }
 
+  const requestId = resolveRequestId(request);
   const headers = new Headers();
   for (const name of requestHeaders) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
+  headers.set("x-request-id", requestId);
 
   try {
     const upstream = await fetch(`${apiBaseUrl}/api/v1/${route}${request.nextUrl.search}`, {
@@ -83,6 +133,12 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
       const value = upstream.headers.get(name);
       if (value !== null) outputHeaders.set(name, value);
     }
+    // Prefer the upstream echo, but keep correlation even if an older API
+    // build does not return the header.
+    outputHeaders.set(
+      "x-request-id",
+      upstream.headers.get("x-request-id") ?? requestId,
+    );
     const location = upstream.headers.get("location");
     if (location !== null) {
       const target = trustedRedirectTarget(route, location, request);
@@ -107,3 +163,4 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
 
 export const GET = proxy;
 export const POST = proxy;
+export const PATCH = proxy;
