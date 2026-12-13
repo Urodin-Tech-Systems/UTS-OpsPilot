@@ -30,6 +30,13 @@ const tenantInventoryRecordPath = new RegExp(
   `^organisations/${uuid}/(sites|assets)(/${uuid}(/(archive|restore))?)?$`,
   "i",
 );
+// Organisation profile and member administration (P0.3). The member record
+// path is the only nested member route; organisation/site/asset suffixes
+// beyond the allowlisted shapes stay 404 at the proxy.
+const tenantMemberAdminPath = new RegExp(
+  `^organisations/${uuid}/(organisation|members(/${uuid})?)$`,
+  "i",
+);
 const allowedMethods = new Set(["GET", "POST", "PATCH"]);
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -43,7 +50,8 @@ function isAllowedPath(route: string): boolean {
   return (
     allowedPaths.has(route) ||
     tenantInventoryAccessPath.test(route) ||
-    tenantInventoryRecordPath.test(route)
+    tenantInventoryRecordPath.test(route) ||
+    tenantMemberAdminPath.test(route)
   );
 }
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];

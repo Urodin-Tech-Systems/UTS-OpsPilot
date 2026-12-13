@@ -67,6 +67,57 @@ test.afterAll(() => {
   globalThis.fetch = originalFetch;
 });
 
+async function proxyGetPath(path: string[]): Promise<Response> {
+  globalThis.fetch = (async () =>
+    upstreamResponse(null)) as unknown as typeof fetch;
+  try {
+    const { GET } = await import("./route");
+    return await GET(
+      new NextRequest(
+        `http://localhost:3000/api/v1/${path.join("/")}`,
+      ),
+      { params: Promise.resolve({ path }) },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+// P0.3 regression: the proxy allowlist omitted the organisation/member
+// routes, so the browser received a proxy 404 ("Organisation not found")
+// for an organisation the caller owned. Only the exact member-admin
+// shapes may pass; anything else stays 404 at the proxy.
+test.describe("proxy member administration allowlist", () => {
+  const org = "c0000000-0000-4000-8000-000000000001";
+  const member = "d0000000-0000-4000-8000-000000000002";
+
+  const allowed: string[][] = [
+    ["organisations", org, "organisation"],
+    ["organisations", org, "members"],
+    ["organisations", org, "members", member],
+  ];
+  for (const path of allowed) {
+    test(`forwards ${path.join("/")}`, async () => {
+      const response = await proxyGetPath(path);
+      expect(response.status).toBe(200);
+    });
+  }
+
+  const rejected: string[][] = [
+    ["organisations", org, "members", member, "extra"],
+    ["organisations", org, "organisation", "extra"],
+    ["organisations", "not-a-uuid", "members"],
+    ["organisations", org, "members", "not-a-uuid"],
+    ["organisations", org, "ownership"],
+  ];
+  for (const path of rejected) {
+    test(`rejects ${path.join("/")}`, async () => {
+      const response = await proxyGetPath(path);
+      expect(response.status).toBe(404);
+    });
+  }
+});
+
 test.describe("proxy Set-Cookie forwarding", () => {
   test("forwards multiple independent cookies without combining or dropping", async () => {
     const response = await proxyGet([

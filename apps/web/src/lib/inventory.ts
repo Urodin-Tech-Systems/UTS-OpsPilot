@@ -63,6 +63,47 @@ export type AssetInput = {
 
 export type AssetPatch = Partial<AssetInput>;
 
+export type MemberRole = "owner" | "admin" | "member" | "viewer";
+export type MemberStatus = "active" | "invited" | "suspended" | "removed";
+
+export type Member = {
+  id: string;
+  organisation_id: string;
+  email: string;
+  display_name: string | null;
+  role: MemberRole;
+  status: MemberStatus;
+  linked: boolean;
+  is_self: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type OrganisationDetails = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  role: string;
+  permissions: string[];
+};
+
+export type MemberInput = {
+  identity_subject: string;
+  email: string;
+  display_name?: string | null;
+  role: MemberRole;
+};
+
+export type MemberPatch = {
+  role?: MemberRole;
+  status?: MemberStatus;
+  display_name?: string | null;
+  email?: string;
+};
+
 export type ApiFieldErrors = Record<string, string>;
 
 export class ApiError extends Error {
@@ -102,6 +143,14 @@ const CODE_MESSAGES: Record<string, string> = {
   SERVICE_UNAVAILABLE: "The service is temporarily unavailable. Try again shortly.",
   TENANT_UNAVAILABLE:
     "The organisation service is temporarily unavailable. Try again shortly.",
+  DUPLICATE_MEMBER:
+    "A member with this identity subject or email already exists in this organisation.",
+  CANNOT_MODIFY_SELF:
+    "You cannot change your own membership. Ask another administrator for help.",
+  LAST_OWNER:
+    "This is the last active owner. Assign another owner before changing this membership.",
+  EMPTY_UPDATE: "No changes were provided.",
+  INVALID_ROLE: "That role is not supported.",
 };
 
 type ErrorPayload = {
@@ -381,6 +430,69 @@ export function restoreAsset(
       `assets/${encodeURIComponent(assetId)}/restore`,
     ),
     { method: "POST", csrf },
+  );
+}
+
+export function fetchOrganisation(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<OrganisationDetails> {
+  return request<OrganisationDetails>(
+    organisationPath(organisationId, "organisation"),
+    { signal },
+  );
+}
+
+export function updateOrganisation(
+  organisationId: string,
+  input: { name: string },
+  csrf: string,
+): Promise<OrganisationDetails> {
+  return request<OrganisationDetails>(
+    organisationPath(organisationId, "organisation"),
+    { method: "PATCH", body: input, csrf },
+  );
+}
+
+export function listMembers(
+  organisationId: string,
+  params: { status?: MemberStatus; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<ListResponse<Member>> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<ListResponse<Member>>(
+    `${organisationPath(organisationId, "members")}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function createMember(
+  organisationId: string,
+  input: MemberInput,
+  csrf: string,
+): Promise<Member> {
+  return request<Member>(organisationPath(organisationId, "members"), {
+    method: "POST",
+    body: input,
+    csrf,
+  });
+}
+
+export function updateMember(
+  organisationId: string,
+  memberId: string,
+  input: MemberPatch,
+  csrf: string,
+): Promise<Member> {
+  return request<Member>(
+    organisationPath(
+      organisationId,
+      `members/${encodeURIComponent(memberId)}`,
+    ),
+    { method: "PATCH", body: input, csrf },
   );
 }
 

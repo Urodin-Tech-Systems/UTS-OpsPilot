@@ -15,6 +15,7 @@ from .auth_store import AuthStore
 from .config import Settings, get_settings
 from .db import get_auth_session_factory, get_session_factory
 from .inventory_store import InventoryStore
+from .members_store import MembersStore
 from .oidc import OidcConfigurationError, OidcProvider
 from .security import (
     decode_session_token,
@@ -50,6 +51,10 @@ def get_tenant_store() -> TenantStore:
 
 def get_inventory_store() -> InventoryStore:
     return InventoryStore(get_session_factory())
+
+
+def get_members_store() -> MembersStore:
+    return MembersStore(get_session_factory())
 
 
 def get_oidc_provider(request: Request) -> OidcProvider:

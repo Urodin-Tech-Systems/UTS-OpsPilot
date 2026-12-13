@@ -247,6 +247,14 @@ export function InventoryWorkspace({ organisationId }: { organisationId: string 
             Role: <strong>{roleLabel}</strong> · Sites and infrastructure assets
           </p>
         </div>
+        <nav className="organisation-nav" aria-label="Organisation sections">
+          <Link
+            className="secondary-button"
+            href={`/organisations/${organisationId}/members`}
+          >
+            Members
+          </Link>
+        </nav>
       </header>
 
       <div className="inventory-tabs" role="tablist" aria-label="Inventory sections">

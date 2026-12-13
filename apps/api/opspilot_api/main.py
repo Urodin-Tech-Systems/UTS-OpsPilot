@@ -15,6 +15,12 @@ from .inventory import router as inventory_router
 from .inventory_store import InventoryConflict, InventoryNotFound, InventoryValidationError
 from .logging_config import configure_logging
 from .me import router as me_router
+from .members import router as members_router
+from .members_store import (
+    MembersConflict,
+    MembersNotFound,
+    MembersValidationError,
+)
 from .oidc import OidcConfigurationError, OidcProvider
 from .organisations import router as organisations_router
 from .request_context import request_context_middleware
@@ -91,6 +97,36 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.exception_handler(MembersNotFound)
+    async def _members_not_found(
+        _request: Request, _exc: MembersNotFound
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "NOT_FOUND"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(MembersConflict)
+    async def _members_conflict(
+        _request: Request, exc: MembersConflict
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(MembersValidationError)
+    async def _members_validation(
+        _request: Request, exc: MembersValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @application.exception_handler(SQLAlchemyError)
     async def _database_unavailable(
         _request: Request, _exc: SQLAlchemyError
@@ -109,6 +145,7 @@ def create_app() -> FastAPI:
     application.include_router(me_router, prefix=settings.api_v1_prefix)
     application.include_router(organisations_router, prefix=settings.api_v1_prefix)
     application.include_router(inventory_router, prefix=settings.api_v1_prefix)
+    application.include_router(members_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

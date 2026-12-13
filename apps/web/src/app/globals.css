@@ -60,6 +60,13 @@
 .inventory-badge-active{background:#e7f4ed;color:#16624c}
 .inventory-badge-maintenance{background:#fdf3dc;color:#7d5a12}
 .inventory-badge-archived{background:#eef0ef;color:#5f6a65}
+.inventory-badge-invited{background:#e8effc;color:#1d4b96}
+.inventory-badge-suspended{background:#fdf3dc;color:#7d5a12}
+.inventory-badge-removed{background:#eef0ef;color:#5f6a65}
+.member-actions{align-items:flex-end}
+.member-actions .inventory-field{margin-top:0}
+.organisation-nav{display:flex;gap:10px}
+.organisation-nav .secondary-button{margin-top:0}
 .inventory-loading{margin:18px 0;color:#5f6e67}
 .inventory-error{margin:16px 0;padding:13px 14px;border:1px solid #f0c9c4;border-radius:8px;background:#fdf2f0;color:#8a3125}
 .inventory-error p{margin:0 0 10px;line-height:1.5}

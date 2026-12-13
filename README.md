@@ -4,7 +4,7 @@
 
 **A multi-tenant IT operations and infrastructure management platform, built as a security-first modular monolith.**
 
-UTS OpsPilot is an actively developed engineering project from [Urodin Tech Systems](https://github.com/Urodin-Tech-Systems). It brings a Next.js operations workspace, a FastAPI application boundary and PostgreSQL-backed tenant isolation into one runnable foundation. The current milestone focuses on the parts that every later operations capability depends on: identity, sessions, authorisation, tenant context, auditability and a first organisation-scoped inventory domain.
+UTS OpsPilot is an actively developed engineering project from [Urodin Tech Systems](https://github.com/Urodin-Tech-Systems). It brings a Next.js operations workspace, a FastAPI application boundary and PostgreSQL-backed tenant isolation into one runnable foundation. The current milestone focuses on the parts that every later operations capability depends on: identity, sessions, authorisation, tenant context, auditability, organisation member administration and a first organisation-scoped inventory domain.
 
 > **Release status: Release 0.2A is NOT READY.**
 > The identity/session and Inventory Core slices are implemented and CI-verified on `release/0.2a-verification` (PR #1, draft), but this is **not** a production release, security approval or QA acceptance. Independent Security, Database, Backend/API and QA reviews remain open, no production identity provider or hosting is selected, and the Platform Control Plane is deferred. See the [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
@@ -31,6 +31,7 @@ The long-term product direction is a multi-tenant platform for managing infrastr
 | Sessions | Opaque 256-bit PostgreSQL-backed sessions, digest-only storage, idle/absolute expiry, rotation, revocation, CSRF and exact Origin checks. |
 | Tenancy | Server-derived tenant context, named permissions and PostgreSQL row-level security. A documented GUC residual remains non-production only. |
 | Inventory Core | Organisation-scoped sites and assets with archive/restore, bounded pagination, permission checks and audit events. |
+| Member administration (P0.3) | Organisation profile and membership management on the server: list members, invite (creates an `invited`, unlinked membership; no email is sent and acceptance is not implied), change roles, suspend/reactivate and remove members. Admins manage only member/viewer accounts, nobody can modify their own membership through the API, and the last active owner cannot be demoted, suspended or removed. Every mutation writes its audit row in the same transaction. |
 | Platform Control Plane | **Deferred / not implemented.** No platform schema, route, permission or test exists. |
 | Monitoring, incident response, AI operations | **Deferred.** These are product-direction items, not implemented features in this repository. |
 
@@ -43,6 +44,7 @@ The long-term product direction is a multi-tenant platform for managing infrastr
 | Release 0.1 — application foundation, PostgreSQL, migrations and tenant RLS | Declared complete by the Managing Director at tag `v0.1.0`; the historical independent QA record remains separate. |
 | Release 0.2A — identity/session boundary and Inventory Core | **Implemented and CI-verified; NOT READY.** Independent reviews and operational gates remain open. |
 | Remaining Release 0.2 — Platform Control Plane and remaining product scope | **Deferred.** Architecture exists; implementation is not started. |
+| P0.3 — organisation and member administration | **Implemented and verified locally** on `feat/p0.3-member-administration` (API tests and live-stack browser tests against the demo environment). Not merged; not a release claim. |
 | Later — monitoring, incident workflows, integrations and AI-assisted operations | **Design direction only.** No production features or provider commitments. |
 
 The branch is intentionally kept in a verification state: PR #1 remains draft until independent reviewers assess the implementation and the release owner records a go/no-go decision.
@@ -75,6 +77,15 @@ The branch is intentionally kept in a verification state: PR #1 remains draft un
 - Deterministic row locking protects the asset-write versus site-archive race.
 - Bounded pagination, status/site filters and conflict handling.
 - Audit events for inventory mutations.
+
+### Organisation and member administration (P0.3)
+
+- Server-enforced permission matrix: `members.read`, `members.invite` and `members.manage` are checked after membership validation, before tenant context is set.
+- Admins may invite and manage only `member`/`viewer` accounts and assign only `member`/`viewer` roles; owners may manage any membership except their own through this API, and the last active owner is protected under a row lock.
+- Removal is a terminal `removed` status update (migration `0010`), never a delete, so audit history keeps referencing the membership row.
+- An invitation records an `invited` membership only. Linking a verified sign-in account stays an operator provisioning action; the UI labels such rows "Invited" and "Not linked yet" rather than claiming delivery or acceptance.
+- Each member/organisation mutation writes one audit event in the same transaction, so an audit failure rolls the mutation back.
+- The browser reaches these routes through the same Next.js same-origin proxy allowlist as inventory; proxy unit tests pin the allowed member-administration shapes and reject lookalike paths.
 
 ### Delivery engineering
 
@@ -171,6 +182,15 @@ Recorded local evidence on 2026-12-08:
 | `RUN_IDENTITY_DATABASE_INTEGRATION=1` identity suite | **34 passed** against disposable PostgreSQL 16 |
 | `uv run ruff check apps/api tests` | **All checks passed** |
 
+P0.3 local evidence on 2026-12-13 (feature branch, live demo stack):
+
+| Check | Result |
+|---|---|
+| `uv run --extra dev pytest apps/api/tests -q` | **214 passed** (includes `test_members.py` member/organisation, permission-boundary, self-management, last-owner and cross-tenant cases) |
+| `uv run --extra dev ruff check apps/api tests` | **All checks passed** |
+| Frontend `typecheck`, `lint`, `test:unit` | **Typecheck and lint clean; 29 unit tests passed** (including proxy allowlist tests for the member-administration paths) |
+| Live demo-stack Playwright (`members.spec.ts`, `demo.spec.ts`) | **3 passed**: owner lists members, changes a role member to viewer and back, invites a new member; viewer without `members.read` sees the denied state; the P0.1 demo inventory flow still passes |
+
 CI evidence:
 
 - GitHub Actions run [`48067488238`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48067488238) on `b0b091a`: Backend, Frontend and Browser E2E jobs all **success**.
@@ -230,6 +250,10 @@ docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /mi
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0004_oidc_transaction_store.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0005_inventory_core.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0006_oidc_browser_binding.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0007_oidc_transaction_retention.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0008_revoke_tenant_runtime_delete.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0009_oidc_transaction_prune_skip_locked.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0010_member_removed_status.sql
 ```
 
 The API must connect with `opspilot_app` and `opspilot_auth_login`, never the migration/admin role. See [database setup](infra/db/README.md).
