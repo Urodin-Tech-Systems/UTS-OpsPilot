@@ -74,9 +74,12 @@ test("owner manages members: list, role change round-trip, invite", async ({
 
   // Invite a new synthetic member (stays "invited"/unlinked until an
   // operator provisions the account, per the identity architecture).
+  // The demo database persists between runs, so each run invites a fresh
+  // synthetic identity instead of colliding with the previous run's row.
+  const inviteeSuffix = Date.now().toString(36);
   await page.getByRole("button", { name: "Invite member" }).click();
-  await page.getByLabel("Identity subject").fill("demo-invitee");
-  await page.getByLabel("Email").fill("demo.invitee@demo.invalid");
+  await page.getByLabel("Identity subject").fill(`demo-invitee-${inviteeSuffix}`);
+  await page.getByLabel("Email").fill(`demo.invitee.${inviteeSuffix}@demo.invalid`);
   await page.getByLabel("Display name (optional)").fill("Demo Invitee");
   await page.getByLabel("Role", { exact: true }).selectOption("viewer");
   await page.getByRole("button", { name: "Send invitation" }).click();

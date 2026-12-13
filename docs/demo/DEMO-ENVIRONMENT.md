@@ -52,13 +52,17 @@ bash scripts/demo/demo.sh up
 
 This creates `.env.demo` from `.env.demo.example` if missing, generates a
 local self-signed certificate if needed, builds and starts every service,
-provisions database roles, applies migrations 0001–0009, seeds the demo data
+provisions database roles, applies migrations 0001–0011, seeds the demo data
 and waits for health checks. PowerShell users can run the equivalent
 `docker compose --env-file .env.demo --profile demo up -d --build` followed
 by the `migrate` and `seed` script commands from Git Bash.
 
 Then open **https://localhost:8443** and accept the self-signed certificate
 warning (local demo only).
+
+For a connected, narrated tour of the whole product — sign-in, inventory,
+member administration, an asset transfer, the audit dashboard and CSV
+export — follow the [guided demo walkthrough](GUIDED-DEMO.md).
 
 ## Demonstration login
 

@@ -9,6 +9,27 @@ UTS OpsPilot is an actively developed engineering project from [Urodin Tech Syst
 > **Release status: Release 0.2A is NOT READY.**
 > The identity/session and Inventory Core slices are implemented and CI-verified on `release/0.2a-verification` (PR #1, draft), but this is **not** a production release, security approval or QA acceptance. Independent Security, Database, Backend/API and QA reviews remain open, no production identity provider or hosting is selected, and the Platform Control Plane is deferred. See the [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
 
+## Why I built this
+
+Small IT teams usually know roughly what equipment they own, but struggle to
+answer three questions with confidence: *who in which organisation is allowed
+to see and change this record, who is accountable for this asset right now,
+and what exactly happened to it?* Spreadsheets and shared drives answer none
+of those reliably, and they make tenant boundaries a matter of convention
+rather than enforcement.
+
+OpsPilot is my attempt to build that foundation properly and show the
+working: a multi-tenant operations workspace where the organisation acts as
+a hard server-side boundary, membership and roles are administered by the
+organisation itself, asset custody changes go through an explicit transfer
+record instead of an untracked edit, and every mutation leaves an audit
+event you can filter, summarise and export. It is aimed at the kind of
+internal IT / infrastructure team (or the managed-service provider serving
+several of them) that needs that accountability before any monitoring or
+automation is worth trusting. Monitoring and incident workflows are
+deliberately deferred to P1 — the MVP proves identity, tenancy, inventory,
+accountability and audit first.
+
 ## What this project demonstrates
 
 - A server-enforced multi-tenant trust boundary rather than client-side tenant selection.
@@ -49,6 +70,7 @@ The long-term product direction is a multi-tenant platform for managing infrastr
 | P0.3 — organisation and member administration | **Implemented and verified locally** on `feat/p0.3-member-administration` (API tests and live-stack browser tests against the demo environment). Committed on that branch; not merged; not a release claim. |
 | P0.4 — asset accountability and transfers | **Implemented and verified locally** on `feat/p0.4-asset-transfers` (API/store tests and live-stack browser tests, including invalid, unauthorized and cross-tenant transfer attempts). Not merged; not a release claim. Monitoring stays deferred to P1. |
 | P0.5 — audit viewer, dashboard and CSV export | **Implemented and verified locally** on `feat/p0.5-audit-viewer` (API/store tests for tenant scoping, `audit.read` permission boundaries, filtering/pagination, CSV formula-injection protection and sensitive-key stripping; live-stack browser tests for owner summary/filter/export and viewer denial). Not merged; not a release claim. |
+| P0.6 — documentation, guided demo and portfolio readiness | **Implemented on `feat/p0.6-demo-documentation`** — guided end-to-end walkthrough, genuine live-stack screenshots, evidence index and documentation refresh. Not merged; not a release claim. |
 | Later — monitoring, incident workflows, integrations and AI-assisted operations | **Design direction only.** No production features or provider commitments. |
 
 The branch is intentionally kept in a verification state: PR #1 remains draft until independent reviewers assess the implementation and the release owner records a go/no-go decision.
@@ -187,6 +209,34 @@ The images below are genuine captures from the local Playwright/Chromium stack u
 
 Additional reviewed screenshots, including mobile accessibility evidence, are under [`docs/quality/evidence/s3.4/`](docs/quality/evidence/s3.4/). These captures are implementation evidence, not independent QA acceptance.
 
+### Guided-demo screenshots (P0.6)
+
+Captured from the running demo stack (synthetic `UTS Demo Organisation`) for
+the [guided walkthrough](docs/demo/GUIDED-DEMO.md):
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/quality/evidence/p0.6/members-workspace.png" alt="Organisation members workspace with synthetic demo members">
+      <br><em>Members: roles, statuses and an invited (unlinked) membership.</em>
+    </td>
+    <td width="50%">
+      <img src="docs/quality/evidence/p0.6/asset-transfers.png" alt="Asset transfer panel open with completed transfer history">
+      <br><em>Transfers: initiate form above completed custody history.</em>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/quality/evidence/p0.6/audit-dashboard.png" alt="Audit activity summary dashboard">
+      <br><em>Audit dashboard: totals and breakdowns from recorded events.</em>
+    </td>
+    <td width="50%">
+      <img src="docs/quality/evidence/p0.6/audit-filtered.png" alt="Audit events filtered to member.updated">
+      <br><em>Audit filtered to <code>member.updated</code>; export uses the same filters.</em>
+    </td>
+  </tr>
+</table>
+
 ## Testing and CI evidence
 
 The repository uses layered checks rather than a single green build:
@@ -236,6 +286,15 @@ P0.5 local evidence on 2026-12-13 (feature branch, live demo stack; no schema ch
 | Frontend `typecheck`, `lint`, `test:unit` | **Typecheck and lint clean; 45 unit tests passed** (including 9 new proxy allowlist tests for the audit events/summary/export shapes, rejecting record-level and lookalike audit paths) |
 | Live demo-stack Playwright (`audit.spec.ts`) | **2 passed**: owner generates member-activity events through the members UI, then sees the summary dashboard, filters to `member.updated`, and downloads `opspilot-audit-export.csv` with the expected header and no formula-leading cells; viewer without `audit.read` sees the denied state with no events or export button |
 | Regression re-run (`members.spec.ts`, `demo.spec.ts`, `transfers.spec.ts`, run sequentially against the same live stack) | **5 passed** (P0.1 demo inventory flow, P0.3 member administration, P0.4 asset transfers) |
+
+P0.6 documentation evidence on 2026-12-13 (feature branch, live demo stack; docs and one demo E2E re-runnability fix, no product code changes):
+
+| Check | Result |
+|---|---|
+| `bash scripts/demo/demo.sh health` | **All checks OK** — Keycloak discovery, Nginx health, API ready via Nginx, web home |
+| Live demo-stack Playwright, run sequentially (`demo.spec.ts`, `members.spec.ts`, `transfers.spec.ts`, `audit.spec.ts`) | **7 passed** — P0.1 demo login/inventory, P0.3 member role round-trip + invite + viewer denial, P0.4 transfer initiate/complete + viewer read-only, P0.5 audit summary/filter/CSV + viewer denial. The members invite now uses a per-run synthetic identity so the spec is re-runnable against the persistent demo database (previously the fixed invitee collided with the prior run's row, HTTP 409). |
+| Documentation link/path check | **85 relative links/images checked across README and the updated docs; all resolve** |
+| Screenshots | Genuine captures from the live stack under `docs/quality/evidence/p0.6/` (inventory, members, transfers, audit dashboard, audit filtered); no mockups, no secrets, synthetic data only |
 
 CI evidence:
 
@@ -300,6 +359,7 @@ docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /mi
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0008_revoke_tenant_runtime_delete.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0009_oidc_transaction_prune_skip_locked.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0010_member_removed_status.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0011_asset_transfers.sql
 ```
 
 The API must connect with `opspilot_app` and `opspilot_auth_login`, never the migration/admin role. See [database setup](infra/db/README.md).
@@ -344,6 +404,8 @@ Opt-in database suites and browser E2E commands are documented in [Local setup](
 Start here:
 
 - [Documentation index](docs/README.md)
+- [Guided demo walkthrough](docs/demo/GUIDED-DEMO.md) — the 15-minute end-to-end tour
+- [Evidence index](docs/quality/EVIDENCE-INDEX.md) — milestones, tests, screenshots and status in one place
 - [Local setup](docs/setup/README.md)
 - [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md)
 - [QA test strategy](docs/quality/QA-001-test-strategy.md)

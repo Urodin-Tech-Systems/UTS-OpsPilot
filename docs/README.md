@@ -60,6 +60,8 @@ It does not change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
 | [MVP-SCOPE.md](product/MVP-SCOPE.md) | MVP boundary and release mapping | Product scope | Foundation through R0.2 |
 | [BROWSER-E2E-PLAN.md](quality/BROWSER-E2E-PLAN.md) | Browser E2E strategy, deterministic identity stub, scenarios and evidence rules | QA plan | **IMPLEMENTED / LOCAL + CI EVIDENCE; QA REVIEW OPEN** |
 | [S3.4-MANUAL-ACCEPTANCE-TEST-GUIDE.md](quality/S3.4-MANUAL-ACCEPTANCE-TEST-GUIDE.md) | Operator manual acceptance guide for the Inventory Core web experience | QA/manual test guide | **MANUAL GUIDE; local use only; not an approval** |
+| [GUIDED-DEMO.md](demo/GUIDED-DEMO.md) | End-to-end guided walkthrough: sign-in, inventory, members, asset transfer, audit dashboard and CSV export | Demo walkthrough | **Current (P0.6); validated against the live demo stack** |
+| [EVIDENCE-INDEX.md](quality/EVIDENCE-INDEX.md) | Index of milestone records, test evidence, architecture/security docs, screenshots and demo instructions | QA/documentation control record | **Current (P0.6); distinguishes implemented / reviewed / planned / deferred** |
 | [COMMAND-CATALOGUE.md](setup/COMMAND-CATALOGUE.md) | Stable command catalogue with environments, risks and verification status | Operations/setup reference | Mixed `TESTED`/`UNVERIFIED`; statuses recorded per command |
 | [CI.md](operations/CI.md) | GitHub Actions pipeline, local parity and limitations | CI operations reference | **Committed and run on the release branch; branch protection and required checks open** |
 | [Local setup](setup/README.md) | Developer setup for the Windows host, Docker and local services | Setup guide | Current for R0.2A identity/session slice |
