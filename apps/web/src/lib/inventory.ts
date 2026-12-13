@@ -160,6 +160,8 @@ const CODE_MESSAGES: Record<string, string> = {
     "The asset changed since this transfer was initiated. Start a new transfer instead.",
   NO_CHANGE:
     "Choose a different custodian or site. This transfer would not change anything.",
+  INVALID_FILTER: "One of the audit filters is not valid. Check the values and try again.",
+  INVALID_DATE_RANGE: "The starting date must be before the ending date.",
 };
 
 type ErrorPayload = {
@@ -602,4 +604,104 @@ export function cancelTransfer(
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return "Something went wrong. Try again shortly.";
+}
+
+// ------------------------------------------------------------ audit viewer
+
+export type AuditEvent = {
+  id: string;
+  organisation_id: string;
+  actor_member_id: string | null;
+  actor_label: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  request_id: string | null;
+  details: Record<string, unknown>;
+  occurred_at: string;
+};
+
+export type AuditFilters = {
+  action?: string;
+  entity_type?: string;
+  entity_id?: string;
+  actor_member_id?: string;
+  occurred_from?: string;
+  occurred_to?: string;
+};
+
+export type AuditSummary = {
+  total_events: number;
+  events_last_24_hours: number;
+  events_last_7_days: number;
+  events_last_30_days: number;
+  distinct_actions: number;
+  first_event_at: string | null;
+  last_event_at: string | null;
+  by_action: { name: string; count: number }[];
+  by_entity_type: { name: string; count: number }[];
+  by_actor: { actor_member_id: string | null; actor_label: string | null; count: number }[];
+};
+
+function auditQuery(filters: AuditFilters): URLSearchParams {
+  const query = new URLSearchParams();
+  if (filters.action?.trim()) query.set("action", filters.action.trim());
+  if (filters.entity_type?.trim()) query.set("entity_type", filters.entity_type.trim());
+  if (filters.entity_id?.trim()) query.set("entity_id", filters.entity_id.trim());
+  if (filters.actor_member_id?.trim())
+    query.set("actor_member_id", filters.actor_member_id.trim());
+  if (filters.occurred_from) query.set("occurred_from", filters.occurred_from);
+  if (filters.occurred_to) query.set("occurred_to", filters.occurred_to);
+  return query;
+}
+
+export function listAuditEvents(
+  organisationId: string,
+  params: AuditFilters & { limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<ListResponse<AuditEvent> & { total: number }> {
+  const query = auditQuery(params);
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<ListResponse<AuditEvent> & { total: number }>(
+    `${organisationPath(organisationId, "audit/events")}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function fetchAuditSummary(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<AuditSummary> {
+  return request<AuditSummary>(
+    organisationPath(organisationId, "audit/summary"),
+    { signal },
+  );
+}
+
+export async function downloadAuditExport(
+  organisationId: string,
+  filters: AuditFilters = {},
+): Promise<Blob> {
+  const query = auditQuery(filters);
+  const suffix = query.toString();
+  let response: Response;
+  try {
+    response = await fetch(
+      `${organisationPath(organisationId, "audit/export.csv")}${suffix ? `?${suffix}` : ""}`,
+      { credentials: "same-origin", cache: "no-store", headers: { Accept: "text/csv" } },
+    );
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", "We could not reach the service. Check your connection and try again.");
+  }
+  if (!response.ok) {
+    let payload: ErrorPayload | null = null;
+    try {
+      payload = (await response.json()) as ErrorPayload;
+    } catch {
+      payload = null;
+    }
+    throw apiError(response.status, payload);
+  }
+  return response.blob();
 }

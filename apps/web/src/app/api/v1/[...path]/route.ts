@@ -44,6 +44,12 @@ const tenantAssetTransferPath = new RegExp(
   `^organisations/${uuid}/assets/${uuid}/transfers(/${uuid}/(complete|cancel))?$`,
   "i",
 );
+// Audit viewer and CSV export (P0.5): read-only GETs only. The export
+// suffix is the only file-shaped route; no audit record path is forwarded.
+const tenantAuditPath = new RegExp(
+  `^organisations/${uuid}/audit/(events|summary|export\\.csv)$`,
+  "i",
+);
 const allowedMethods = new Set(["GET", "POST", "PATCH"]);
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -59,11 +65,19 @@ function isAllowedPath(route: string): boolean {
     tenantInventoryAccessPath.test(route) ||
     tenantInventoryRecordPath.test(route) ||
     tenantMemberAdminPath.test(route) ||
-    tenantAssetTransferPath.test(route)
+    tenantAssetTransferPath.test(route) ||
+    tenantAuditPath.test(route)
   );
 }
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];
-const responseHeaders = ["cache-control", "content-type", "retry-after", "x-request-id"];
+const responseHeaders = [
+  "cache-control",
+  "content-disposition",
+  "content-type",
+  "retry-after",
+  "x-content-type-options",
+  "x-request-id",
+];
 
 type RouteContext = { params: Promise<{ path: string[] }> };
 

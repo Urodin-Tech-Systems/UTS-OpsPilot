@@ -150,6 +150,38 @@ test.describe("proxy asset transfer allowlist", () => {
   }
 });
 
+// P0.5: read-only audit viewer and CSV export shapes pass; record-level
+// or mutating audit paths do not.
+test.describe("proxy audit viewer allowlist", () => {
+  const org = "c0000000-0000-4000-8000-000000000001";
+  const event = "d0000000-0000-4000-8000-000000000002";
+  const allowed: string[][] = [
+    ["organisations", org, "audit", "events"],
+    ["organisations", org, "audit", "summary"],
+    ["organisations", org, "audit", "export.csv"],
+  ];
+  for (const path of allowed) {
+    test(`forwards ${path.join("/")}`, async () => {
+      const response = await proxyGetPath(path);
+      expect(response.status).toBe(200);
+    });
+  }
+  const rejected: string[][] = [
+    ["organisations", org, "audit"],
+    ["organisations", org, "audit", event],
+    ["organisations", org, "audit", "events", event],
+    ["organisations", org, "audit", "export"],
+    ["organisations", org, "audit", "summary", "extra"],
+    ["organisations", "not-a-uuid", "audit", "events"],
+  ];
+  for (const path of rejected) {
+    test(`rejects ${path.join("/")}`, async () => {
+      const response = await proxyGetPath(path);
+      expect(response.status).toBe(404);
+    });
+  }
+});
+
 test.describe("proxy Set-Cookie forwarding", () => {
   test("forwards multiple independent cookies without combining or dropping", async () => {
     const response = await proxyGet([

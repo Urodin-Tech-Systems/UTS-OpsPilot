@@ -134,7 +134,7 @@ def _organisation(row: Any, role: str) -> OrganisationRecord:
             sorted(
                 permission
                 for permission in permissions_for_role(role)
-                if permission.startswith(("organisation.", "members."))
+                if permission.startswith(("organisation.", "members.", "audit."))
             )
         ),
     )

@@ -33,6 +33,7 @@ The long-term product direction is a multi-tenant platform for managing infrastr
 | Inventory Core | Organisation-scoped sites and assets with archive/restore, bounded pagination, permission checks and audit events. |
 | Member administration (P0.3) | Organisation profile and membership management on the server: list members, invite (creates an `invited`, unlinked membership; no email is sent and acceptance is not implied), change roles, suspend/reactivate and remove members. Admins manage only member/viewer accounts, nobody can modify their own membership through the API, and the last active owner cannot be demoted, suspended or removed. Every mutation writes its audit row in the same transaction. |
 | Asset accountability and transfers (P0.4) | Each asset can carry a custodian — an active member of the same organisation — and custody or site changes move through a controlled transfer lifecycle: initiate, then complete or cancel. Only one transfer per asset may be pending at a time; completion re-validates the destination and applies the asset update, the transfer record and its audit event in one transaction. Requires `inventory.manage`; viewers see the recorded history read-only. |
+| Audit viewer, dashboard and CSV export (P0.5) | Owners and admins (`audit.read`) can browse the organisation's recorded audit events — member administration, inventory changes and asset transfers — with action/resource/actor/date filters, bounded pagination, a summary dashboard (totals, last-24h/7d/30d counts, breakdowns by action, resource type and actor), and a CSV export capped at 1,000 rows. Records are read-only and tenant-scoped server-side under the existing forced-RLS `audit_events` table; sensitive detail keys are stripped and CSV cells are neutralised against spreadsheet formula injection. |
 | Platform Control Plane | **Deferred / not implemented.** No platform schema, route, permission or test exists. |
 | Monitoring, incident response, AI operations | **Deferred.** These are product-direction items, not implemented features in this repository. |
 
@@ -47,6 +48,7 @@ The long-term product direction is a multi-tenant platform for managing infrastr
 | Remaining Release 0.2 — Platform Control Plane and remaining product scope | **Deferred.** Architecture exists; implementation is not started. |
 | P0.3 — organisation and member administration | **Implemented and verified locally** on `feat/p0.3-member-administration` (API tests and live-stack browser tests against the demo environment). Committed on that branch; not merged; not a release claim. |
 | P0.4 — asset accountability and transfers | **Implemented and verified locally** on `feat/p0.4-asset-transfers` (API/store tests and live-stack browser tests, including invalid, unauthorized and cross-tenant transfer attempts). Not merged; not a release claim. Monitoring stays deferred to P1. |
+| P0.5 — audit viewer, dashboard and CSV export | **Implemented and verified locally** on `feat/p0.5-audit-viewer` (API/store tests for tenant scoping, `audit.read` permission boundaries, filtering/pagination, CSV formula-injection protection and sensitive-key stripping; live-stack browser tests for owner summary/filter/export and viewer denial). Not merged; not a release claim. |
 | Later — monitoring, incident workflows, integrations and AI-assisted operations | **Design direction only.** No production features or provider commitments. |
 
 The branch is intentionally kept in a verification state: PR #1 remains draft until independent reviewers assess the implementation and the release owner records a go/no-go decision.
@@ -97,6 +99,15 @@ The branch is intentionally kept in a verification state: PR #1 remains draft un
 - Explicit `null` in a transfer request clears the custodian or site; omitting the field keeps the current value. The choices are distinguished server-side rather than by sentinel values.
 - `asset_transfers` has forced row-level security with the same tenant-isolation policy shape as `assets`; the runtime role has no DELETE grant on it.
 - The inventory UI shows each asset's current custodian and its transfer history. Users without `inventory.manage` see the history read-only — no initiate, complete or cancel controls are rendered.
+
+### Audit viewer, dashboard and CSV export (P0.5)
+
+- The viewer reuses the existing append-only `audit_events` table and its forced row-level-security policy — no duplicate audit system and no schema change. Member, inventory and transfer writes already record one audit row per mutation in the same transaction; P0.5 makes that trail readable.
+- Access requires the existing `audit.read` permission (organisation owner/admin). Members and viewers see a denied state with no data, and the server enforces the same check on every events, summary and export request — the browser gate is cosmetic only.
+- Filtering supports action, resource type, resource id, actor, and occurred-from/until timestamps, validated server-side, with bounded pagination (limit 1–100). The summary dashboard reports total events, activity in the last 24 hours / 7 / 30 days, distinct actions, and the most common actions, resource types and actors, all calculated from the validated tenant's rows.
+- CSV export applies the same filters, is capped at 1,000 rows, sends `Cache-Control: no-store` with an attachment disposition, and neutralises cells beginning with `=`, `+`, `-` or `@` (including after leading whitespace) so exported labels cannot become spreadsheet formulas. Credential-like detail keys (`password`, `token`, `session`, `secret`, …) are stripped recursively before data reaches the API or the export.
+- There is deliberately no route to create, edit or delete audit records: the store issues only SELECTs against `audit_events`, and the runtime role never held UPDATE/DELETE grants on it.
+- The browser reaches the audit routes through the same Next.js same-origin proxy allowlist (events/summary/export shapes only); proxy unit tests pin those shapes and reject record-level or lookalike audit paths.
 
 ### Delivery engineering
 
@@ -167,6 +178,10 @@ The images below are genuine captures from the local Playwright/Chromium stack u
       <img src="docs/quality/evidence/s3.4/inventory-access-denied.png" alt="Access denied state for inventory">
       <br><em>Denied state without protected data.</em>
     </td>
+    <td width="50%">
+      <img src="docs/quality/evidence/s3.4/audit-viewer-desktop.png" alt="Audit trail viewer with summary dashboard and recorded events">
+      <br><em>Audit trail (P0.5): summary dashboard, filters and recorded member/transfer events; synthetic demo data.</em>
+    </td>
   </tr>
 </table>
 
@@ -211,6 +226,16 @@ P0.4 local evidence on 2026-12-13 (feature branch, live demo stack; migration `0
 | Frontend `typecheck`, `lint`, `test:unit` | **Typecheck and lint clean; 36 unit tests passed** (including proxy allowlist tests for the transfer paths, rejecting bare transfer IDs and lookalike actions) |
 | Live demo-stack Playwright (`transfers.spec.ts`) | **2 passed**: owner initiates a custody transfer to another member and completes it (custodian label and completed-by audit trail update); viewer sees history read-only with no manage controls |
 | Regression re-run (`members.spec.ts`, `demo.spec.ts`) | **3 passed** against the same live stack |
+
+P0.5 local evidence on 2026-12-13 (feature branch, live demo stack; no schema change — the viewer reads the existing forced-RLS `audit_events` table):
+
+| Check | Result |
+|---|---|
+| `uv run --extra dev pytest apps/api/tests -q` | **258 passed** (includes 23 new cases in `test_audit.py`: API contracts, CSV formula-injection and sensitive-key stripping, store-level tenant scoping, `audit.read` owner/admin boundary, filtering/pagination, cross-tenant denial and empty-dataset cases) |
+| Ruff on the API package and tests | **All checks passed** |
+| Frontend `typecheck`, `lint`, `test:unit` | **Typecheck and lint clean; 45 unit tests passed** (including 9 new proxy allowlist tests for the audit events/summary/export shapes, rejecting record-level and lookalike audit paths) |
+| Live demo-stack Playwright (`audit.spec.ts`) | **2 passed**: owner generates member-activity events through the members UI, then sees the summary dashboard, filters to `member.updated`, and downloads `opspilot-audit-export.csv` with the expected header and no formula-leading cells; viewer without `audit.read` sees the denied state with no events or export button |
+| Regression re-run (`members.spec.ts`, `demo.spec.ts`, `transfers.spec.ts`, run sequentially against the same live stack) | **5 passed** (P0.1 demo inventory flow, P0.3 member administration, P0.4 asset transfers) |
 
 CI evidence:
 

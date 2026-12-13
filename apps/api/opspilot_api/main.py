@@ -7,6 +7,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from .audit import router as audit_router
+from .audit_store import AuditValidationError
 from .auth import router as auth_router
 from .authz import TenantAuthorizationError
 from .config import get_settings
@@ -139,6 +141,16 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.exception_handler(AuditValidationError)
+    async def _audit_validation(
+        _request: Request, exc: AuditValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
     application.middleware("http")(request_context_middleware)
 
     application.include_router(health_router, prefix=settings.api_v1_prefix)
@@ -148,6 +160,7 @@ def create_app() -> FastAPI:
     application.include_router(inventory_router, prefix=settings.api_v1_prefix)
     application.include_router(members_router, prefix=settings.api_v1_prefix)
     application.include_router(transfers_router, prefix=settings.api_v1_prefix)
+    application.include_router(audit_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

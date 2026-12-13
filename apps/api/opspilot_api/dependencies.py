@@ -11,6 +11,7 @@ import structlog
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.exc import SQLAlchemyError
 
+from .audit_store import AuditStore
 from .auth_store import AuthStore
 from .config import Settings, get_settings
 from .db import get_auth_session_factory, get_session_factory
@@ -60,6 +61,10 @@ def get_members_store() -> MembersStore:
 
 def get_transfers_store() -> TransfersStore:
     return TransfersStore(get_session_factory())
+
+
+def get_audit_store() -> AuditStore:
+    return AuditStore(get_session_factory())
 
 
 def get_oidc_provider(request: Request) -> OidcProvider:
@@ -160,6 +165,7 @@ def require_csrf(
 __all__ = [
     "AuthStore",
     "AuthStoreDep",
+    "AuditStore",
     "InventoryStore",
     "OidcConfigurationError",
     "OidcProviderDep",

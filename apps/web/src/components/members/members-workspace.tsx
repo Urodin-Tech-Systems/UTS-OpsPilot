@@ -263,6 +263,12 @@ export function MembersWorkspace({
           >
             Inventory
           </Link>
+          <Link
+            className="secondary-button"
+            href={`/organisations/${organisationId}/audit`}
+          >
+            Audit trail
+          </Link>
         </nav>
       </header>
 

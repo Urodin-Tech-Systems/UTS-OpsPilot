@@ -96,6 +96,7 @@
 .inventory-gate h1{font-size:clamp(24px,4vw,31px);letter-spacing:-.8px;margin:8px 0 10px}
 .inventory-gate p:not(.eyebrow){color:#5f6e67;line-height:1.65}
 .inventory-gate .primary-button{margin-top:10px}
+.audit-summary-grid{display:grid;gap:22px;margin-top:18px}.audit-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:0}.audit-breakdowns{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:18px}.audit-breakdowns h3{font-size:13px;margin:0 0 8px}.audit-count-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}.audit-count-list li{display:flex;justify-content:space-between;gap:12px;padding:7px 10px;border:1px solid #e7eeea;border-radius:7px;background:#fbfdfc;font-size:12px;overflow-wrap:anywhere}
 .inventory-text-link{display:block;margin-top:16px;font-size:13px;color:#4c6a5d;font-weight:600}
 .inventory-text-link:hover{text-decoration:underline}
 .inventory-page :is(button,a,input,select,textarea):focus-visible{outline:2px solid #25694f;outline-offset:2px}
