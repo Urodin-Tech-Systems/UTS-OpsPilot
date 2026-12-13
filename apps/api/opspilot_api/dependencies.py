@@ -25,6 +25,7 @@ from .security import (
     verify_csrf_token,
 )
 from .tenant_store import TenantStore
+from .transfers_store import TransfersStore
 
 logger = structlog.get_logger(__name__)
 
@@ -55,6 +56,10 @@ def get_inventory_store() -> InventoryStore:
 
 def get_members_store() -> MembersStore:
     return MembersStore(get_session_factory())
+
+
+def get_transfers_store() -> TransfersStore:
+    return TransfersStore(get_session_factory())
 
 
 def get_oidc_provider(request: Request) -> OidcProvider:

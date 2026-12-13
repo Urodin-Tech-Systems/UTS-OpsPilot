@@ -24,6 +24,7 @@ from .members_store import (
 from .oidc import OidcConfigurationError, OidcProvider
 from .organisations import router as organisations_router
 from .request_context import request_context_middleware
+from .transfers import router as transfers_router
 
 
 @asynccontextmanager
@@ -146,6 +147,7 @@ def create_app() -> FastAPI:
     application.include_router(organisations_router, prefix=settings.api_v1_prefix)
     application.include_router(inventory_router, prefix=settings.api_v1_prefix)
     application.include_router(members_router, prefix=settings.api_v1_prefix)
+    application.include_router(transfers_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

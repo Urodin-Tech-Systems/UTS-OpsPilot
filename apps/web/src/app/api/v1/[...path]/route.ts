@@ -37,6 +37,13 @@ const tenantMemberAdminPath = new RegExp(
   `^organisations/${uuid}/(organisation|members(/${uuid})?)$`,
   "i",
 );
+// Asset accountability transfers (P0.4): initiate/list on the asset,
+// complete/cancel on a specific pending transfer. Nothing else under
+// transfers/ is forwarded.
+const tenantAssetTransferPath = new RegExp(
+  `^organisations/${uuid}/assets/${uuid}/transfers(/${uuid}/(complete|cancel))?$`,
+  "i",
+);
 const allowedMethods = new Set(["GET", "POST", "PATCH"]);
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -51,7 +58,8 @@ function isAllowedPath(route: string): boolean {
     allowedPaths.has(route) ||
     tenantInventoryAccessPath.test(route) ||
     tenantInventoryRecordPath.test(route) ||
-    tenantMemberAdminPath.test(route)
+    tenantMemberAdminPath.test(route) ||
+    tenantAssetTransferPath.test(route)
   );
 }
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];

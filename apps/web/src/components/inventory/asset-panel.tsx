@@ -25,6 +25,7 @@ import {
   LoadingState,
   StatusBadge,
 } from "./inventory-ui";
+import { TransfersPanel } from "./transfers-panel";
 
 type Props = {
   organisationId: string;
@@ -108,7 +109,12 @@ export function AssetPanel({
 
   const load = useCallback(async () => {
     const sequence = ++requestSequence.current;
-    setState({ status: "loading" });
+    // Keep the current list mounted during background reloads (e.g.
+    // after a transfer completes): replacing it with the loading
+    // state would unmount rows and lose per-asset panel state.
+    setState((previous) =>
+      previous.status === "ready" ? previous : { status: "loading" },
+    );
     try {
       const result = await listAssets(organisationId, {
         status: filter === "all" ? undefined : filter,
@@ -421,6 +427,16 @@ export function AssetPanel({
                       )
                     ) : null}
                   </div>
+                  <TransfersPanel
+                    organisationId={organisationId}
+                    asset={asset}
+                    csrf={csrf}
+                    canManage={canManage}
+                    sites={sites}
+                    onNotify={onNotify}
+                    onAccessLost={onAccessLost}
+                    onAssetChanged={() => void load()}
+                  />
                 </li>
               );
             })}

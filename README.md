@@ -32,6 +32,7 @@ The long-term product direction is a multi-tenant platform for managing infrastr
 | Tenancy | Server-derived tenant context, named permissions and PostgreSQL row-level security. A documented GUC residual remains non-production only. |
 | Inventory Core | Organisation-scoped sites and assets with archive/restore, bounded pagination, permission checks and audit events. |
 | Member administration (P0.3) | Organisation profile and membership management on the server: list members, invite (creates an `invited`, unlinked membership; no email is sent and acceptance is not implied), change roles, suspend/reactivate and remove members. Admins manage only member/viewer accounts, nobody can modify their own membership through the API, and the last active owner cannot be demoted, suspended or removed. Every mutation writes its audit row in the same transaction. |
+| Asset accountability and transfers (P0.4) | Each asset can carry a custodian — an active member of the same organisation — and custody or site changes move through a controlled transfer lifecycle: initiate, then complete or cancel. Only one transfer per asset may be pending at a time; completion re-validates the destination and applies the asset update, the transfer record and its audit event in one transaction. Requires `inventory.manage`; viewers see the recorded history read-only. |
 | Platform Control Plane | **Deferred / not implemented.** No platform schema, route, permission or test exists. |
 | Monitoring, incident response, AI operations | **Deferred.** These are product-direction items, not implemented features in this repository. |
 
@@ -44,7 +45,8 @@ The long-term product direction is a multi-tenant platform for managing infrastr
 | Release 0.1 — application foundation, PostgreSQL, migrations and tenant RLS | Declared complete by the Managing Director at tag `v0.1.0`; the historical independent QA record remains separate. |
 | Release 0.2A — identity/session boundary and Inventory Core | **Implemented and CI-verified; NOT READY.** Independent reviews and operational gates remain open. |
 | Remaining Release 0.2 — Platform Control Plane and remaining product scope | **Deferred.** Architecture exists; implementation is not started. |
-| P0.3 — organisation and member administration | **Implemented and verified locally** on `feat/p0.3-member-administration` (API tests and live-stack browser tests against the demo environment). Not merged; not a release claim. |
+| P0.3 — organisation and member administration | **Implemented and verified locally** on `feat/p0.3-member-administration` (API tests and live-stack browser tests against the demo environment). Committed on that branch; not merged; not a release claim. |
+| P0.4 — asset accountability and transfers | **Implemented and verified locally** on `feat/p0.4-asset-transfers` (API/store tests and live-stack browser tests, including invalid, unauthorized and cross-tenant transfer attempts). Not merged; not a release claim. Monitoring stays deferred to P1. |
 | Later — monitoring, incident workflows, integrations and AI-assisted operations | **Design direction only.** No production features or provider commitments. |
 
 The branch is intentionally kept in a verification state: PR #1 remains draft until independent reviewers assess the implementation and the release owner records a go/no-go decision.
@@ -86,6 +88,15 @@ The branch is intentionally kept in a verification state: PR #1 remains draft un
 - An invitation records an `invited` membership only. Linking a verified sign-in account stays an operator provisioning action; the UI labels such rows "Invited" and "Not linked yet" rather than claiming delivery or acceptance.
 - Each member/organisation mutation writes one audit event in the same transaction, so an audit failure rolls the mutation back.
 - The browser reaches these routes through the same Next.js same-origin proxy allowlist as inventory; proxy unit tests pin the allowed member-administration shapes and reject lookalike paths.
+
+### Asset accountability and transfers (P0.4)
+
+- Assets gained a `custodian_member_id` (migration `0011`), constrained by a composite foreign key to `organisation_members` so a custodian is always a member of the asset's own organisation.
+- A transfer records from/to custodian and site snapshots plus who initiated, completed or cancelled it. Initiation requires `inventory.manage`, an actual change, and no other pending transfer for the asset (enforced by a partial unique index as well as a locked check).
+- Completion locks the asset and transfer, verifies the snapshots still match reality, and re-validates the destination — custodian must still be an active member of the organisation, site must still be active — before applying anything. Asset update, transfer completion and the `asset.transfer.completed` audit event commit together or not at all.
+- Explicit `null` in a transfer request clears the custodian or site; omitting the field keeps the current value. The choices are distinguished server-side rather than by sentinel values.
+- `asset_transfers` has forced row-level security with the same tenant-isolation policy shape as `assets`; the runtime role has no DELETE grant on it.
+- The inventory UI shows each asset's current custodian and its transfer history. Users without `inventory.manage` see the history read-only — no initiate, complete or cancel controls are rendered.
 
 ### Delivery engineering
 
@@ -190,6 +201,16 @@ P0.3 local evidence on 2026-12-13 (feature branch, live demo stack):
 | `uv run --extra dev ruff check apps/api tests` | **All checks passed** |
 | Frontend `typecheck`, `lint`, `test:unit` | **Typecheck and lint clean; 29 unit tests passed** (including proxy allowlist tests for the member-administration paths) |
 | Live demo-stack Playwright (`members.spec.ts`, `demo.spec.ts`) | **3 passed**: owner lists members, changes a role member to viewer and back, invites a new member; viewer without `members.read` sees the denied state; the P0.1 demo inventory flow still passes |
+
+P0.4 local evidence on 2026-12-13 (feature branch, live demo stack; migration `0011` applied to the demo database and RLS verified on `asset_transfers`):
+
+| Check | Result |
+|---|---|
+| `uv run --extra dev pytest apps/api/tests -q` | **235 passed** (includes 21 new cases in `test_transfers.py`: API contracts plus store-level lifecycle, stale-snapshot, destination re-validation, permission and cross-tenant denial cases) |
+| Ruff on the API package and tests | **All checks passed** |
+| Frontend `typecheck`, `lint`, `test:unit` | **Typecheck and lint clean; 36 unit tests passed** (including proxy allowlist tests for the transfer paths, rejecting bare transfer IDs and lookalike actions) |
+| Live demo-stack Playwright (`transfers.spec.ts`) | **2 passed**: owner initiates a custody transfer to another member and completes it (custodian label and completed-by audit trail update); viewer sees history read-only with no manage controls |
+| Regression re-run (`members.spec.ts`, `demo.spec.ts`) | **3 passed** against the same live stack |
 
 CI evidence:
 

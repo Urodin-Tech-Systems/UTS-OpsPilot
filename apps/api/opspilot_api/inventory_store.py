@@ -93,6 +93,9 @@ class AssetRecord:
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Accountable custodian, managed only through the transfer lifecycle
+    # (see transfers_store.py); the plain asset CRUD never sets it.
+    custodian_member_id: UUID | None = None
 
 
 _SITE_COLUMNS = (
@@ -100,7 +103,7 @@ _SITE_COLUMNS = (
 )
 _ASSET_COLUMNS = (
     "id, organisation_id, site_id, name, asset_type, status, hostname, "
-    "serial_number, archived_at, created_at, updated_at"
+    "serial_number, archived_at, created_at, updated_at, custodian_member_id"
 )
 
 
@@ -130,6 +133,9 @@ def _asset(row: Any) -> AssetRecord:
         archived_at=row["archived_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        custodian_member_id=row["custodian_member_id"]
+        if "custodian_member_id" in row
+        else None,
     )
 
 

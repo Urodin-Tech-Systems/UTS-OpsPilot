@@ -118,6 +118,38 @@ test.describe("proxy member administration allowlist", () => {
   }
 });
 
+// P0.4: asset transfer shapes pass; deeper or lookalike paths do not.
+test.describe("proxy asset transfer allowlist", () => {
+  const org = "c0000000-0000-4000-8000-000000000001";
+  const asset = "d0000000-0000-4000-8000-000000000002";
+  const transfer = "e0000000-0000-4000-8000-000000000003";
+
+  const allowed: string[][] = [
+    ["organisations", org, "assets", asset, "transfers"],
+    ["organisations", org, "assets", asset, "transfers", transfer, "complete"],
+    ["organisations", org, "assets", asset, "transfers", transfer, "cancel"],
+  ];
+  for (const path of allowed) {
+    test(`forwards ${path.join("/")}`, async () => {
+      const response = await proxyGetPath(path);
+      expect(response.status).toBe(200);
+    });
+  }
+
+  const rejected: string[][] = [
+    ["organisations", org, "assets", asset, "transfers", transfer],
+    ["organisations", org, "assets", asset, "transfers", transfer, "approve"],
+    ["organisations", org, "assets", asset, "transfers", transfer, "complete", "extra"],
+    ["organisations", org, "assets", "not-a-uuid", "transfers"],
+  ];
+  for (const path of rejected) {
+    test(`rejects ${path.join("/")}`, async () => {
+      const response = await proxyGetPath(path);
+      expect(response.status).toBe(404);
+    });
+  }
+});
+
 test.describe("proxy Set-Cookie forwarding", () => {
   test("forwards multiple independent cookies without combining or dropping", async () => {
     const response = await proxyGet([

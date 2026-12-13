@@ -150,6 +150,7 @@ class AssetResponse(BaseModel):
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    custodian_member_id: str | None
 
 
 class SiteListResponse(BaseModel):
@@ -190,6 +191,9 @@ def _asset_response(record: AssetRecord) -> AssetResponse:
         archived_at=record.archived_at,
         created_at=record.created_at,
         updated_at=record.updated_at,
+        custodian_member_id=str(record.custodian_member_id)
+        if record.custodian_member_id is not None
+        else None,
     )
 
 

@@ -25,6 +25,7 @@ export type Asset = {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+  custodian_member_id: string | null;
 };
 
 export type ListResponse<T> = {
@@ -151,6 +152,14 @@ const CODE_MESSAGES: Record<string, string> = {
     "This is the last active owner. Assign another owner before changing this membership.",
   EMPTY_UPDATE: "No changes were provided.",
   INVALID_ROLE: "That role is not supported.",
+  INVALID_CUSTODIAN: "Choose an active member of this organisation as custodian.",
+  TRANSFER_PENDING:
+    "Another transfer is already pending for this asset. Complete or cancel it first.",
+  TRANSFER_NOT_PENDING: "This transfer is no longer pending.",
+  STALE_TRANSFER:
+    "The asset changed since this transfer was initiated. Start a new transfer instead.",
+  NO_CHANGE:
+    "Choose a different custodian or site. This transfer would not change anything.",
 };
 
 type ErrorPayload = {
@@ -493,6 +502,100 @@ export function updateMember(
       `members/${encodeURIComponent(memberId)}`,
     ),
     { method: "PATCH", body: input, csrf },
+  );
+}
+
+// ------------------------------------------------------- asset transfers
+
+export type TransferStatus = "pending" | "completed" | "cancelled";
+
+export type AssetTransfer = {
+  id: string;
+  organisation_id: string;
+  asset_id: string;
+  from_custodian_member_id: string | null;
+  to_custodian_member_id: string | null;
+  from_custodian_label: string | null;
+  to_custodian_label: string | null;
+  from_site_id: string | null;
+  to_site_id: string | null;
+  from_site_label: string | null;
+  to_site_label: string | null;
+  status: TransferStatus;
+  notes: string | null;
+  initiated_by_member_id: string;
+  initiated_by_label: string | null;
+  completed_by_member_id: string | null;
+  completed_by_label: string | null;
+  cancelled_by_member_id: string | null;
+  cancelled_by_label: string | null;
+  created_at: string;
+  completed_at: string | null;
+  cancelled_at: string | null;
+};
+
+export type TransferInput = {
+  to_custodian_member_id?: string | null;
+  to_site_id?: string | null;
+  notes?: string | null;
+};
+
+export function listTransfers(
+  organisationId: string,
+  assetId: string,
+  signal?: AbortSignal,
+): Promise<{ items: AssetTransfer[] }> {
+  return request<{ items: AssetTransfer[] }>(
+    organisationPath(
+      organisationId,
+      `assets/${encodeURIComponent(assetId)}/transfers`,
+    ),
+    { signal },
+  );
+}
+
+export function initiateTransfer(
+  organisationId: string,
+  assetId: string,
+  input: TransferInput,
+  csrf: string,
+): Promise<AssetTransfer> {
+  return request<AssetTransfer>(
+    organisationPath(
+      organisationId,
+      `assets/${encodeURIComponent(assetId)}/transfers`,
+    ),
+    { method: "POST", body: input, csrf },
+  );
+}
+
+export function completeTransfer(
+  organisationId: string,
+  assetId: string,
+  transferId: string,
+  csrf: string,
+): Promise<AssetTransfer> {
+  return request<AssetTransfer>(
+    organisationPath(
+      organisationId,
+      `assets/${encodeURIComponent(assetId)}/transfers/${encodeURIComponent(transferId)}/complete`,
+    ),
+    { method: "POST", csrf },
+  );
+}
+
+export function cancelTransfer(
+  organisationId: string,
+  assetId: string,
+  transferId: string,
+  csrf: string,
+): Promise<AssetTransfer> {
+  return request<AssetTransfer>(
+    organisationPath(
+      organisationId,
+      `assets/${encodeURIComponent(assetId)}/transfers/${encodeURIComponent(transferId)}/cancel`,
+    ),
+    { method: "POST", csrf },
   );
 }
 

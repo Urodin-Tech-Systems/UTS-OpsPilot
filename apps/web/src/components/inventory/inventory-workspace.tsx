@@ -4,6 +4,7 @@
 
 import Link from "next/link";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -116,13 +117,17 @@ export function InventoryWorkspace({ organisationId }: { organisationId: string 
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  function handleAccessLost() {
+  // Stable callbacks: panels depend on these in useCallback/useEffect
+  // chains, so a new identity on every workspace render (e.g. when a
+  // notice is shown) would reload the panels and unmount local panel
+  // state such as an open transfers history.
+  const handleAccessLost = useCallback(() => {
     setReloadToken((value) => value + 1);
-  }
+  }, []);
 
-  function handleSitesChanged() {
+  const handleSitesChanged = useCallback(() => {
     setSiteVersion((value) => value + 1);
-  }
+  }, []);
 
   function focusTab(next: Tab) {
     setTab(next);
