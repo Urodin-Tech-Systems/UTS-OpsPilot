@@ -88,9 +88,9 @@
 .inventory-empty h3{font-size:16px;margin:0 0 6px}
 .inventory-empty p{margin:0 auto 14px;max-width:420px;color:#5f6e67;line-height:1.55}
 .inventory-empty .secondary-button{margin-top:0}
-.inventory-hint{margin:0 0 12px;color:#6b7972;font-size:12px}
+.inventory-hint{margin:0 0 12px;color:#5e6a63;font-size:12px}
 .inventory-pagination{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:18px;padding-top:14px;border-top:1px solid #eef2ef}
-.inventory-pagination p{margin:0;font-size:12px;color:#6b7972}
+.inventory-pagination p{margin:0;font-size:12px;color:#5e6a63}
 .inventory-pagination div{display:flex;gap:8px}
 .inventory-pagination .secondary-button{margin-top:0;min-height:38px}
 .inventory-danger-text{color:#9c3427;border-color:#eccfc9}

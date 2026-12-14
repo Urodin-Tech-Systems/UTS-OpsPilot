@@ -299,6 +299,8 @@ def production_context():
         public_web_origin="https://app.example.test",
         session_cookie_secure=True,
         session_cookie_name="__Host-opspilot_session",
+        tenant_isolation_mode="per_tenant_database",
+        control_database_url="postgresql+psycopg://control:test@db/opspilot",
     )
     context = _install(settings, base_url="https://app.example.test")
     try:

@@ -7,6 +7,9 @@ from pydantic import ValidationError
 PRODUCTION = {
     "app_env": "production",
     "public_web_origin": "https://app.example.test",
+    # SEC-001: production must use per-tenant databases (fail closed).
+    "tenant_isolation_mode": "per_tenant_database",
+    "control_database_url": "postgresql+psycopg://control:test@db/opspilot",
     "_env_file": None,
 }
 
@@ -27,6 +30,20 @@ def settings(**overrides) -> Settings:
 
 def test_environment_is_normalised() -> None:
     assert settings(app_env="  Production ").app_env == "production"
+
+def test_production_shared_mode_rejected_sec001() -> None:
+    with pytest.raises(ValidationError):
+        settings(tenant_isolation_mode="shared")
+
+def test_per_tenant_requires_control_url() -> None:
+    with pytest.raises(ValidationError):
+        Settings(app_env="development", tenant_isolation_mode="per_tenant_database", control_database_url=None, _env_file=None)  # noqa: E501
+    ok = Settings(app_env="development", tenant_isolation_mode="per_tenant_database", control_database_url="postgresql+psycopg://c:x@db/opspilot", _env_file=None)  # noqa: E501
+    assert ok.tenant_isolation_mode == "per_tenant_database"
+
+def test_invalid_tenant_mode_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Settings(app_env="development", tenant_isolation_mode="bogus", _env_file=None)
 
 
 def test_unknown_environment_is_rejected() -> None:

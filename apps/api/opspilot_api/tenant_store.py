@@ -9,6 +9,7 @@ querying; the database's self-membership policy limits rows to that account.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
@@ -43,12 +44,26 @@ class InventoryAccess:
 class TenantStore:
     """Tenant-pool reads performed after session verification."""
 
-    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session] | None = None,
+        *,
+        tenant_resolver: Any | None = None,
+    ) -> None:
+        # SEC-001: in per-tenant mode discovery fans out via the control
+        # membership_index (resolver.tenant_ids_for_account) and each
+        # organisation row is read from that tenant's own database. The
+        # legacy shared factory remains for shared-mode demo/dev/tests.
         self._session_factory = session_factory
+        self._tenant_resolver = tenant_resolver
 
     def list_active_organisations(self, account_id: UUID) -> list[OrganisationMembership]:
         """Return only organisations the verified account actively belongs to."""
-        with self._session_factory() as session, session.begin():
+        if self._tenant_resolver is not None and not getattr(
+            self._tenant_resolver, "is_shared", False
+        ):
+            return self._list_active_organisations_per_tenant(account_id)
+        with self._session_factory() as session, session.begin():  # type: ignore[misc]
             set_authenticated_user_context(session, account_id)
             rows = (
                 session.execute(
@@ -79,6 +94,49 @@ class TenantStore:
             for row in rows
         ]
 
+    def _list_active_organisations_per_tenant(
+        self, account_id: UUID
+    ) -> list[OrganisationMembership]:
+        results: list[OrganisationMembership] = []
+        for organisation_id in self._tenant_resolver.tenant_ids_for_account(account_id):
+            factory = self._tenant_resolver.session_factory_for(account_id, organisation_id)
+            with factory() as session, session.begin():
+                set_authenticated_user_context(session, account_id)
+                rows = (
+                    session.execute(
+                        text(
+                            "SELECT o.id AS organisation_id, "
+                            "       m.id AS membership_id, "
+                            "       o.name, o.slug, m.role "
+                            "  FROM organisation_members AS m "
+                            "  JOIN organisations AS o ON o.id = m.organisation_id "
+                            " WHERE m.account_id = :account_id "
+                            "   AND m.organisation_id = :organisation_id "
+                            "   AND m.status = 'active' "
+                            "   AND o.status = 'active' "
+                            " ORDER BY o.name, o.id"
+                        ),
+                        {
+                            "account_id": str(account_id),
+                            "organisation_id": str(organisation_id),
+                        },
+                    )
+                    .mappings()
+                    .all()
+                )
+            results.extend(
+                OrganisationMembership(
+                    organisation_id=row["organisation_id"],
+                    membership_id=row["membership_id"],
+                    name=row["name"],
+                    slug=row["slug"],
+                    role=row["role"],
+                )
+                for row in rows
+            )
+        results.sort(key=lambda item: (item.name, str(item.organisation_id)))
+        return results
+
     def get_inventory_access(
         self,
         *,
@@ -91,7 +149,12 @@ class TenantStore:
         organisation and ``inventory.read`` before it sets transaction-local
         tenant context. The organisation query then runs under RLS.
         """
-        with self._session_factory() as session, session.begin():
+        factory = (
+            self._tenant_resolver.session_factory_for(account_id, organisation_id)
+            if self._tenant_resolver is not None
+            else self._session_factory
+        )
+        with factory() as session, session.begin():  # type: ignore[misc]
             context = authorize_organisation(
                 session,
                 account_id=account_id,

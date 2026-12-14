@@ -35,7 +35,7 @@ export default defineConfig({
   webServer: nginxProxyMode
     ? undefined
     : {
-        command: "npm run dev -- --hostname 127.0.0.1 --port 3000",
+        command: `npm run dev -- --hostname 127.0.0.1 --port ${process.env.E2E_WEB_PORT ?? "3000"}`,
         url: baseURL,
         reuseExistingServer:
           !process.env.CI && process.env.E2E_REUSE_SERVER !== "0",

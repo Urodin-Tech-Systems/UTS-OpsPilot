@@ -27,3 +27,22 @@ console) and QA-12 (live responsive) on a rebuilt stack, and QA-11 if a
 disposable isolated bootstrap is sanctioned. None of these is claimed as
 passed. Production-readiness limitations unchanged: SEC-001 blocks
 production; PR #2 untouched.
+
+## SEC-001 implementation pass (2026-12-15, `feat/sec001-tenant-isolation`)
+
+Status key additions: DB-TESTED = executed against disposable PostgreSQL;
+LIVE = executed/recorded below. G-13/G-14/G-15 independent reviews and
+G-16 acceptance: DEFERRED (not claimed).
+
+| ID | Criterion | Evidence | Result |
+|---|---|---|---|
+| SEC-QA-01 | Backend full suite | `pytest apps/api/tests -q` | **PASS — 295 passed** (incl. new tenant-routing + config fail-closed tests) |
+| SEC-QA-02 | Ruff | `ruff check apps/api tests scripts/security` | **PASS — clean** |
+| SEC-QA-03 | Tenant isolation adversarial DB suite | `tests/test_tenant_isolation_database.py` (disposable PG, 13 tests) | **PASS — 13 passed** |
+| SEC-QA-04 | Existing DB suites (RLS, inventory, identity) | `test_database_rls`+`test_inventory_database` 12 passed; `test_identity_database` 44 passed (one role-set + one membership assertion updated for the new control roles, rerun passed) | **PASS — 12 + 44** |
+| SEC-QA-05 | Frontend unit / TS / ESLint | `test:unit` 46 passed; `tsc --noEmit` clean; `eslint .` clean | **PASS** |
+| SEC-QA-06 | Provisioning + migration | Idempotent provision, suspend, rotate, copy/reconcile in SEC-QA-03 suite | **DB-TESTED PASS** |
+| SEC-QA-07 | Browser E2E (stub stack) | `scripts/e2e/run-e2e.ps1` disposable stack: **47 passed, 8 skipped** (demo/nginx/members/audit specs gated to demo stack), 0 failed. Includes inventory search (INV-014), transfers, tenant-security, CSRF/proxy and mobile layout (INV-013, after a colour-contrast fix #6b7972→#5e6a63). Fresh DB boot applies all 13 migrations (bootstrap evidence) | **PASS** |
+| SEC-QA-08 | Live demo role checks (owner/admin/member/viewer), health, console | Demo api/web rebuilt (existing volumes untouched); nginx restarted to refresh upstream; `/health/live`+`/ready` 200 via https://localhost:8443; live demo E2E (`e2e/demo.spec.ts`, Keycloak owner login, sites, pagination totals, serial search) **1 passed, console errors []**. Admin/member/viewer permission semantics browser-tested on stub stack (INV-003/004/005/012) | **LIVE PASS (owner workflow, health, console)**; admin/member/viewer live-per-user **NOT VERIFIED individually** (stub-browser-tested only) |
+| SEC-QA-09 | Responsive desktop/tablet/mobile | Desktop Chromium project + in-suite mobile layout/a11y test (INV-013) PASS; no dedicated tablet-viewport project exists | **PARTIAL — desktop+mobile PASS; tablet NOT VERIFIED** (no tablet project) |
+| SEC-QA-10 | Fresh-environment bootstrap | Disposable E2E stack boots fresh DB + all 13 migrations | **DB-TESTED** via E2E runner (see SEC-QA-07) |

@@ -201,3 +201,17 @@ before the Phase 1 completion claim is treated as fully verified.
 PR #2 and branch `docs/production-readiness-sec001` (@ `a13ec53`) are
 untouched. This remains a non-production MVP; SEC-001 still blocks any
 production-readiness claim.
+
+## SEC-001 implementation update (2026-12-15, `feat/sec001-tenant-isolation`)
+
+The not-executed items above were addressed in the SEC-001 pass:
+disposable-PostgreSQL suites executed (RLS+inventory 12 passed, identity
+43 passed with one role-set assertion updated, new tenant-isolation
+adversarial suite 13 passed), backend suite 295 passed, Ruff/typecheck/
+lint/frontend-unit clean. SEC-001 Option D implemented (control plane +
+per-tenant databases); production settings now reject shared mode.
+Browser E2E and live demo results are recorded in the QA matrix
+(`SEC-QA-07`..`SEC-QA-10`). Classification: **demo-ready and internally
+verified production-capable MVP 1 candidate — not formally accepted**:
+independent G-13/G-14/G-15 reviews and G-16 acceptance remain deferred,
+and no production tenant data may be onboarded on the shared layout.

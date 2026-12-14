@@ -59,6 +59,15 @@ class Settings(BaseSettings):
         repr=False,
     )
     auth_database_url: str | None = Field(default=None, repr=False)
+    # SEC-001 / ADR-010 tenant isolation mode. "shared" is the non-production
+    # demo/development layout (one database, GUC-keyed RLS). Production must
+    # use "per_tenant_database": tenant data lives in per-tenant databases
+    # reached only through the control-plane resolver (tenant_routing.py).
+    tenant_isolation_mode: str = "shared"
+    control_database_url: str | None = Field(default=None, repr=False)
+    tenant_db_host: str = "localhost"
+    tenant_db_port: int = 5432
+    tenant_db_sslmode: str | None = None
     log_level: str = "INFO"
 
     oidc_issuer: str | None = None
@@ -166,6 +175,29 @@ class Settings(BaseSettings):
         ):
             raise ValueError(
                 "OIDC requires AUTH_DATABASE_URL, OIDC_STATE_SECRET, and SESSION_CSRF_SECRET"
+            )
+
+        mode = self.tenant_isolation_mode.strip().lower()
+        if mode not in {"shared", "per_tenant_database"}:
+            raise ValueError(
+                "TENANT_ISOLATION_MODE must be 'shared' or 'per_tenant_database'"
+            )
+        self.tenant_isolation_mode = mode
+        if not self.tenant_db_host.strip():
+            raise ValueError("TENANT_DB_HOST must not be empty")
+        if not (1 <= self.tenant_db_port <= 65535):
+            raise ValueError("TENANT_DB_PORT must be between 1 and 65535")
+        if mode == "per_tenant_database" and not self.control_database_url:
+            raise ValueError(
+                "CONTROL_DATABASE_URL is required when "
+                "TENANT_ISOLATION_MODE=per_tenant_database"
+            )
+        if not development and mode != "per_tenant_database":
+            # SEC-001: the shared GUC-keyed layout is not a production tenant
+            # boundary. Fail closed rather than silently running it.
+            raise ValueError(
+                "Production requires TENANT_ISOLATION_MODE=per_tenant_database "
+                "(SEC-001 / ADR-010); the shared layout is demo/development only"
             )
 
         scopes = self.oidc_scope_list

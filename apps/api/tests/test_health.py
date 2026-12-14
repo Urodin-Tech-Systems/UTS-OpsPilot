@@ -67,6 +67,8 @@ def test_api_docs_disabled_outside_development(monkeypatch) -> None:
         lambda: Settings(
             app_env="test",
             public_web_origin="https://example.invalid",
+            tenant_isolation_mode="per_tenant_database",
+            control_database_url="postgresql+psycopg://control:test@db/opspilot",
             _env_file=None,
         ),
     )

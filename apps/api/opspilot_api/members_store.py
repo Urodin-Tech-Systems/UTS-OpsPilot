@@ -42,6 +42,13 @@ from .authz import (
 )
 from .request_context import current_request_id
 
+try:  # structlog is a runtime dependency; keep import style consistent
+    import structlog
+
+    _logger = structlog.get_logger(__name__)
+except Exception:  # pragma: no cover
+    _logger = None  # type: ignore[assignment]
+
 ROLES = frozenset({"owner", "admin", "member", "viewer"})
 STATUSES = frozenset({"active", "invited", "suspended", "removed"})
 # Roles an administrator may invite, assign and manage (architecture matrix).
@@ -149,8 +156,22 @@ def _organisation(row: Any, role: str) -> OrganisationRecord:
 class MembersStore:
     """Tenant member-administration reads and mutations after verification."""
 
-    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session] | None = None,
+        *,
+        tenant_resolver: Any | None = None,
+    ) -> None:
+        # SEC-001: when a tenant resolver is supplied, every operation opens
+        # its session on the verified tenant database (tenant_routing.py);
+        # the legacy factory path remains for shared-mode tests/demo.
         self._session_factory = session_factory
+        self._tenant_resolver = tenant_resolver
+
+    def _factory_for(self, account_id: UUID, organisation_id: UUID):
+        if self._tenant_resolver is not None:
+            return self._tenant_resolver.session_factory_for(account_id, organisation_id)
+        return self._session_factory
 
     # ------------------------------------------------------------- helpers
     @staticmethod
@@ -202,7 +223,7 @@ class MembersStore:
 
     # -------------------------------------------------------- organisation
     def get_organisation(self, *, account_id: UUID, organisation_id: UUID) -> OrganisationRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -227,7 +248,7 @@ class MembersStore:
     def update_organisation(
         self, *, account_id: UUID, organisation_id: UUID, name: str
     ) -> OrganisationRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -275,7 +296,7 @@ class MembersStore:
     ) -> MemberPage:
         if status is not None and status not in STATUSES:
             raise MembersValidationError("invalid_status")
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -336,7 +357,7 @@ class MembersStore:
     ) -> MemberRecord:
         if role not in ROLES:
             raise MembersValidationError("invalid_role")
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -402,7 +423,7 @@ class MembersStore:
             raise MembersValidationError("invalid_role")
         if status is not None and status not in STATUSES:
             raise MembersValidationError("invalid_status")
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -507,7 +528,51 @@ class MembersStore:
                 entity_id=record.id,
                 details=details,
             )
-            return record
+            # Capture the linked account (if any) for control-index sync.
+            # account_id is not exposed in MemberRecord.
+            _linked_account = None
+            try:
+                _linked_row = (
+                    session.execute(
+                        text(
+                            "SELECT account_id, role, status FROM organisation_members "
+                            " WHERE organisation_id = :organisation_id AND id = :member_id"
+                        ),
+                        {
+                            "organisation_id": str(context.organisation_id),
+                            "member_id": str(member_id),
+                        },
+                    )
+                    .mappings()
+                    .first()
+                )
+                if _linked_row is not None:
+                    _linked_account = (
+                        str(_linked_row["account_id"]) if _linked_row["account_id"] else None,
+                        _linked_row["role"],
+                        _linked_row["status"],
+                    )
+            except Exception:
+                _linked_account = None
+            result_record = record
+        # After tenant transaction commits: best-effort routing-index sync.
+        # Failure here never rolls back the tenant mutation; the tenant DB
+        # remains authoritative and reconciliation (provision CLI) repairs
+        # the index. Revocation still fails closed because
+        # authorize_organisation re-checks inside the tenant database.
+        if self._tenant_resolver is not None and _linked_account is not None:
+            try:
+                self._tenant_resolver.sync_membership(
+                    account_id=UUID(_linked_account[0]),
+                    organisation_id=organisation_id,
+                    membership_id=result_record.id,
+                    role=_linked_account[1],
+                    status=_linked_account[2],
+                )
+            except Exception:
+                if _logger is not None:
+                    _logger.warning("membership_index_sync_failed")
+        return result_record
 
 
 __all__ = [

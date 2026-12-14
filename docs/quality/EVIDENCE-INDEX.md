@@ -95,3 +95,17 @@ database, and parallel runs race on role/transfer state.
   passed, typecheck/lint clean. Not executed: disposable-PostgreSQL
   suites, browser E2E, live demo role/health checks, clean-environment
   bootstrap — recorded honestly in the matrix, not claimed as passed.
+
+## SEC-001 tenant isolation (feat/sec001-tenant-isolation, 2026-12-15)
+
+- Adversarial DB suite `tests/test_tenant_isolation_database.py`: 13 passed
+  on disposable PostgreSQL (AT-03..AT-11 analogues, migration, concurrency,
+  pool exhaustion). Broker unit tests in backend suite (295 passed).
+- Existing DB suites: RLS+inventory 12 passed; identity 43 passed with one
+  role-set and one membership assertion updated for the new control roles
+  (44 passed on rerun).
+- Stub browser E2E (`scripts/e2e/run-e2e.ps1`): 47 passed, 8 skipped by
+  design (demo-stack-gated specs), 0 failed — after fixing one genuine
+  mobile colour-contrast defect (INV-013) found by the run.
+- Runbook: [Tenant isolation runbook](../operations/TENANT-ISOLATION-RUNBOOK.md).
+- G-13/G-14/G-15 independent review and G-16 acceptance remain deferred.

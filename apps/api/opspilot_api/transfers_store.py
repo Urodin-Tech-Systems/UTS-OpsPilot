@@ -126,8 +126,22 @@ def _transfer(row: Any) -> TransferRecord:
 class TransfersStore:
     """Tenant asset-transfer reads and lifecycle mutations after verification."""
 
-    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session] | None = None,
+        *,
+        tenant_resolver: Any | None = None,
+    ) -> None:
+        # SEC-001: when a tenant resolver is supplied, every operation opens
+        # its session on the verified tenant database (tenant_routing.py);
+        # the legacy factory path remains for shared-mode tests/demo.
         self._session_factory = session_factory
+        self._tenant_resolver = tenant_resolver
+
+    def _factory_for(self, account_id: UUID, organisation_id: UUID):
+        if self._tenant_resolver is not None:
+            return self._tenant_resolver.session_factory_for(account_id, organisation_id)
+        return self._session_factory
 
     @staticmethod
     def _audit(
@@ -226,7 +240,7 @@ class TransfersStore:
     def list_transfers(
         self, *, account_id: UUID, organisation_id: UUID, asset_id: UUID
     ) -> list[TransferRecord]:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -264,7 +278,7 @@ class TransfersStore:
         to_site_provided: bool = False,
         notes: str | None = None,
     ) -> TransferRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -380,7 +394,7 @@ class TransfersStore:
         asset_id: UUID,
         transfer_id: UUID,
     ) -> TransferRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -513,7 +527,7 @@ class TransfersStore:
         asset_id: UUID,
         transfer_id: UUID,
     ) -> TransferRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,

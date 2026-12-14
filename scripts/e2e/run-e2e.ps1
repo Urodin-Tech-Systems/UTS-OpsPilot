@@ -40,11 +40,13 @@ $ApiContainer = "opspilot-e2e-api"
 # Pinned image that already contains uv, so the runner never depends on a
 # transient pip install of uv inside a bare Python image.
 $ApiImage = "ghcr.io/astral-sh/uv:python3.13-bookworm-slim"
-$DbPort = 55432
+$DbPort = 55474
+$WebPort = 3100
 $ApiPort = 8010
 $StubPort = 9000
 $AppDbPassword = "e2e-app-password-2026"
 $AuthDbPassword = "e2e-auth-password-2026"
+$ControlDbPassword = "e2e-control-password-2026"
 $ClientId = "opspilot-e2e"
 $ClientSecret = "e2e-client-secret-2026"
 $OidcStateSecret = "e2e-oidc-state-secret-0123456789abcdef"
@@ -169,10 +171,11 @@ $provision = Get-Content (Join-Path $RepoRoot "infra/db/provision/10_provision_r
 $provision | docker exec -i `
     -e APP_DB_PASSWORD=$AppDbPassword `
     -e AUTH_DB_PASSWORD=$AuthDbPassword `
+    -e CONTROL_DB_PASSWORD=$ControlDbPassword `
     -e POSTGRES_DB=opspilot `
     $DbContainer psql -U postgres -d opspilot -v ON_ERROR_STOP=1 -q -f -
 if ($LASTEXITCODE -ne 0) { throw "Role provisioning failed." }
-Wait-DbQuery -Sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('opspilot_app','opspilot_auth','opspilot_auth_login','opspilot_identity_resolver_owner','opspilot_session_fn_owner','opspilot_audit_fn_owner','opspilot_migrator')" -Expected "7"
+Wait-DbQuery -Sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('opspilot_app','opspilot_auth','opspilot_auth_login','opspilot_identity_resolver_owner','opspilot_session_fn_owner','opspilot_audit_fn_owner','opspilot_migrator','opspilot_control','opspilot_control_login')" -Expected "9"
 
 Write-Host "Applying all discovered migrations..."
 docker exec `
@@ -207,11 +210,11 @@ Invoke-Docker -DockerArgs @(
     "-e", "OIDC_ISSUER=http://localhost:${StubPort}",
     "-e", "OIDC_CLIENT_ID=$ClientId",
     "-e", "OIDC_CLIENT_SECRET=$ClientSecret",
-    "-e", "OIDC_CALLBACK_URL=http://localhost:3000/api/v1/auth/oidc/callback",
+    "-e", "OIDC_CALLBACK_URL=http://localhost:${WebPort}/api/v1/auth/oidc/callback",
     "-e", "OIDC_STATE_SECRET=$OidcStateSecret",
     "-e", "SESSION_CSRF_SECRET=$SessionCsrfSecret",
     "-e", "SESSION_COOKIE_SECURE=false",
-    "-e", "PUBLIC_WEB_ORIGIN=http://localhost:3000",
+    "-e", "PUBLIC_WEB_ORIGIN=http://localhost:${WebPort}",
     "-e", "OIDC_TOKEN_AUTH_METHOD=client_secret_basic",
     "-e", "OIDC_STUB_HOST=0.0.0.0",
     "-e", "OIDC_STUB_PORT=$StubPort",
@@ -232,6 +235,8 @@ if ($SkipRun) {
 }
 
 $env:E2E_DB_CONTAINER = $DbContainer
+$env:E2E_BASE_URL = "http://localhost:${WebPort}"
+$env:E2E_WEB_PORT = "$WebPort"
 $env:OPSPILOT_API_BASE_URL = "http://localhost:${ApiPort}"
 $env:OPSPILOT_OIDC_ISSUER = "http://localhost:${StubPort}"
 # Always start a fresh Next.js dev server so tests cannot reuse a stale one

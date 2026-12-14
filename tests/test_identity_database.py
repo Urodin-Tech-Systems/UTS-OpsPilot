@@ -406,6 +406,8 @@ def _start_disposable_database() -> str:
             f"APP_DB_PASSWORD={app_password}",
             "-e",
             f"AUTH_DB_PASSWORD={auth_password}",
+            "-e",
+            f"CONTROL_DB_PASSWORD={secrets.token_hex(24)}",
             "postgres:16-alpine",
         ],
         capture_output=True,
@@ -421,6 +423,7 @@ def _start_disposable_database() -> str:
             {
                 "APP_DB_PASSWORD": app_password,
                 "AUTH_DB_PASSWORD": auth_password,
+                "CONTROL_DB_PASSWORD": secrets.token_hex(24),
                 "POSTGRES_DB": "postgres",
             },
         )
@@ -524,6 +527,9 @@ def test_provisioned_roles_have_expected_attributes(
         "opspilot_session_fn_owner",
         "opspilot_audit_fn_owner",
         "opspilot_migrator",
+        # SEC-001 control plane (migration 0013 / ADR-010)
+        "opspilot_control",
+        "opspilot_control_login",
     }
 
     for name in roles:
@@ -556,7 +562,10 @@ def test_provisioned_roles_have_expected_attributes(
         "JOIN pg_roles AS granted ON granted.oid = m.roleid "
         "WHERE member.rolname LIKE 'opspilot%' OR granted.rolname LIKE 'opspilot%';",
     )
-    assert {tuple(row) for row in memberships} == {("opspilot_auth_login", "opspilot_auth")}
+    assert {tuple(row) for row in memberships} == {
+        ("opspilot_auth_login", "opspilot_auth"),
+        ("opspilot_control_login", "opspilot_control"),
+    }
 
 
 def test_provisioning_is_idempotent_and_rotates_passwords(
@@ -567,6 +576,7 @@ def test_provisioning_is_idempotent_and_rotates_passwords(
         {
             "APP_DB_PASSWORD": secrets.token_hex(24),
             "AUTH_DB_PASSWORD": secrets.token_hex(24),
+            "CONTROL_DB_PASSWORD": secrets.token_hex(24),
             "POSTGRES_DB": "postgres",
         },
     )
@@ -579,7 +589,11 @@ def test_provisioning_is_idempotent_and_rotates_passwords(
         "JOIN pg_roles AS granted ON granted.oid = m.roleid "
         "WHERE member.rolname LIKE 'opspilot%' OR granted.rolname LIKE 'opspilot%';",
     )
-    assert {tuple(row) for row in memberships} == {("opspilot_auth_login", "opspilot_auth")}
+    # SEC-001 adds the control-plane login inheriting only opspilot_control.
+    assert {tuple(row) for row in memberships} == {
+        ("opspilot_auth_login", "opspilot_auth"),
+        ("opspilot_control_login", "opspilot_control"),
+    }
 
 
 def test_provisioning_rerun_emits_no_role_membership_warnings(
@@ -589,6 +603,7 @@ def test_provisioning_rerun_emits_no_role_membership_warnings(
     env = {
         "APP_DB_PASSWORD": secrets.token_hex(24),
         "AUTH_DB_PASSWORD": secrets.token_hex(24),
+        "CONTROL_DB_PASSWORD": secrets.token_hex(24),
         "POSTGRES_DB": "postgres",
     }
     for attempt in range(2):

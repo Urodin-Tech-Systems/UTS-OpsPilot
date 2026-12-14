@@ -25,6 +25,7 @@ from .security import (
     is_trusted_origin,
     verify_csrf_token,
 )
+from .tenant_routing import get_tenant_resolver
 from .tenant_store import TenantStore
 from .transfers_store import TransfersStore
 
@@ -48,22 +49,32 @@ def get_auth_store() -> AuthStore:
 
 
 def get_tenant_store() -> TenantStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return TenantStore(tenant_resolver=get_tenant_resolver())
     return TenantStore(get_session_factory())
 
 
 def get_inventory_store() -> InventoryStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return InventoryStore(tenant_resolver=get_tenant_resolver())
     return InventoryStore(get_session_factory())
 
 
 def get_members_store() -> MembersStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return MembersStore(tenant_resolver=get_tenant_resolver())
     return MembersStore(get_session_factory())
 
 
 def get_transfers_store() -> TransfersStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return TransfersStore(tenant_resolver=get_tenant_resolver())
     return TransfersStore(get_session_factory())
 
 
 def get_audit_store() -> AuditStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return AuditStore(tenant_resolver=get_tenant_resolver())
     return AuditStore(get_session_factory())
 
 

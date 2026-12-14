@@ -50,6 +50,34 @@ def get_auth_session_factory() -> sessionmaker[Session]:
     return sessionmaker(bind=get_auth_engine(), autoflush=False, expire_on_commit=False)
 
 
+@lru_cache
+def get_control_engine() -> Engine:
+    """Create the control-plane engine lazily (SEC-001 / ADR-010).
+
+    This pool must use the ``opspilot_control_login`` credential. It can read
+    ``control.tenants`` and read/write ``control.membership_index`` only; it
+    has no access to tenant databases or auth tables. Tenant routing
+    (tenant_routing.py) is the only consumer.
+    """
+    settings = get_settings()
+    if not settings.control_database_url:
+        raise RuntimeError(
+            "CONTROL_DATABASE_URL is required for control-plane operations"
+        )
+    return create_engine(
+        settings.control_database_url,
+        pool_pre_ping=True,
+        pool_size=5,
+        max_overflow=5,
+        pool_timeout=10,
+    )
+
+
+def get_control_session_factory() -> sessionmaker[Session]:
+    """Provide a typed control-plane session factory for tenant routing."""
+    return sessionmaker(bind=get_control_engine(), autoflush=False, expire_on_commit=False)
+
+
 def get_db_session() -> Generator[Session, None, None]:
     """Yield a transaction-scoped tenant session for FastAPI dependency injection."""
     with get_session_factory()() as session:
@@ -94,5 +122,15 @@ def check_database_connection() -> bool:
         with get_engine().connect() as connection:
             connection.execute(text("SELECT 1"))
     except SQLAlchemyError:
+        return False
+    return True
+
+
+def check_control_database_connection() -> bool:
+    """Return whether the control-plane database accepts a minimal query."""
+    try:
+        with get_control_engine().connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
         return False
     return True

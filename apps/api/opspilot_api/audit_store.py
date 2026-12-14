@@ -136,8 +136,22 @@ def _where_clause(prefix: str = "") -> str:
 class AuditStore:
     """Read-only tenant audit queries after ``audit.read`` authorization."""
 
-    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session] | None = None,
+        *,
+        tenant_resolver: Any | None = None,
+    ) -> None:
+        # SEC-001: when a tenant resolver is supplied, every operation opens
+        # its session on the verified tenant database (tenant_routing.py);
+        # the legacy factory path remains for shared-mode tests/demo.
         self._session_factory = session_factory
+        self._tenant_resolver = tenant_resolver
+
+    def _factory_for(self, account_id: UUID, organisation_id: UUID):
+        if self._tenant_resolver is not None:
+            return self._tenant_resolver.session_factory_for(account_id, organisation_id)
+        return self._session_factory
 
     @staticmethod
     def _authorize(session: Session, *, account_id: UUID, organisation_id: UUID):
@@ -178,7 +192,7 @@ class AuditStore:
             "limit": limit,
             "offset": offset,
         }
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session, account_id=account_id, organisation_id=organisation_id
             )
@@ -241,7 +255,7 @@ class AuditStore:
 
     def get_summary(self, *, account_id: UUID, organisation_id: UUID) -> AuditSummary:
         now = datetime.now(UTC)
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session, account_id=account_id, organisation_id=organisation_id
             )

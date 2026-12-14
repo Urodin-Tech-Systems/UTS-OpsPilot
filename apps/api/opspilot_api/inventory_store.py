@@ -184,8 +184,22 @@ def _asset(row: Any) -> AssetRecord:
 class InventoryStore:
     """Tenant inventory reads and mutations after session verification."""
 
-    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session] | None = None,
+        *,
+        tenant_resolver: Any | None = None,
+    ) -> None:
+        # SEC-001: when a tenant resolver is supplied, every operation opens
+        # its session on the verified tenant database (tenant_routing.py);
+        # the legacy factory path remains for shared-mode tests/demo.
         self._session_factory = session_factory
+        self._tenant_resolver = tenant_resolver
+
+    def _factory_for(self, account_id: UUID, organisation_id: UUID):
+        if self._tenant_resolver is not None:
+            return self._tenant_resolver.session_factory_for(account_id, organisation_id)
+        return self._session_factory
 
     # ------------------------------------------------------------- helpers
     @staticmethod
@@ -257,7 +271,7 @@ class InventoryStore:
         offset: int = 0,
     ) -> SitePage:
         self._validate_site_status(status)
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -303,7 +317,7 @@ class InventoryStore:
     def get_site(
         self, *, account_id: UUID, organisation_id: UUID, site_id: UUID
     ) -> SiteRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -337,7 +351,7 @@ class InventoryStore:
         address: str | None,
     ) -> SiteRecord:
         try:
-            with self._session_factory() as session, session.begin():
+            with self._factory_for(account_id, organisation_id)() as session, session.begin():
                 context = self._authorize(
                     session,
                     account_id=account_id,
@@ -383,7 +397,7 @@ class InventoryStore:
         address_provided: bool = False,
     ) -> SiteRecord:
         try:
-            with self._session_factory() as session, session.begin():
+            with self._factory_for(account_id, organisation_id)() as session, session.begin():
                 context = self._authorize(
                     session,
                     account_id=account_id,
@@ -445,7 +459,7 @@ class InventoryStore:
     def archive_site(
         self, *, account_id: UUID, organisation_id: UUID, site_id: UUID
     ) -> SiteRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -516,7 +530,7 @@ class InventoryStore:
     def restore_site(
         self, *, account_id: UUID, organisation_id: UUID, site_id: UUID
     ) -> SiteRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -605,7 +619,7 @@ class InventoryStore:
         self._validate_asset_status(status)
         term = _normalise_search(search)
         pattern = _search_pattern(term) if term is not None else None
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -682,7 +696,7 @@ class InventoryStore:
     def get_asset(
         self, *, account_id: UUID, organisation_id: UUID, asset_id: UUID
     ) -> AssetRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -726,7 +740,7 @@ class InventoryStore:
     ) -> AssetRecord:
         self._validate_asset_status(status)
         try:
-            with self._session_factory() as session, session.begin():
+            with self._factory_for(account_id, organisation_id)() as session, session.begin():
                 context = self._authorize(
                     session,
                     account_id=account_id,
@@ -793,7 +807,7 @@ class InventoryStore:
     ) -> AssetRecord:
         self._validate_asset_status(status)
         try:
-            with self._session_factory() as session, session.begin():
+            with self._factory_for(account_id, organisation_id)() as session, session.begin():
                 context = self._authorize(
                     session,
                     account_id=account_id,
@@ -878,7 +892,7 @@ class InventoryStore:
     def archive_asset(
         self, *, account_id: UUID, organisation_id: UUID, asset_id: UUID
     ) -> AssetRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
@@ -934,7 +948,7 @@ class InventoryStore:
     def restore_asset(
         self, *, account_id: UUID, organisation_id: UUID, asset_id: UUID
     ) -> AssetRecord:
-        with self._session_factory() as session, session.begin():
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
