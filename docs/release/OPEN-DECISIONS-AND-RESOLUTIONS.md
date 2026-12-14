@@ -3,8 +3,9 @@
 - **Date:** 2026-12-14
 - **Branch:** `feat/p0.6-demo-documentation` @ `3956de4` (+ carrying commit)
 - **Status authority:** This document records engineering assessments and
-  recommendations. Items marked "MD to confirm" are **recommendations, not
-  decisions**, until the Managing Director records them. No independent
+  recommendations. G-18 and G-19 below were recorded by the Managing
+  Director on **2026-12-14** (see §3 and §4); all other items remain
+  assessments, not decisions, until the MD records them. No independent
   review sign-off is claimed anywhere in this document.
 - **Baseline records inspected:** Release 0.2A gate reconciliation
   (including R-05 row and WEB-01/SEC-01/SEC-02 addenda), ADR-005
@@ -20,8 +21,8 @@
 | WEB-01 | Public Origin validation behind Nginx | **RESOLVED in code; live-verified 2026-12-14 for inventory writes** | `proxy-origin.ts`; live site-create probe; `E2E-PROXY-002` (prior CI) |
 | SEC-01 | OIDC state browser binding | **RESOLVED in code** (implemented 2026-12-08, `3a2af77`); independent review still open (G-13/G-15) | Migration 0006; CI run 48013688271 (prior) |
 | SEC-02 | S256 PKCE enforcement via discovery | **RESOLVED in code** (implemented 2026-12-08, `52cb553`); independent review still open (G-13/G-15) | `oidc.py`; CI run 48066871011 (prior) |
-| G-18 | Platform Control Plane scope | **RECOMMENDED DEFERRAL past Phase 1 MVP — MD to confirm** | §3 below |
-| G-19 | Release-owner go/no-go for Phase 1 integration | **OPEN — MD must provide** (2026-12-12 GO covers 0.2A scope only) | Gate reconciliation formal record |
+| G-18 | Platform Control Plane scope | **MD DECISION 2026-12-14: APPROVED — DEFER PAST PHASE 1 MVP.** ADR-006 remains Proposed | §3 below |
+| G-19 | Release-owner go/no-go for Phase 1 integration | **MD DECISION 2026-12-14: CONDITIONAL GO** — authorised to prepare and validate integration via a single draft PR to `main`; merging requires satisfactory CI evidence and final PR review (conditions in §4) | §4 below |
 
 ## 1. R-05 — Disabled-account messaging: RESOLVED
 
@@ -118,9 +119,15 @@ function.
 
 ## 3. G-18 — Platform Control Plane: recommendation to defer past Phase 1
 
-**Recommendation (MD to confirm): the Platform Control Plane is NOT
-required for the first usable OpsPilot MVP and should be deferred to a
-post-Phase-1 production-readiness phase. ADR-006 stays `Proposed`.**
+**MD decision (2026-12-14): APPROVED — the Platform Control Plane is
+deferred past Phase 1 MVP.** The Platform Control Plane is not required
+to deliver the first usable OpsPilot MVP; existing organisation-scoped
+administration, RBAC, tenant isolation and audit sufficiently support
+the initial product scope. ADR-006 remains `Proposed`. Platform-level
+tenant lifecycle management, operator access controls, support grants
+and related capabilities will be revisited before onboarding production
+tenants. (The rationale that follows was the engineering recommendation
+on which this decision was based.)
 
 ### What tenant administrators genuinely need — and already have
 
@@ -169,10 +176,11 @@ reviews it depends on — ADR-006 itself sequences PCP implementation
 not happened (G-13/G-15 open). Deferral is therefore also the
 sequentially correct choice, not merely a scope preference.
 
-**MD confirmation requested:** record "G-18 deferred past Phase 1 MVP;
-ADR-006 remains Proposed" (or the contrary) in the release record. Until
-recorded, G-18 stays OPEN in the gate register — this document does not
-close it by assertion.
+**Recorded 2026-12-14:** the MD approved the deferral above. G-18 is
+therefore **deferred by decision**, not closed by implementation:
+ADR-006 stays `Proposed`, no platform schema/routes are built in Phase 1,
+and the item reopens as a production-readiness requirement before any
+production tenant is onboarded.
 
 ## 4. Other open release gates (G-12 … G-19)
 
@@ -187,8 +195,8 @@ record for 0.2A dated 2026-12-12), re-assessed for Phase 1.
 | G-15 Independent Backend/API review | Approval of FastAPI boundary, error contracts, tenant context | No — package/tests exist; not approved | Backend reviewer verdict | Independent backend reviewer | **No** for demo; **yes** for production |
 | G-16 QA acceptance | QA disposition of executable evidence; QA-001 OPEN/NOT APPROVED | No — evidence exists (prior CI + 2026-12-14 local runs) but is unaccepted | QA acceptance, incl. suites not rerun 2026-12-14 | Independent QA | **No** for demo; **yes** for production |
 | G-17 Inventory Core DB/API + web UI | Implementation + evidence + reviews | **Implemented** (migration 0005+, P0.4 transfers, live-verified site write 2026-12-14); reviews outstanding per G-13–G-16 | Independent reviews only | Reviewers above | **No** (implementation complete) |
-| G-18 Platform Control Plane | ADR-006 minimum foundation | Not implemented (by design — see §3) | MD deferral confirmation; eventual scoped packages | MD (deferral), then reviewers | **No**, if MD confirms deferral; otherwise scope risk to Phase 1 |
-| G-19 Release-owner go/no-go | Explicit MD disposition on complete evidence | Satisfied **only** for restricted non-production Release 0.2A at `13527aa` (2026-12-12 GO) | New MD disposition for P0.3–P0.6 integration to `main` | Managing Director | **YES — process blocker for merge** (not for continued demo use of the branch) |
+| G-18 Platform Control Plane | ADR-006 minimum foundation | Not implemented (by design — see §3) | Eventual scoped packages before production tenants | MD (deferred 2026-12-14), then reviewers | **No — deferred by MD decision 2026-12-14** |
+| G-19 Release-owner go/no-go | Explicit MD disposition on complete evidence | **CONDITIONAL GO recorded 2026-12-14** for preparing/validating integration (single draft PR to `main`, CI must pass, failures documented, reviews stay visible, no production claim, merge only after satisfactory evidence + final PR review). Release classification: **Phase 1 non-production MVP / demonstration release** | Satisfactory CI evidence on the exact PR HEAD; final PR review before merge | Managing Director (final merge review) | **Satisfied for preparation/validation; merge itself remains gated by condition 5** |
 
 Related implemented-but-review-open gates from the reconciliation (G-07
 session renewal route, G-08 `authorize_organisation()` route wiring,
@@ -209,7 +217,7 @@ limb stays open under G-13/G-15.
 |---|---|---|---|
 | D-P1-1 | Expose `custodian_label` on asset read responses (LEFT JOIN mirroring `transfers_store.py`); collapsed asset rows now name the custodian for every role including viewer | Collapsed rows showed generic "Assigned member" because members/transfers load only when the panel is expanded, and viewers lack `members.read`. Accountability — the product's core promise — must be visible at list level | Targeted tests 39 passed incl. new label assertion; full backend suite, typecheck, frontend units green; live probe after rebuild |
 | D-P1-2 | No code change for WEB-01, SEC-01, SEC-02, R-05 | All four verified correct in current source; changing security code without a defect would add risk, not remove it | §1–§2 |
-| D-P1-3 | Recommend G-18 deferral (not self-approved) | §3 | MD confirmation requested |
+| D-P1-3 | Recommend G-18 deferral; **MD approved 2026-12-14** | §3 rationale; MD decision recorded above | None for Phase 1 |
 
 ## 6. Deferred / future decisions (explicitly not taken now)
 
@@ -220,5 +228,6 @@ limb stays open under G-13/G-15.
 - Inventory text search (name/serial/hostname) — recommended in the UX
   assessment as the top post-Phase-1 refinement; out of scope for this
   stabilization commit.
-- Whether the Phase 1 integration merges as one cumulative PR (recommended
-  in the readiness document §5) — MD to confirm at PR creation.
+- Merge of the Phase 1 PR into `main` — authorised to prepare/validate
+  (MD conditional GO, 2026-12-14); actual merge requires satisfactory
+  integration evidence and final PR review (G-19 condition 5).

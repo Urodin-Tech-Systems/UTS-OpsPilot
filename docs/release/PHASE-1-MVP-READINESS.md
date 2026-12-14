@@ -27,7 +27,13 @@ viewer/CSV, reproducible demo environment) is implemented, locally tested
 on 2026-12-14, and demonstrated live through the Nginx/Keycloak demo stack.
 The previously open product blockers R-05, WEB-01, SEC-01 and SEC-02 are
 resolved in code (see the decisions document). G-18 (Platform Control
-Plane) is recommended for deferral past Phase 1.
+Plane) is **deferred past Phase 1 by MD decision of 2026-12-14**
+(ADR-006 remains `Proposed`), and Phase 1 integration received an MD
+**CONDITIONAL GO** the same day: a single draft PR to `main` is authorised
+for preparation/validation, with CI required to pass and merge gated on
+satisfactory evidence plus final PR review. Release classification:
+**Phase 1 non-production MVP / demonstration release** (no
+production-readiness claim is authorised).
 
 What still stands between this branch and `main` is process, not features:
 there is **no CI run on any `feat/p0.3`–`feat/p0.6` commit** (the workflow
@@ -125,10 +131,15 @@ Status key: **PASS** = executed evidence on 2026-12-14 (or live probe);
 1. No CI evidence exists for `684d829`…`3956de4`. A pull request to `main`
    (or a manual `workflow_dispatch` run) must produce a green run on the
    exact HEAD before merge. This is the single largest evidence gap.
-2. A new MD G-19 disposition is required for integrating the cumulative
-   P0.3–P0.6 stack to `main`. The 2026-12-12 G-19 GO covers only the
-   Release 0.2A restricted non-production scope at `13527aa`; it does not
-   cover P0.3–P0.6 or the logout fix.
+2. ~~A new MD G-19 disposition is required for integrating the cumulative
+   P0.3–P0.6 stack to `main`.~~ **Recorded 2026-12-14: MD CONDITIONAL GO**
+   authorises preparing and validating integration via a single draft PR.
+   Conditions: CI must execute against the cumulative branch and pass; any
+   failures/newly discovered defects resolved and documented; existing
+   security/database/backend/QA review requirements remain visible; no
+   production-readiness claim; actual merge requires satisfactory
+   integration evidence and final PR review. The P0.3–P0.6 feature
+   branches must be preserved until integration is completed and verified.
 3. PR #1 must be dispositioned (see §5) so there is exactly one integration
    path to `main`.
 
@@ -157,12 +168,17 @@ sign-off is claimed or implied by this document.
    Frontend, Nginx E2E, Browser E2E jobs, including the disposable-
    PostgreSQL suites. Record the run ID on the PR.
 4. Close PR #1 as superseded (do not merge both; P0.6 contains PR #1's
-   head commit `0c1a662` as an ancestor).
-5. Obtain the MD G-19 disposition for the Phase 1 MVP integration.
-6. Only then: mark PR ready, merge `feat/p0.6-demo-documentation` → `main`
-   (merge commit, preserving the stacked history), delete the four stacked
-   feature branches and `release/0.2a-verification` after verifying no
-   unmerged commits remain (`git branch --merged origin/main`).
+   head commit `0c1a662` as an ancestor) — after the new PR's CI is green.
+5. ~~Obtain the MD G-19 disposition~~ — **recorded 2026-12-14 as
+   CONDITIONAL GO (see §4 item 2)**; final merge review by the MD remains
+   required before merging.
+6. Only after satisfactory CI evidence and final PR review: mark PR ready,
+   merge `feat/p0.6-demo-documentation` → `main` (merge commit, preserving
+   the stacked history). **Do not delete any P0.3–P0.6 feature branches
+   until integration is completed and verified** (MD instruction
+   2026-12-14); delete the stacked branches and `release/0.2a-verification`
+   only afterwards, after verifying no unmerged commits remain
+   (`git branch --merged origin/main`).
 7. Configure branch protection on `main` before the merge: require the
    four CI jobs, require PR review, dismiss stale approvals. (Settings
    change — requires repo admin; not performed here.)
