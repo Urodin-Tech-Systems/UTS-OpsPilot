@@ -26,6 +26,7 @@ export type Asset = {
   created_at: string;
   updated_at: string;
   custodian_member_id: string | null;
+  custodian_label: string | null;
 };
 
 export type ListResponse<T> = {

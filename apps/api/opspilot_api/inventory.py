@@ -151,6 +151,7 @@ class AssetResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     custodian_member_id: str | None
+    custodian_label: str | None
 
 
 class SiteListResponse(BaseModel):
@@ -194,6 +195,7 @@ def _asset_response(record: AssetRecord) -> AssetResponse:
         custodian_member_id=str(record.custodian_member_id)
         if record.custodian_member_id is not None
         else None,
+        custodian_label=record.custodian_label,
     )
 
 

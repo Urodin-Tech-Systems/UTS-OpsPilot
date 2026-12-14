@@ -96,6 +96,12 @@ class AssetRecord:
     # Accountable custodian, managed only through the transfer lifecycle
     # (see transfers_store.py); the plain asset CRUD never sets it.
     custodian_member_id: UUID | None = None
+    # Display label for the custodian (display_name or email), populated on
+    # read paths only (list/get) via a LEFT JOIN, mirroring
+    # transfers_store.py. Write paths return None; clients fall back to
+    # their transferred-history label. This lets collapsed list rows show
+    # who is accountable without requiring members.read (viewers included).
+    custodian_label: str | None = None
 
 
 _SITE_COLUMNS = (
@@ -104,6 +110,13 @@ _SITE_COLUMNS = (
 _ASSET_COLUMNS = (
     "id, organisation_id, site_id, name, asset_type, status, hostname, "
     "serial_number, archived_at, created_at, updated_at, custodian_member_id"
+)
+# Read-path columns qualified with the assets alias so the custodian LEFT
+# JOIN cannot make organisation_id (present on both tables) ambiguous.
+_ASSET_READ_COLUMNS = (
+    "a.id, a.organisation_id, a.site_id, a.name, a.asset_type, a.status, "
+    "a.hostname, a.serial_number, a.archived_at, a.created_at, a.updated_at, "
+    "a.custodian_member_id"
 )
 
 
@@ -135,6 +148,9 @@ def _asset(row: Any) -> AssetRecord:
         updated_at=row["updated_at"],
         custodian_member_id=row["custodian_member_id"]
         if "custodian_member_id" in row
+        else None,
+        custodian_label=row["custodian_label"]
+        if "custodian_label" in row
         else None,
     )
 
@@ -555,14 +571,19 @@ class InventoryStore:
             rows = (
                 session.execute(
                     text(
-                        f"SELECT {_ASSET_COLUMNS} FROM assets "
-                        " WHERE organisation_id = :organisation_id "
-                        "   AND (CAST(:status AS text) IS NULL OR status = :status) "
+                        f"SELECT {_ASSET_READ_COLUMNS}, "
+                        "       COALESCE(cm.display_name, cm.email) AS custodian_label "
+                        "  FROM assets a "
+                        "  LEFT JOIN organisation_members cm "
+                        "    ON cm.id = a.custodian_member_id "
+                        "   AND cm.organisation_id = a.organisation_id "
+                        " WHERE a.organisation_id = :organisation_id "
+                        "   AND (CAST(:status AS text) IS NULL OR a.status = :status) "
                         "   AND ("
                         "        CAST(:site_id AS uuid) IS NULL "
-                        "        OR site_id = CAST(:site_id AS uuid)"
+                        "        OR a.site_id = CAST(:site_id AS uuid)"
                         "       ) "
-                        " ORDER BY name_key, id "
+                        " ORDER BY a.name_key, a.id "
                         " LIMIT :limit OFFSET :offset"
                     ),
                     {
@@ -591,8 +612,13 @@ class InventoryStore:
             row = (
                 session.execute(
                     text(
-                        f"SELECT {_ASSET_COLUMNS} FROM assets "
-                        " WHERE organisation_id = :organisation_id AND id = :asset_id"
+                        f"SELECT {_ASSET_READ_COLUMNS}, "
+                        "       COALESCE(cm.display_name, cm.email) AS custodian_label "
+                        "  FROM assets a "
+                        "  LEFT JOIN organisation_members cm "
+                        "    ON cm.id = a.custodian_member_id "
+                        "   AND cm.organisation_id = a.organisation_id "
+                        " WHERE a.organisation_id = :organisation_id AND a.id = :asset_id"
                     ),
                     {
                         "organisation_id": str(context.organisation_id),

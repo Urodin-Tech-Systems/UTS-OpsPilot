@@ -181,7 +181,7 @@ export function TransfersPanel({
   const latestCompleted = transfers.find((t) => t.status === "completed");
   const currentCustodian = custodianText(
     asset.custodian_member_id,
-    latestCompleted?.to_custodian_label ?? null,
+    asset.custodian_label ?? latestCompleted?.to_custodian_label ?? null,
     members,
   );
   const activeSites = sites.filter((s) => s.status === "active");

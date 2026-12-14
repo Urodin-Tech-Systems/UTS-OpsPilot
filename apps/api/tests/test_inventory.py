@@ -339,7 +339,15 @@ def test_list_assets_filters_and_pagination(client) -> None:
     organisation_id = uuid4()
     site_id = uuid4()
     store = FakeInventoryStore()
-    store.assets = [asset_record(organisation_id, site_id=site_id)]
+    custodian_id = uuid4()
+    store.assets = [
+        asset_record(organisation_id, site_id=site_id),
+        asset_record(
+            organisation_id,
+            custodian_member_id=custodian_id,
+            custodian_label="Synthetic Member",
+        ),
+    ]
     install(store)
 
     response = client.get(
@@ -349,6 +357,11 @@ def test_list_assets_filters_and_pagination(client) -> None:
 
     assert response.status_code == 200, response.text
     assert response.json()["items"][0]["site_id"] == str(site_id)
+    # Custodian label is exposed on the read path so collapsed list rows can
+    # name the accountable member without a members.read permission.
+    assert response.json()["items"][0]["custodian_label"] is None
+    assert response.json()["items"][1]["custodian_member_id"] == str(custodian_id)
+    assert response.json()["items"][1]["custodian_label"] == "Synthetic Member"
     last = store.calls[-1][1]
     assert last["status"] == "maintenance"
     assert last["site_id"] == site_id

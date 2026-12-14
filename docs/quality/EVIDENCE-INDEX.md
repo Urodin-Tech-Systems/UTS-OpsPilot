@@ -61,6 +61,11 @@ database, and parallel runs race on role/transfer state.
   [members workspace](../quality/evidence/p0.6/members-workspace.png),
   [audit dashboard](../quality/evidence/p0.6/audit-dashboard.png),
   [audit filtered](../quality/evidence/p0.6/audit-filtered.png)
+- Phase 1 readiness live probes (2026-12-14, Playwright vs demo stack
+  through Nginx; see [Phase 1 MVP readiness](../release/PHASE-1-MVP-READINESS.md)):
+  [inventory sites live](../quality/evidence/p0.6/phase1-inventory-live.png),
+  [site created live](../quality/evidence/p0.6/phase1-site-created-live.png),
+  [custodian label live](../quality/evidence/p0.6/phase1-custodian-label-live.png)
 - Earlier stub-stack captures (including mobile and denied states) under
   [`evidence/s3.4/`](evidence/s3.4/); referenced from the README.
 
