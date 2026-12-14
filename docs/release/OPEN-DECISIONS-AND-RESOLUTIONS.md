@@ -231,3 +231,31 @@ limb stays open under G-13/G-15.
 - Merge of the Phase 1 PR into `main` — authorised to prepare/validate
   (MD conditional GO, 2026-12-14); actual merge requires satisfactory
   integration evidence and final PR review (G-19 condition 5).
+
+## 7. MD production-readiness decisions - 2026-12-14 (addendum)
+
+Recorded verbatim in substance from the Managing Director decisions of 2026-12-14. This addendum supersedes earlier "MD confirmation still required" notes for the items below; earlier sections are preserved as history.
+
+| ID | Decision (2026-12-14) | Status after decision |
+|---|---|---|
+| G-12 | Production IdP DEFERRED UNTIL END OF PROJECT. Demo Keycloak is not a production decision. | OPEN (deferred by decision) |
+| G-13 | Independent security review APPROVED TO PROCEED. Package: docs/quality/SECURITY-REVIEW-PACKAGE.md | OPEN - package prepared, independent reviewer required |
+| SEC-001 | APPROVED TO PROCEED with remediation investigation/design. Not an accepted production residual. Recommendation: ADR-010 Option D hybrid (per-tenant DBs + control plane), PoC 9/9. | OPEN - designed, not implemented |
+| G-14 | Independent database review APPROVED TO PROCEED. Package: docs/quality/DATABASE-REVIEW-PACKAGE.md | OPEN - package prepared |
+| G-15 | Independent backend/API review APPROVED TO PROCEED. Package: docs/quality/BACKEND-API-REVIEW-PACKAGE.md | OPEN - package prepared |
+| G-16 | QA acceptance APPROVED TO PROCEED. Matrix: docs/quality/QA-ACCEPTANCE-MATRIX.md | OPEN - matrix prepared, independent QA pending |
+| G-18 | DEFER past Phase 1 MVP (unchanged, not reopened) | Deferred by decision; minimum operator model before production onboarding |
+| G-19 | CONDITIONAL GO for cumulative Phase 1 integration (unchanged). PR #2 draft, CI run 49305930045 passed on 04c441b. Final review/merge pending. | Satisfied for validation; merge gated |
+
+### Deferred production decisions register
+
+Decision: DEFER UNTIL ADVANCED DEVELOPMENT STAGE (2026-12-14) for infrastructure, hosting, DNS, TLS, deployment topology, hosting provider, backups/DR values, monitoring, incident response, support model, production IdP costs. Basic security/operational design continues meanwhile; no requirement is invented.
+
+| Decision | Evidence needed | Revisit milestone |
+|---|---|---|
+| Production IdP (G-12) | Deployment/customer/region/cost profile at advanced stage | End of project |
+| Hosting provider/region/topology, DNS/TLS | Production tenancy + SEC-001 design implemented | Pre-production, post-ADR-010 |
+| Backup/DR, RPO/RTO | Per-tenant DB architecture live; restore drills | Pre-production |
+| Monitoring/incident response | Production topology known | Pre-production |
+| Operator/support model (G-18 minimum) | Production onboarding planned | Before first production tenant |
+| SEC-001 implementation (ADR-010) | MD acceptance of ADR-010; G-14 design review | Phase 2 first workstream |

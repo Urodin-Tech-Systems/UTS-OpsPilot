@@ -154,3 +154,9 @@ These are open and must not be inferred as complete:
 - No geographic failover/failback, customer-hosted/hybrid packaging or managed
   support capability.
 - No platform control-plane schema, route, permission or test.
+| [SEC-001-PRODUCTION-REMEDIATION.md](security/SEC-001-PRODUCTION-REMEDIATION.md) | SEC-001 production remediation: options A-D, threat model, PoC, recommendation (Option D) | Investigation/design record | INVESTIGATED; ADR-010 Proposed; not implemented |
+| [ADR-010](architecture/ADR-010-tenant-database-isolation.md) | Tenant database isolation (hybrid per-tenant DBs) | Architecture decision | Proposed |
+| [TENANT-ISOLATION-MIGRATION-PLAN.md](architecture/TENANT-ISOLATION-MIGRATION-PLAN.md) | Staged SEC-001 migration plan | Implementation plan | PLAN ONLY |
+| [SECURITY-REVIEW-PACKAGE.md](quality/SECURITY-REVIEW-PACKAGE.md) / [DATABASE-REVIEW-PACKAGE.md](quality/DATABASE-REVIEW-PACKAGE.md) / [BACKEND-API-REVIEW-PACKAGE.md](quality/BACKEND-API-REVIEW-PACKAGE.md) | G-13/G-14/G-15 independent review packages (2026-12-14) | Review inputs | Prepared; independent review outstanding |
+| [QA-ACCEPTANCE-MATRIX.md](quality/QA-ACCEPTANCE-MATRIX.md) | G-16 QA acceptance matrix | QA record | Prepared; independent acceptance outstanding |
+| [SEC-001-ADVERSARIAL-TEST-PLAN.md](quality/SEC-001-ADVERSARIAL-TEST-PLAN.md) | SEC-001 adversarial scenarios AT-01..AT-12, PoC 9/9 | Test plan/evidence | PoC executed isolated |

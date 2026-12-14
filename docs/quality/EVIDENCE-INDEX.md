@@ -85,3 +85,9 @@ database, and parallel runs race on role/transfer state.
 | Implemented, review open | Release 0.2A identity/session + Inventory Core on the release branch (independent reviews outstanding) |
 | Planned (design only) | Platform Control Plane (ADR-006), customer-hosted packaging, geographic resilience |
 | Deferred (P1+) | Infrastructure monitoring/alerting, incident workflows, provider integrations, AI-assisted operations, production IdP/hosting selection |
+
+## SEC-001 production hardening (2026-12-14)
+
+- [SEC-001 production remediation](../security/SEC-001-PRODUCTION-REMEDIATION.md) - options A-D comparison, threat model, recommendation (Option D hybrid, ADR-010 Proposed)
+- [Adversarial test plan](SEC-001-ADVERSARIAL-TEST-PLAN.md) and [PoC output](evidence/sec001/sec001-poc-output.txt) - 9/9 PASS, disposable PostgreSQL, synthetic data, 2026-12-14
+- [Migration plan](../architecture/TENANT-ISOLATION-MIGRATION-PLAN.md); review packages G-13/G-14/G-15 and [G-16 matrix](QA-ACCEPTANCE-MATRIX.md) - prepared, independent reviews outstanding (not self-certified)

@@ -184,3 +184,7 @@ sign-off is claimed or implied by this document.
    change — requires repo admin; not performed here.)
 
 Do not tag or release from this sequence without a separate MD decision.
+
+## Addendum 2026-12-14 - MD production-readiness decisions
+
+G-12 deferred until end of project; G-13/G-14/G-15/G-16 approved to proceed (packages/matrix prepared under docs/quality/, independent reviewers still required - none self-certified); SEC-001 approved for remediation investigation/design (ADR-010 proposed, PoC 9/9, not implemented); infrastructure/hosting/DNS/TLS/backup/DR/monitoring/support/IdP-cost decisions deferred until advanced development stage (register in OPEN-DECISIONS-AND-RESOLUTIONS.md section 7). G-18/G-19 unchanged. PR #2 (04c441b) CI run 49305930045 passed all four jobs; PR remains draft and unmerged - this work is on separate branch docs/production-readiness-sec001. Phase 1 remains a non-production MVP/demo classification; production NOT READY.

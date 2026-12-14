@@ -122,3 +122,7 @@ parameterized SQL, least privilege, or safe query construction.
   separation, and related pre-production items) remain open.
 - Historical record preserved: the 2026-11-29 acceptance and its original
   `0001`–`0003` scope statement above are not rewritten by this extension.
+
+## Addendum - 2026-12-14 MD decision (investigation/design approved)
+
+The Managing Director on 2026-12-14 approved proceeding with remediation investigation and design for production use, and delegated the technical recommendation. SEC-001 must not be preserved as an accepted production residual risk. Investigation outcome: docs/security/SEC-001-PRODUCTION-REMEDIATION.md recommends Option D hybrid (shared control plane + per-tenant databases/logins, ADR-010 Proposed), proven 9/9 on an isolated disposable PostgreSQL PoC (docs/quality/evidence/sec001/). No migration 0001-0012 change and no application architecture change were made in this investigation. The 2026-11-29 and 2026-12-12 non-production acceptances above remain historical and unchanged in scope.
