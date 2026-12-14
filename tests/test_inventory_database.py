@@ -425,10 +425,78 @@ def test_asset_write_serialises_against_site_archive(engines) -> None:
         ).status
         == "active"
     )
-    assets = store.list_assets(account_id=owner, organisation_id=organisation_id)
-    assert [asset.status for asset in assets] == ["active"]
+    page = store.list_assets(account_id=owner, organisation_id=organisation_id)
+    assert [asset.status for asset in page.items] == ["active"]
+    assert page.total == 1
     # site created + asset created; the refused archive wrote no audit row.
     assert audit_count(admin, organisation_id) == 2
+
+
+def test_asset_search_is_tenant_scoped_case_insensitive_and_literal(engines) -> None:
+    app_engine, admin = engines
+    store = InventoryStore(sessionmaker(bind=app_engine, expire_on_commit=False))
+    owner = uuid.uuid4()
+    outsider = uuid.uuid4()
+    org_a = seed_organisation(admin, {"owner": owner})
+    org_b = seed_organisation(admin, {"owner": outsider})
+
+    store.create_asset(
+        account_id=owner,
+        organisation_id=org_a,
+        name="Core Switch",
+        asset_type="network",
+        status="active",
+        site_id=None,
+        hostname="core-sw-01",
+        serial_number="SN-100%_X",
+    )
+    store.create_asset(
+        account_id=owner,
+        organisation_id=org_a,
+        name="Fileserver",
+        asset_type="server",
+        status="active",
+        site_id=None,
+        hostname="file-01",
+        serial_number="SN-200",
+    )
+    # Same searchable text in another tenant must never leak into org A.
+    other = store.create_asset(
+        account_id=outsider,
+        organisation_id=org_b,
+        name="Core Switch Clone",
+        asset_type="network",
+        status="active",
+        site_id=None,
+        hostname="core-sw-99",
+        serial_number="SN-100%_X",
+    )
+
+    by_hostname = store.list_assets(
+        account_id=owner, organisation_id=org_a, search="CORE-SW"
+    )
+    assert by_hostname.total == 1
+    assert by_hostname.items[0].hostname == "core-sw-01"
+
+    by_serial_literal = store.list_assets(
+        account_id=owner, organisation_id=org_a, search="100%_x"
+    )
+    assert by_serial_literal.total == 1
+
+    # "%" alone must match literally, not act as a wildcard: only the asset
+    # whose serial contains a literal percent sign qualifies.
+    wildcard = store.list_assets(
+        account_id=owner, organisation_id=org_a, search="%"
+    )
+    assert wildcard.total == 1
+
+    by_id = store.list_assets(
+        account_id=owner, organisation_id=org_a, search=str(other.id)
+    )
+    assert by_id.total == 0
+
+    sites = store.list_sites(account_id=owner, organisation_id=org_a)
+    assert sites.total == 0 and sites.items == []
 
 
 def test_site_archive_serialises_against_asset_assignment(engines) -> None:
@@ -521,6 +589,9 @@ def test_site_archive_serialises_against_asset_assignment(engines) -> None:
         ).status
         == "archived"
     )
-    assert store.list_assets(account_id=owner, organisation_id=organisation_id) == []
+    assert (
+        store.list_assets(account_id=owner, organisation_id=organisation_id).items
+        == []
+    )
     # site created + site archived; neither asset attempt wrote an audit row.
     assert audit_count(admin, organisation_id) == 2

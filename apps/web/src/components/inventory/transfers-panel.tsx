@@ -37,6 +37,26 @@ type TransfersState =
 const UNCHANGED = "__unchanged__";
 const UNASSIGNED = "__unassigned__";
 
+type TransferReview = {
+  input: {
+    to_custodian_member_id?: string | null;
+    to_site_id?: string | null;
+    notes?: string | null;
+  };
+  custodianSummary: string;
+  siteSummary: string;
+};
+
+function formatDateTime(value: string): string {
+  return new Date(value).toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function memberLabel(member: Member): string {
   return member.display_name ?? member.email;
 }
@@ -71,6 +91,7 @@ export function TransfersPanel({
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [review, setReview] = useState<TransferReview | null>(null);
   const [busyTransferId, setBusyTransferId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -112,34 +133,63 @@ export function TransfersPanel({
     };
   }, [open, canManage, organisationId]);
 
-  async function submitInitiate(event: FormEvent<HTMLFormElement>) {
+  function submitInitiate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setActionError(null);
+    const input: TransferReview["input"] = {};
+    if (toCustodian !== UNCHANGED) {
+      input.to_custodian_member_id =
+        toCustodian === UNASSIGNED ? null : toCustodian;
+    }
+    if (toSite !== UNCHANGED) {
+      input.to_site_id = toSite === UNASSIGNED ? null : toSite;
+    }
+    if (!("to_custodian_member_id" in input) && !("to_site_id" in input)) {
+      setActionError("Choose a new custodian or site to start a transfer.");
+      setReview(null);
+      return;
+    }
+    const trimmed = notes.trim();
+    input.notes = trimmed ? trimmed : null;
+    const currentCustodianText = custodianText(
+      asset.custodian_member_id,
+      asset.custodian_label,
+      members,
+    );
+    const destinationCustodian =
+      toCustodian === UNCHANGED
+        ? `${currentCustodianText} (unchanged)`
+        : toCustodian === UNASSIGNED
+          ? "Unassigned"
+          : custodianText(toCustodian, null, members);
+    const currentSite = sites.find((s) => s.id === asset.site_id);
+    const currentSiteText = asset.site_id
+      ? (currentSite?.name ?? "Site unavailable")
+      : "Unassigned";
+    const destinationSite =
+      toSite === UNCHANGED
+        ? `${currentSiteText} (unchanged)`
+        : toSite === UNASSIGNED
+          ? "Unassigned"
+          : (sites.find((s) => s.id === toSite)?.name ?? "Site unavailable");
+    setReview({
+      input,
+      custodianSummary: `${currentCustodianText} \u2192 ${destinationCustodian}`,
+      siteSummary: `${currentSiteText} \u2192 ${destinationSite}`,
+    });
+  }
+
+  async function confirmInitiate() {
+    if (!review) return;
     setSaving(true);
     setActionError(null);
     try {
-      const input: {
-        to_custodian_member_id?: string | null;
-        to_site_id?: string | null;
-        notes?: string | null;
-      } = {};
-      if (toCustodian !== UNCHANGED) {
-        input.to_custodian_member_id =
-          toCustodian === UNASSIGNED ? null : toCustodian;
-      }
-      if (toSite !== UNCHANGED) {
-        input.to_site_id = toSite === UNASSIGNED ? null : toSite;
-      }
-      if (!("to_custodian_member_id" in input) && !("to_site_id" in input)) {
-        setActionError("Choose a new custodian or site to start a transfer.");
-        return;
-      }
-      const trimmed = notes.trim();
-      input.notes = trimmed ? trimmed : null;
-      await initiateTransfer(organisationId, asset.id, input, csrf);
+      await initiateTransfer(organisationId, asset.id, review.input, csrf);
       onNotify(`Transfer initiated for "${asset.name}". Complete it to apply the change.`);
       setNotes("");
       setToCustodian(UNCHANGED);
       setToSite(UNCHANGED);
+      setReview(null);
       setReloadToken((v) => v + 1);
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
@@ -210,7 +260,7 @@ export function TransfersPanel({
 
           {canManage && asset.status !== "archived" ? (
             <form
-              className="inventory-form"
+              className="inventory-form transfer-initiate-form"
               aria-label={`Initiate transfer for ${asset.name}`}
               onSubmit={submitInitiate}
             >
@@ -219,7 +269,10 @@ export function TransfersPanel({
                 <select
                   id={`transfer-custodian-${asset.id}`}
                   value={toCustodian}
-                  onChange={(e) => setToCustodian(e.target.value)}
+                  onChange={(e) => {
+                    setToCustodian(e.target.value);
+                    setReview(null);
+                  }}
                 >
                   <option value={UNCHANGED}>Keep current custodian</option>
                   <option value={UNASSIGNED}>Unassign custodian</option>
@@ -235,7 +288,10 @@ export function TransfersPanel({
                 <select
                   id={`transfer-site-${asset.id}`}
                   value={toSite}
-                  onChange={(e) => setToSite(e.target.value)}
+                  onChange={(e) => {
+                    setToSite(e.target.value);
+                    setReview(null);
+                  }}
                 >
                   <option value={UNCHANGED}>Keep current site</option>
                   <option value={UNASSIGNED}>Unassign site</option>
@@ -246,24 +302,58 @@ export function TransfersPanel({
                   ))}
                 </select>
               </div>
-              <div className="inventory-field">
+              <div className="inventory-field transfer-notes-field">
                 <label htmlFor={`transfer-notes-${asset.id}`}>Notes (optional)</label>
                 <input
                   id={`transfer-notes-${asset.id}`}
                   value={notes}
                   maxLength={500}
-                  onChange={(e) => setNotes(e.target.value)}
+                  onChange={(e) => {
+                    setNotes(e.target.value);
+                    setReview(null);
+                  }}
                 />
               </div>
-              <button type="submit" className="primary-button" disabled={saving}>
-                {saving ? "Initiating\u2026" : "Initiate transfer"}
-              </button>
+              <div className="transfer-form-actions">
+                <button type="submit" className="primary-button" disabled={saving}>
+                  Review transfer
+                </button>
+              </div>
               {members === null ? (
                 <p className="inventory-hint" role="status">
                   Custodian options could not be loaded; site-only transfers still work.
                 </p>
               ) : null}
             </form>
+          ) : null}
+
+          {review ? (
+            <div className="transfer-review" role="status">
+              <p>
+                <strong>Review this transfer for &ldquo;{asset.name}&rdquo;:</strong>{" "}
+                custodian {review.custodianSummary}; site {review.siteSummary}.
+                Initiating creates a pending transfer &mdash; nothing changes until
+                it is completed.
+              </p>
+              <div className="transfer-review-actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={saving}
+                  onClick={() => void confirmInitiate()}
+                >
+                  {saving ? "Initiating\u2026" : "Confirm transfer"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={saving}
+                  onClick={() => setReview(null)}
+                >
+                  Back to form
+                </button>
+              </div>
+            </div>
           ) : null}
 
           {state.status === "loading" ? (
@@ -309,6 +399,22 @@ export function TransfersPanel({
                         <dt>Initiated by</dt>
                         <dd>{transfer.initiated_by_label ?? "Unknown member"}</dd>
                       </div>
+                      <div>
+                        <dt>Initiated</dt>
+                        <dd>{formatDateTime(transfer.created_at)}</dd>
+                      </div>
+                      {transfer.completed_at ? (
+                        <div>
+                          <dt>Completed</dt>
+                          <dd>{formatDateTime(transfer.completed_at)}</dd>
+                        </div>
+                      ) : null}
+                      {transfer.cancelled_at ? (
+                        <div>
+                          <dt>Cancelled</dt>
+                          <dd>{formatDateTime(transfer.cancelled_at)}</dd>
+                        </div>
+                      ) : null}
                       {transfer.completed_by_label ? (
                         <div>
                           <dt>Completed by</dt>

@@ -138,3 +138,46 @@ gaps are feature-level (search, counts), not structural.
 - No visual identity, layout or navigation changes. F-02/F-03/F-04 are
   documented recommendations, deliberately not implemented in a
   stabilization pass.
+
+## 6. Phase 1 MVP completion update (feat/p1-mvp-completion, 2026-12-14)
+
+F-02, F-03 and F-04 are now implemented on `feat/p1-mvp-completion`
+(based on `feat/p0.6-demo-documentation` @ `04c441b`):
+
+- **F-02 search:** server-side, case-insensitive substring search over
+  asset name, hostname, serial number, type and id text
+  (`?search=`, max 120 chars, trimmed). The term is a bound SQL parameter
+  with LIKE wildcards (`%`, `_`, `\`) escaped, so input is matched
+  literally and cannot alter the query. Tenant and `inventory.read`
+  permission checks are unchanged (authorisation runs before the query;
+  the count query carries the same organisation/status/site/search
+  predicates). The UI debounces input (300 ms), resets to page 1, keeps
+  status/site filters, and provides loading (existing list retained),
+  error, empty ("No assets match your search" + Clear search) and
+  no-results states. The browser never loads the whole tenant inventory:
+  it requests one page (`limit`/`offset`) with the search term.
+- **F-03 transfer panel:** the expanded panel is now full-width below the
+  asset summary (`flex: 1 1 100%`), the initiate form is a two-column
+  grid collapsing to one column at <=760px, transfer history shows
+  initiated/completed/cancelled timestamps, and initiation is a
+  two-step flow: "Review transfer" shows a summary (current ->
+  destination custodian/site, pending-until-completed note) before
+  "Confirm transfer" calls the unchanged initiate endpoint. Editing any
+  field (custodian, site, notes) invalidates a stale review. Lifecycle,
+  transaction safety, audit events and `inventory.manage` gating are
+  untouched.
+- **F-04 totals:** list endpoints for assets, sites and members now
+  return a tenant-scoped `total` (same predicates as the page query).
+  The UI renders "Showing X-Y of N (page p of P)" only from a ready
+  response; during loading/error no total is displayed. Next is disabled
+  when `offset + items.length >= total`.
+
+Verification actually executed for this update: backend suite 281 passed
+(`.venv-p05`), Ruff clean, `tsc --noEmit` clean, ESLint clean, frontend
+unit 46 passed (incl. new search-parameter test). New DB-level tests for
+tenant-scoped literal search are in `tests/test_inventory_database.py`
+but were **not executed here** (needs the disposable-PostgreSQL harness);
+updated/added browser E2E specs were **not executed** (stub and live
+demo runs not completed in this pass — see the QA acceptance matrix).
+No production-readiness claim is made; SEC-001 remains a production
+blocker.

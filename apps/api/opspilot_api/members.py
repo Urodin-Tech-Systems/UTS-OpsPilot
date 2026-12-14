@@ -25,6 +25,7 @@ from .dependencies import (
     require_csrf,
 )
 from .members_store import (
+    MemberPage,
     MemberRecord,
     MembersStore,
     OrganisationRecord,
@@ -121,6 +122,7 @@ class MemberResponse(BaseModel):
 
 class MemberListResponse(BaseModel):
     items: list[MemberResponse]
+    total: int
     limit: int
     offset: int
 
@@ -211,7 +213,7 @@ def list_members(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> MemberListResponse:
     response.headers["Cache-Control"] = "no-store"
-    records = store.list_members(
+    page: MemberPage = store.list_members(
         account_id=principal.account_id,
         organisation_id=organisation_id,
         status=status_filter,
@@ -219,7 +221,8 @@ def list_members(
         offset=offset,
     )
     return MemberListResponse(
-        items=[_member_response(record) for record in records],
+        items=[_member_response(record) for record in page.items],
+        total=page.total,
         limit=limit,
         offset=offset,
     )

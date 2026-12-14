@@ -38,13 +38,24 @@ test("P0.1 demo OIDC login and inventory workflow", async ({ page }) => {
   const assetsPanel = page.getByRole("tabpanel", { name: "Assets" });
   const assetsList = assetsPanel.getByRole("list", { name: "Assets" });
   await expect(assetsList.getByRole("listitem")).toHaveCount(20);
-  await expect(page.getByText("Showing 20 assets on this page.")).toBeVisible();
+  await expect(
+    page.getByText("Showing 1\u201320 of 25 assets (page 1 of 2)."),
+  ).toBeVisible();
   await assetsPanel.getByRole("button", { name: "Next" }).click();
   await expect(assetsList.getByRole("listitem")).toHaveCount(5);
-  await expect(page.getByText("Showing 5 assets on this page.")).toBeVisible();
+  await expect(
+    page.getByText("Showing 21\u201325 of 25 assets (page 2 of 2)."),
+  ).toBeVisible();
   await expect(page.getByText("Workstation 01")).toBeVisible();
   console.log("ASSETS_TOTAL_25_VIA_PAGINATION");
   await assetsPanel.getByRole("button", { name: "Previous" }).click();
+  await expect(assetsList.getByRole("listitem")).toHaveCount(20);
+  // Server-side search by serial number narrows to a single asset.
+  await assetsPanel.getByLabel("Search", { exact: true }).fill("DEMO-SRV-001");
+  await expect(assetsList.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByText(/of 1 asset/)).toBeVisible();
+  console.log("SEARCH_SERIAL_OK");
+  await assetsPanel.getByLabel("Search", { exact: true }).fill("");
   await expect(assetsList.getByRole("listitem")).toHaveCount(20);
   const asset = page.getByRole("listitem").filter({ hasText: "Core Server 01" }).first();
   await expect(asset.getByText(/core-srv-01\.demo\.invalid/)).toBeVisible();

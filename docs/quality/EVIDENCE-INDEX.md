@@ -85,3 +85,13 @@ database, and parallel runs race on role/transfer state.
 | Implemented, review open | Release 0.2A identity/session + Inventory Core on the release branch (independent reviews outstanding) |
 | Planned (design only) | Platform Control Plane (ADR-006), customer-hosted packaging, geographic resilience |
 | Deferred (P1+) | Infrastructure monitoring/alerting, incident workflows, provider integrations, AI-assisted operations, production IdP/hosting selection |
+
+## Phase 1 MVP completion (feat/p1-mvp-completion, 2026-12-14)
+
+- [QA acceptance matrix](QA-ACCEPTANCE-MATRIX.md) — per-criterion PASS /
+  CODE+TESTS / NOT VERIFIED for search (F-02), transfer-panel layout
+  (F-03) and pagination totals (F-04).
+- Executed: backend suite 281 passed, Ruff clean, frontend unit 46
+  passed, typecheck/lint clean. Not executed: disposable-PostgreSQL
+  suites, browser E2E, live demo role/health checks, clean-environment
+  bootstrap — recorded honestly in the matrix, not claimed as passed.

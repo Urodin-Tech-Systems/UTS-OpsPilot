@@ -85,7 +85,13 @@ test("owner transfers asset custody: initiate then complete", async ({
     });
     await assetItem.getByLabel("Notes (optional)").fill("E2E transfer check");
     await assetItem
-      .getByRole("button", { name: "Initiate transfer", exact: true })
+      .getByRole("button", { name: "Review transfer", exact: true })
+      .click();
+    await expect(assetItem.getByText(/Review this transfer/)).toBeVisible({
+      timeout: 15000,
+    });
+    await assetItem
+      .getByRole("button", { name: "Confirm transfer", exact: true })
       .click();
     await expect(pendingHeading).toBeVisible({ timeout: 15000 });
     console.log("TRANSFER_INITIATED_OK");
@@ -137,6 +143,12 @@ test("viewer can view transfers but cannot initiate or complete", async ({
   ).toBeVisible({ timeout: 15000 });
   await expect(
     assetItem.getByRole("button", { name: "Initiate transfer", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    assetItem.getByRole("button", { name: "Review transfer", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    assetItem.getByRole("button", { name: "Confirm transfer", exact: true }),
   ).toHaveCount(0);
   await expect(
     assetItem.getByRole("button", { name: /complete transfer/i }),

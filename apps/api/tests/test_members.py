@@ -23,6 +23,7 @@ from opspilot_api.dependencies import (
 )
 from opspilot_api.main import app
 from opspilot_api.members_store import (
+    MemberPage,
     MemberRecord,
     MembersConflict,
     MembersNotFound,
@@ -120,7 +121,7 @@ class FakeMembersStore:
 
     def list_members(self, **kwargs):
         self._record("list_members", kwargs)
-        return self.members
+        return MemberPage(items=self.members, total=len(self.members))
 
     def create_member(self, **kwargs):
         self._record("create_member", kwargs)
@@ -283,6 +284,9 @@ class FakeResult:
     def first(self):
         return self._row
 
+    def one(self):
+        return self._row
+
     def all(self):
         return self._rows
 
@@ -403,6 +407,14 @@ class FakeSession:
                 if row["role"] == "owner" and row["status"] == "active"
             )
             return FakeResult(row={"owner_count": count})
+        if "count(*) AS total" in sql:
+            count = sum(
+                1
+                for row in self.members.values()
+                if row["organisation_id"] == UUID(str(params["organisation_id"]))
+                and (params.get("status") is None or row["status"] == params["status"])
+            )
+            return FakeResult(row={"total": count})
         if "INSERT INTO organisation_members" in sql:
             for existing in self.members.values():
                 if (
@@ -502,9 +514,11 @@ class World:
 def test_owner_lists_members_and_sees_self_row() -> None:
     world = World(actor_role="owner")
 
-    records = world.store.list_members(
+    page = world.store.list_members(
         account_id=world.actor_account, organisation_id=world.organisation_id
     )
+    records = page.items
+    assert page.total == 4
 
     assert len(records) == 4
     self_rows = [r for r in records if r.is_self]

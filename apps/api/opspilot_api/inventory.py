@@ -23,9 +23,11 @@ from .dependencies import (
     require_csrf,
 )
 from .inventory_store import (
+    AssetPage,
     AssetRecord,
     InventoryStore,
     InventoryValidationError,
+    SitePage,
     SiteRecord,
 )
 
@@ -156,12 +158,14 @@ class AssetResponse(BaseModel):
 
 class SiteListResponse(BaseModel):
     items: list[SiteResponse]
+    total: int
     limit: int
     offset: int
 
 
 class AssetListResponse(BaseModel):
     items: list[AssetResponse]
+    total: int
     limit: int
     offset: int
 
@@ -216,7 +220,7 @@ def list_sites(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SiteListResponse:
     response.headers["Cache-Control"] = "no-store"
-    records = store.list_sites(
+    page: SitePage = store.list_sites(
         account_id=principal.account_id,
         organisation_id=organisation_id,
         status=status_filter,
@@ -224,7 +228,8 @@ def list_sites(
         offset=offset,
     )
     return SiteListResponse(
-        items=[_site_response(record) for record in records],
+        items=[_site_response(record) for record in page.items],
+        total=page.total,
         limit=limit,
         offset=offset,
     )
@@ -363,20 +368,23 @@ def list_assets(
     store: InventoryStoreDep,
     status_filter: Annotated[AssetStatus | None, Query(alias="status")] = None,
     site_id: UUID | None = None,
+    search: Annotated[str | None, Query(max_length=120)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AssetListResponse:
     response.headers["Cache-Control"] = "no-store"
-    records = store.list_assets(
+    page: AssetPage = store.list_assets(
         account_id=principal.account_id,
         organisation_id=organisation_id,
         status=status_filter,
         site_id=site_id,
+        search=search,
         limit=limit,
         offset=offset,
     )
     return AssetListResponse(
-        items=[_asset_response(record) for record in records],
+        items=[_asset_response(record) for record in page.items],
+        total=page.total,
         limit=limit,
         offset=offset,
     )

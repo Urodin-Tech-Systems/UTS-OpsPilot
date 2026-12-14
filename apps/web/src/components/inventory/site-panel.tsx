@@ -36,7 +36,7 @@ type Props = {
 type SitesState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; items: Site[]; limit: number };
+  | { status: "ready"; items: Site[]; limit: number; total?: number };
 
 type FormMode = "create" | "edit";
 
@@ -85,7 +85,12 @@ export function SitePanel({
         offset,
       });
       if (sequence === requestSequence.current) {
-        setState({ status: "ready", items: result.items, limit: result.limit });
+        setState({
+          status: "ready",
+          items: result.items,
+          limit: result.limit,
+          total: result.total,
+        });
       }
     } catch (error) {
       if (sequence !== requestSequence.current) return;
@@ -191,7 +196,15 @@ export function SitePanel({
   }
 
   const sites = state.status === "ready" ? state.items : [];
-  const hasNext = state.status === "ready" && sites.length === state.limit;
+  const total = state.status === "ready" ? state.total : undefined;
+  const hasNext =
+    state.status === "ready" &&
+    (total !== undefined
+      ? offset + sites.length < total
+      : sites.length === state.limit);
+  const pageCount =
+    total !== undefined && total > 0 ? Math.ceil(total / PAGE_SIZE) : null;
+  const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
 
   return (
     <section className="inventory-panel" aria-labelledby="sites-heading">
@@ -331,8 +344,9 @@ export function SitePanel({
           </ul>
           <div className="inventory-pagination">
             <p>
-              Showing {sites.length} {sites.length === 1 ? "site" : "sites"} on this
-              page.
+              {total !== undefined && total > 0
+                ? `Showing ${offset + 1}\u2013${offset + sites.length} of ${total} ${total === 1 ? "site" : "sites"}${pageCount ? ` (page ${currentPage} of ${pageCount})` : ""}.`
+                : `Showing ${sites.length} ${sites.length === 1 ? "site" : "sites"} on this page.`}
             </p>
             <div>
               <button

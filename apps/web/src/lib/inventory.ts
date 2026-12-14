@@ -31,6 +31,9 @@ export type Asset = {
 
 export type ListResponse<T> = {
   items: T[];
+  // Total matching records (all pages) when the endpoint provides it.
+  // Optional for backward compatibility with endpoints/stubs that do not.
+  total?: number;
   limit: number;
   offset: number;
 };
@@ -377,6 +380,7 @@ export function listAssets(
   params: {
     status?: Exclude<AssetStatus, "archived">;
     siteId?: string;
+    search?: string;
     limit?: number;
     offset?: number;
   } = {},
@@ -385,6 +389,8 @@ export function listAssets(
   const query = new URLSearchParams();
   if (params.status) query.set("status", params.status);
   if (params.siteId) query.set("site_id", params.siteId);
+  const search = params.search?.trim();
+  if (search) query.set("search", search);
   query.set("limit", String(params.limit ?? 20));
   query.set("offset", String(params.offset ?? 0));
   return request<ListResponse<Asset>>(

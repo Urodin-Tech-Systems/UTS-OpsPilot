@@ -35,7 +35,7 @@ type Props = {
 type MembersState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; items: Member[]; limit: number };
+  | { status: "ready"; items: Member[]; limit: number; total?: number };
 
 type Confirmation =
   | { member: Member; action: "suspend" | "reactivate" | "remove" }
@@ -106,7 +106,12 @@ export function MemberPanel({
         offset,
       });
       if (sequence === requestSequence.current) {
-        setState({ status: "ready", items: result.items, limit: result.limit });
+        setState({
+          status: "ready",
+          items: result.items,
+          limit: result.limit,
+          total: result.total,
+        });
       }
     } catch (error) {
       if (sequence !== requestSequence.current) return;
@@ -227,7 +232,15 @@ export function MemberPanel({
   }
 
   const members = state.status === "ready" ? state.items : [];
-  const hasNext = state.status === "ready" && members.length === state.limit;
+  const total = state.status === "ready" ? state.total : undefined;
+  const hasNext =
+    state.status === "ready" &&
+    (total !== undefined
+      ? offset + members.length < total
+      : members.length === state.limit);
+  const pageCount =
+    total !== undefined && total > 0 ? Math.ceil(total / PAGE_SIZE) : null;
+  const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
   const copy = confirmationCopy();
 
   return (
@@ -427,8 +440,9 @@ export function MemberPanel({
           </ul>
           <div className="inventory-pagination">
             <p>
-              Showing {members.length}{" "}
-              {members.length === 1 ? "member" : "members"} on this page.
+              {total !== undefined && total > 0
+                ? `Showing ${offset + 1}\u2013${offset + members.length} of ${total} ${total === 1 ? "member" : "members"}${pageCount ? ` (page ${currentPage} of ${pageCount})` : ""}.`
+                : `Showing ${members.length} ${members.length === 1 ? "member" : "members"} on this page.`}
             </p>
             <div>
               <button

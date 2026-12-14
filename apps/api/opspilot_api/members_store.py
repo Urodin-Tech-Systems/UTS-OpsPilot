@@ -86,6 +86,12 @@ class MemberRecord:
 
 
 @dataclass(frozen=True)
+class MemberPage:
+    items: list[MemberRecord]
+    total: int
+
+
+@dataclass(frozen=True)
 class OrganisationRecord:
     id: UUID
     name: str
@@ -266,7 +272,7 @@ class MembersStore:
         status: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> list[MemberRecord]:
+    ) -> MemberPage:
         if status is not None and status not in STATUSES:
             raise MembersValidationError("invalid_status")
         with self._session_factory() as session, session.begin():
@@ -275,6 +281,25 @@ class MembersStore:
                 account_id=account_id,
                 organisation_id=organisation_id,
                 permission="members.read",
+            )
+            params = {
+                "organisation_id": str(context.organisation_id),
+                "actor_membership_id": str(context.membership_id),
+                "status": status,
+                "limit": limit,
+                "offset": offset,
+            }
+            total_row = (
+                session.execute(
+                    text(
+                        "SELECT count(*) AS total FROM organisation_members "
+                        " WHERE organisation_id = :organisation_id "
+                        "   AND (CAST(:status AS text) IS NULL OR status = :status)"
+                    ),
+                    params,
+                )
+                .mappings()
+                .one()
             )
             rows = (
                 session.execute(
@@ -290,18 +315,14 @@ class MembersStore:
                         " ORDER BY COALESCE(display_name, email), id "
                         " LIMIT :limit OFFSET :offset"
                     ),
-                    {
-                        "organisation_id": str(context.organisation_id),
-                        "actor_membership_id": str(context.membership_id),
-                        "status": status,
-                        "limit": limit,
-                        "offset": offset,
-                    },
+                    params,
                 )
                 .mappings()
                 .all()
             )
-        return [_member(row) for row in rows]
+        return MemberPage(
+            items=[_member(row) for row in rows], total=int(total_row["total"])
+        )
 
     def create_member(
         self,
@@ -490,6 +511,7 @@ class MembersStore:
 
 
 __all__ = [
+    "MemberPage",
     "MemberRecord",
     "MembersConflict",
     "MembersNotFound",

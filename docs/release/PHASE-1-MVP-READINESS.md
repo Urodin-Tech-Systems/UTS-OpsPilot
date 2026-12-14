@@ -184,3 +184,20 @@ sign-off is claimed or implied by this document.
    change — requires repo admin; not performed here.)
 
 Do not tag or release from this sequence without a separate MD decision.
+
+## 6. MVP completion addendum (feat/p1-mvp-completion, 2026-12-14)
+
+On branch `feat/p1-mvp-completion` (based on `04c441b`): asset search
+(F-02), full-width transfer panel with review-before-confirm (F-03) and
+accurate pagination totals for assets/sites/members (F-04) are
+implemented with backend, DB-level and E2E test code. Executed evidence:
+backend suite **281 passed**, Ruff clean, frontend unit **46 passed**,
+typecheck and lint clean. **Not executed in this pass:** disposable-
+PostgreSQL suites, stub browser E2E, live demo role-based checks,
+health/readiness through the rebuilt stack, and clean-environment
+bootstrap (a live rebuild was aborted at the operator's request; no
+demo volumes or data were reset or discarded). These remain required
+before the Phase 1 completion claim is treated as fully verified.
+PR #2 and branch `docs/production-readiness-sec001` (@ `a13ec53`) are
+untouched. This remains a non-production MVP; SEC-001 still blocks any
+production-readiness claim.

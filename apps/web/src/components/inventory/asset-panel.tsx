@@ -40,7 +40,7 @@ type Props = {
 type AssetsState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; items: Asset[]; limit: number };
+  | { status: "ready"; items: Asset[]; limit: number; total?: number };
 
 type FormMode = "create" | "edit";
 type StatusFilter = "all" | "active" | "maintenance";
@@ -66,6 +66,8 @@ export function AssetPanel({
 }: Props) {
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [siteFilter, setSiteFilter] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [state, setState] = useState<AssetsState>({ status: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
@@ -107,6 +109,15 @@ export function AssetPanel({
     void loadSites();
   }, [loadSites, siteVersion]);
 
+  // Debounce free-text search so typing does not fire a request per keystroke.
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      setAppliedSearch(searchInput.trim());
+      setOffset(0);
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [searchInput]);
+
   const load = useCallback(async () => {
     const sequence = ++requestSequence.current;
     // Keep the current list mounted during background reloads (e.g.
@@ -119,11 +130,17 @@ export function AssetPanel({
       const result = await listAssets(organisationId, {
         status: filter === "all" ? undefined : filter,
         siteId: siteFilter || undefined,
+        search: appliedSearch || undefined,
         limit: PAGE_SIZE,
         offset,
       });
       if (sequence === requestSequence.current) {
-        setState({ status: "ready", items: result.items, limit: result.limit });
+        setState({
+          status: "ready",
+          items: result.items,
+          limit: result.limit,
+          total: result.total,
+        });
       }
     } catch (error) {
       if (sequence !== requestSequence.current) return;
@@ -133,7 +150,7 @@ export function AssetPanel({
       }
       setState({ status: "error", message: errorMessage(error) });
     }
-  }, [filter, offset, onAccessLost, organisationId, siteFilter]);
+  }, [appliedSearch, filter, offset, onAccessLost, organisationId, siteFilter]);
 
   useEffect(() => {
     void load();
@@ -156,6 +173,12 @@ export function AssetPanel({
 
   function changeSiteFilter(value: string) {
     setSiteFilter(value);
+    setOffset(0);
+  }
+
+  function clearSearch() {
+    setSearchInput("");
+    setAppliedSearch("");
     setOffset(0);
   }
 
@@ -201,6 +224,8 @@ export function AssetPanel({
         onNotify("Asset created.");
         setFilter("all");
         setSiteFilter("");
+        setSearchInput("");
+        setAppliedSearch("");
         setOffset(0);
       }
       setFormMode(null);
@@ -248,7 +273,15 @@ export function AssetPanel({
   }
 
   const assets = state.status === "ready" ? state.items : [];
-  const hasNext = state.status === "ready" && assets.length === state.limit;
+  const total = state.status === "ready" ? state.total : undefined;
+  const hasNext =
+    state.status === "ready" &&
+    (total !== undefined
+      ? offset + assets.length < total
+      : assets.length === state.limit);
+  const pageCount =
+    total !== undefined && total > 0 ? Math.ceil(total / PAGE_SIZE) : null;
+  const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
   const canShowAdd = canWrite;
 
   return (
@@ -266,6 +299,25 @@ export function AssetPanel({
       </div>
 
       <div className="inventory-toolbar">
+        <div className="inventory-field inventory-field-inline">
+          <label htmlFor="asset-search">Search</label>
+          <input
+            id="asset-search"
+            type="search"
+            value={searchInput}
+            placeholder="Name, hostname, serial, type or ID"
+            onChange={(event) => setSearchInput(event.target.value)}
+          />
+        </div>
+        {searchInput ? (
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={clearSearch}
+          >
+            Clear search
+          </button>
+        ) : null}
         <div className="inventory-field inventory-field-inline">
           <label htmlFor="asset-status-filter">Status</label>
           <select
@@ -338,18 +390,34 @@ export function AssetPanel({
 
       {state.status === "ready" && assets.length === 0 ? (
         <EmptyState
-          title={filter === "all" ? "No assets yet" : `No ${filter} assets`}
+          title={
+            appliedSearch
+              ? "No assets match your search"
+              : filter === "all"
+                ? "No assets yet"
+                : `No ${filter} assets`
+          }
           action={
-            canWrite && filter === "all" ? (
+            appliedSearch ? (
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={clearSearch}
+              >
+                Clear search
+              </button>
+            ) : canWrite && filter === "all" && !siteFilter ? (
               <button type="button" className="secondary-button" onClick={beginCreate}>
                 Add the first asset
               </button>
             ) : null
           }
         >
-          {filter === "all"
-            ? "Add an asset to start recording your infrastructure."
-            : "Try another filter to see more assets."}
+          {appliedSearch
+            ? `No assets match \u201C${appliedSearch}\u201D. Try a different term or clear the search.`
+            : filter === "all" && !siteFilter
+              ? "Add an asset to start recording your infrastructure."
+              : "Try another filter to see more assets."}
         </EmptyState>
       ) : null}
 
@@ -443,8 +511,9 @@ export function AssetPanel({
           </ul>
           <div className="inventory-pagination">
             <p>
-              Showing {assets.length}{" "}
-              {assets.length === 1 ? "asset" : "assets"} on this page.
+              {total !== undefined && total > 0
+                ? `Showing ${offset + 1}\u2013${offset + assets.length} of ${total} ${total === 1 ? "asset" : "assets"}${pageCount ? ` (page ${currentPage} of ${pageCount})` : ""}.`
+                : `Showing ${assets.length} ${assets.length === 1 ? "asset" : "assets"} on this page.`}
             </p>
             <div>
               <button

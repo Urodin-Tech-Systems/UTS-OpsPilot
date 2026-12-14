@@ -104,6 +104,32 @@ class AssetRecord:
     custodian_label: str | None = None
 
 
+@dataclass(frozen=True)
+class SitePage:
+    items: list[SiteRecord]
+    total: int
+
+
+@dataclass(frozen=True)
+class AssetPage:
+    items: list[AssetRecord]
+    total: int
+
+
+def _normalise_search(search: str | None) -> str | None:
+    if search is None:
+        return None
+    stripped = search.strip()
+    return stripped or None
+
+
+def _search_pattern(term: str) -> str:
+    # Escape LIKE wildcards so user input is matched literally; the value is
+    # still bound as a query parameter (never interpolated into SQL text).
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 _SITE_COLUMNS = (
     "id, organisation_id, name, address, status, archived_at, created_at, updated_at"
 )
@@ -229,7 +255,7 @@ class InventoryStore:
         status: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> list[SiteRecord]:
+    ) -> SitePage:
         self._validate_site_status(status)
         with self._session_factory() as session, session.begin():
             context = self._authorize(
@@ -237,6 +263,24 @@ class InventoryStore:
                 account_id=account_id,
                 organisation_id=organisation_id,
                 permission="inventory.read",
+            )
+            params = {
+                "organisation_id": str(context.organisation_id),
+                "status": status,
+                "limit": limit,
+                "offset": offset,
+            }
+            total_row = (
+                session.execute(
+                    text(
+                        "SELECT count(*) AS total FROM sites "
+                        " WHERE organisation_id = :organisation_id "
+                        "   AND (CAST(:status AS text) IS NULL OR status = :status)"
+                    ),
+                    params,
+                )
+                .mappings()
+                .one()
             )
             rows = (
                 session.execute(
@@ -247,17 +291,14 @@ class InventoryStore:
                         " ORDER BY name_key, id "
                         " LIMIT :limit OFFSET :offset"
                     ),
-                    {
-                        "organisation_id": str(context.organisation_id),
-                        "status": status,
-                        "limit": limit,
-                        "offset": offset,
-                    },
+                    params,
                 )
                 .mappings()
                 .all()
             )
-        return [_site(row) for row in rows]
+        return SitePage(
+            items=[_site(row) for row in rows], total=int(total_row["total"])
+        )
 
     def get_site(
         self, *, account_id: UUID, organisation_id: UUID, site_id: UUID
@@ -557,16 +598,58 @@ class InventoryStore:
         organisation_id: UUID,
         status: str | None = None,
         site_id: UUID | None = None,
+        search: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> list[AssetRecord]:
+    ) -> AssetPage:
         self._validate_asset_status(status)
+        term = _normalise_search(search)
+        pattern = _search_pattern(term) if term is not None else None
         with self._session_factory() as session, session.begin():
             context = self._authorize(
                 session,
                 account_id=account_id,
                 organisation_id=organisation_id,
                 permission="inventory.read",
+            )
+            params = {
+                "organisation_id": str(context.organisation_id),
+                "status": status,
+                "site_id": str(site_id) if site_id is not None else None,
+                "search_pattern": pattern,
+                "limit": limit,
+                "offset": offset,
+            }
+            # Search matches name, hostname, serial number, type and the
+            # asset id text. The pattern is a bound parameter with LIKE
+            # wildcards escaped, so input can never alter the query shape.
+            search_clause = (
+                "("
+                " CAST(:search_pattern AS text) IS NULL OR ("
+                "  a.name ILIKE :search_pattern ESCAPE '\\'"
+                "  OR a.hostname ILIKE :search_pattern ESCAPE '\\'"
+                "  OR a.serial_number ILIKE :search_pattern ESCAPE '\\'"
+                "  OR a.asset_type ILIKE :search_pattern ESCAPE '\\'"
+                "  OR CAST(a.id AS text) ILIKE :search_pattern ESCAPE '\\'"
+                " )"
+                ")"
+            )
+            total_row = (
+                session.execute(
+                    text(
+                        "SELECT count(*) AS total FROM assets a "
+                        " WHERE a.organisation_id = :organisation_id "
+                        "   AND (CAST(:status AS text) IS NULL OR a.status = :status) "
+                        "   AND ("
+                        "        CAST(:site_id AS uuid) IS NULL "
+                        "        OR a.site_id = CAST(:site_id AS uuid)"
+                        "       ) "
+                        f"   AND {search_clause}"
+                    ),
+                    params,
+                )
+                .mappings()
+                .one()
             )
             rows = (
                 session.execute(
@@ -583,21 +666,18 @@ class InventoryStore:
                         "        CAST(:site_id AS uuid) IS NULL "
                         "        OR a.site_id = CAST(:site_id AS uuid)"
                         "       ) "
+                        f"   AND {search_clause} "
                         " ORDER BY a.name_key, a.id "
                         " LIMIT :limit OFFSET :offset"
                     ),
-                    {
-                        "organisation_id": str(context.organisation_id),
-                        "status": status,
-                        "site_id": str(site_id) if site_id is not None else None,
-                        "limit": limit,
-                        "offset": offset,
-                    },
+                    params,
                 )
                 .mappings()
                 .all()
             )
-        return [_asset(row) for row in rows]
+        return AssetPage(
+            items=[_asset(row) for row in rows], total=int(total_row["total"])
+        )
 
     def get_asset(
         self, *, account_id: UUID, organisation_id: UUID, asset_id: UUID
@@ -931,11 +1011,13 @@ class InventoryStore:
 
 
 __all__ = [
+    "AssetPage",
     "AssetRecord",
     "InventoryConflict",
     "InventoryNotFound",
     "InventoryStore",
     "InventoryValidationError",
+    "SitePage",
     "SiteRecord",
     "TenantAuthorizationError",
 ]

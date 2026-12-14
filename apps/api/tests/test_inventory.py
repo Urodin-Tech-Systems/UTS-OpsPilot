@@ -15,10 +15,12 @@ from opspilot_api.dependencies import (
     get_optional_principal,
 )
 from opspilot_api.inventory_store import (
+    AssetPage,
     AssetRecord,
     InventoryConflict,
     InventoryNotFound,
     InventoryValidationError,
+    SitePage,
     SiteRecord,
 )
 from opspilot_api.main import app
@@ -104,7 +106,9 @@ class FakeInventoryStore:
 
     def list_sites(self, **kwargs):
         self._record("list_sites", kwargs)
-        return self.sites
+        return SitePage(
+            items=self.sites, total=getattr(self, "sites_total", len(self.sites))
+        )
 
     def get_site(self, **kwargs):
         self._record("get_site", kwargs)
@@ -130,7 +134,10 @@ class FakeInventoryStore:
 
     def list_assets(self, **kwargs):
         self._record("list_assets", kwargs)
-        return self.assets
+        return AssetPage(
+            items=self.assets,
+            total=getattr(self, "assets_total", len(self.assets)),
+        )
 
     def get_asset(self, **kwargs):
         self._record("get_asset", kwargs)
@@ -202,6 +209,7 @@ def test_list_sites_returns_safe_shape_and_pagination(client) -> None:
     assert response.headers["cache-control"] == "no-store"
     body = response.json()
     assert body["limit"] == 10 and body["offset"] == 5
+    assert body["total"] == 1
     assert body["items"][0]["organisation_id"] == str(organisation_id)
     assert store.calls[-1][1]["status"] == "active"
     assert store.calls[-1][1]["limit"] == 10
@@ -365,7 +373,36 @@ def test_list_assets_filters_and_pagination(client) -> None:
     last = store.calls[-1][1]
     assert last["status"] == "maintenance"
     assert last["site_id"] == site_id
+    assert last["search"] is None
+    assert response.json()["total"] == 2
     assert last["limit"] == 20 and last["offset"] == 2
+
+
+def test_list_assets_passes_search_and_total(client) -> None:
+    organisation_id = uuid4()
+    store = FakeInventoryStore()
+    store.assets = [asset_record(organisation_id, hostname="core-switch-01")]
+    store.assets_total = 42
+    install(store)
+
+    response = client.get(
+        f"/api/v1/organisations/{organisation_id}/assets"
+        "?search=%20Core-Switch%20&limit=20&offset=0"
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == 42
+    # Raw value reaches the store, which trims/normalises before binding it
+    # as an escaped ILIKE parameter; the API never interpolates it into SQL.
+    assert store.calls[-1][1]["search"] == " Core-Switch "
+
+
+def test_list_assets_rejects_overlong_search(client) -> None:
+    install(FakeInventoryStore())
+    response = client.get(
+        f"/api/v1/organisations/{uuid4()}/assets?search={'x' * 121}"
+    )
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1", "status=deleted"])

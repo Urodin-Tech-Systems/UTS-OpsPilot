@@ -389,6 +389,25 @@ test.describe("inventory core web experience", () => {
     ).toBeEnabled();
   });
 
+  test("E2E-INV-014 asset search matches hostname and shows correct totals", async ({
+    page,
+  }) => {
+    await loginAs(page, USERS.viewer);
+    await openInventory(page);
+
+    await page.getByRole("tab", { name: "Assets" }).click();
+    const search = page.getByLabel("Search", { exact: true });
+    // Case-insensitive substring match on hostname (server-side search).
+    await search.fill("E2E-ASSET-A1");
+    await expect(page.getByText("E2E Asset A1")).toBeVisible();
+    await expect(page.getByText(/of 1 asset/)).toBeVisible();
+
+    await search.fill("no-such-asset-xyz");
+    await expect(page.getByText("No assets match your search")).toBeVisible();
+    await page.getByRole("button", { name: "Clear search" }).first().click();
+    await expect(page.getByText("E2E Asset A1")).toBeVisible();
+  });
+
   test("E2E-INV-010 inventory tabs are keyboard operable and accessible", async ({
     page,
   }) => {
