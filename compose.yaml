@@ -74,6 +74,7 @@ services:
       OIDC_CLIENT_ID: opspilot-demo
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-demo-oidc-client-secret-local-only}
       OIDC_CALLBACK_URL: https://localhost:${NGINX_HTTPS_PORT:-8443}/api/v1/auth/oidc/callback
+      OIDC_POST_LOGOUT_URL: https://localhost:${NGINX_HTTPS_PORT:-8443}/
       OIDC_SCOPES: openid profile email
       OIDC_STATE_SECRET: ${OIDC_STATE_SECRET:-demo-oidc-state-secret-local-only-32b}
       SESSION_CSRF_SECRET: ${SESSION_CSRF_SECRET:-demo-session-csrf-secret-local-only32b}

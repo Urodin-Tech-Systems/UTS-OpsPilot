@@ -17,10 +17,34 @@ type Organisation = {
 
 type OrganisationList = { items: Organisation[] };
 
+type LogoutResponse = { status: string; logout_url?: string | null };
+
 type LoadState<T> =
   | { status: "loading" }
   | { status: "error" }
   | { status: "ready"; data: T };
+
+// The API returns an identity-provider end-session URL built from
+// validated discovery metadata. Only navigate to it when it is a safe
+// absolute URL (HTTPS anywhere, or HTTP on a loopback host for local
+// development providers such as the demo Keycloak); anything else falls
+// back to the public page so a malformed response cannot open-redirect.
+function safeLogoutTarget(logoutUrl: string | null | undefined): string {
+  if (!logoutUrl) return "/";
+  try {
+    const parsed = new URL(logoutUrl);
+    if (parsed.protocol === "https:") return logoutUrl;
+    if (
+      parsed.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname)
+    ) {
+      return logoutUrl;
+    }
+  } catch {
+    return "/";
+  }
+  return "/";
+}
 
 async function readJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
@@ -73,7 +97,10 @@ export function AuthenticatedWorkspace({ authError = false }: AuthenticatedWorks
         headers: { "X-CSRF-Token": session.data.csrf_token },
       });
       if (!response.ok) throw new Error("Sign out failed");
-      window.location.assign("/");
+      const data = (await response.json().catch(() => null)) as LogoutResponse | null;
+      // Top-level navigation (not fetch) so the identity provider can
+      // terminate its SSO session and redirect back to the public page.
+      window.location.assign(safeLogoutTarget(data?.logout_url));
     } catch {
       setSigningOut(false);
       setSession({ status: "error" });

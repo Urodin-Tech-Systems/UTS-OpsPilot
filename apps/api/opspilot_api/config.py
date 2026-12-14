@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     oidc_discovery_url: str | None = None
     oidc_scopes: str = "openid profile email"
     oidc_post_login_path: str = "/"
+    # Absolute URL the identity provider returns to after RP-initiated
+    # logout. Optional: when unset it is derived from the callback origin
+    # plus oidc_post_login_path. Never accepted from a request.
+    oidc_post_logout_url: str | None = None
     oidc_token_auth_method: Literal["client_secret_basic", "client_secret_post"] = (
         "client_secret_basic"
     )
@@ -87,9 +91,7 @@ class Settings(BaseSettings):
         """Reject partial or unsafe OIDC/cookie configuration; allow auth to stay disabled."""
         environment = self.app_env.strip().lower()
         if environment not in _ENVIRONMENTS:
-            raise ValueError(
-                "APP_ENV must be development, test, staging or production"
-            )
+            raise ValueError("APP_ENV must be development, test, staging or production")
         self.app_env = environment
 
         oidc_values = (
@@ -117,6 +119,14 @@ class Settings(BaseSettings):
             self._validate_absolute_url(
                 discovery,
                 "OIDC_DISCOVERY_URL",
+                development,
+                allow_path=True,
+            )
+
+        if self.oidc_post_logout_url:
+            self._validate_absolute_url(
+                urlsplit(self.oidc_post_logout_url),
+                "OIDC_POST_LOGOUT_URL",
                 development,
                 allow_path=True,
             )
@@ -211,9 +221,7 @@ class Settings(BaseSettings):
         if not parsed.netloc:
             raise ValueError(f"{field_name} must be an absolute URL")
         if not development and _is_local_hostname(parsed.hostname):
-            raise ValueError(
-                f"{field_name} must not use a loopback hostname outside development"
-            )
+            raise ValueError(f"{field_name} must not use a loopback hostname outside development")
         if parsed.query or parsed.fragment:
             raise ValueError(f"{field_name} must not contain a query or fragment")
         if not allow_path and parsed.path not in ("", "/"):
@@ -271,6 +279,24 @@ class Settings(BaseSettings):
             return self.oidc_discovery_url
         if self.oidc_issuer:
             return f"{self.oidc_issuer}/.well-known/openid-configuration"
+        return None
+
+    @property
+    def resolved_oidc_post_logout_url(self) -> str | None:
+        """Return the provider post-logout redirect fixed by configuration.
+
+        The explicit ``OIDC_POST_LOGOUT_URL`` wins. Otherwise the redirect
+        is the origin of the configured callback URL plus the configured
+        post-login path (for example ``https://localhost:8443/``), which
+        the identity provider client must register as an allowed
+        post-logout redirect URI. A request can never influence this value.
+        """
+        if self.oidc_post_logout_url:
+            return self.oidc_post_logout_url
+        if self.oidc_callback_url:
+            callback = urlsplit(self.oidc_callback_url)
+            if callback.scheme and callback.netloc:
+                return f"{callback.scheme}://{callback.netloc}{self.oidc_post_login_path}"
         return None
 
     @property

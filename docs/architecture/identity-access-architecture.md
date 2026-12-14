@@ -33,7 +33,7 @@ The MD delegated technical architecture decisions for this phase to the AI Opera
 | `GET /api/v1/auth/oidc/start` | Generates state, nonce, PKCE S256 values, and a browser-binding secret; persists a one-time transaction and sets the binding as a short-lived cookie; redirects only to the configured issuer. |
 | `GET /api/v1/auth/oidc/callback` | Consumes the transaction only when state **and** browser binding match, redeems the code, validates the ID token, resolves `(issuer, subject)`, creates a session, and sets the cookie. |
 | `GET /api/v1/auth/session` | Returns `authenticated`, safe account/session timestamps, and the session-bound CSRF token; never the raw token or digest. |
-| `POST /api/v1/auth/logout` | Requires Origin and CSRF validation when authenticated, revokes the server session, and clears the cookie. Repeated calls are safe. |
+| `POST /api/v1/auth/logout` | Requires Origin and CSRF validation when authenticated, revokes the server session, clears the cookie, and returns `logout_url`: an RP-initiated logout redirect (validated discovery `end_session_endpoint` + stored encrypted `id_token_hint` + configured `post_logout_redirect_uri`) so the browser also ends the IdP SSO session. `logout_url` is null when the provider advertises no end-session endpoint or no hint was stored; local sign-out still completes. Repeated calls are safe. |
 | `GET /api/v1/me` | Returns safe profile metadata for the verified account only. |
 | `GET /api/v1/me/organisations` | Returns only active organisations reachable through the verified account's active memberships. |
 

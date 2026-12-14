@@ -31,6 +31,8 @@ _MAX_OIDC_TRANSACTION_VALUE_LENGTH = 256
 _CSRF_CONTEXT = b"opspilot-csrf-v1:"
 _PKCE_KEY_INFO = b"opspilot-oidc-pkce-v1"
 _PKCE_AAD = b"opspilot-oidc-pkce"
+_ID_TOKEN_KEY_INFO = b"opspilot-oidc-id-token-v1"
+_ID_TOKEN_AAD = b"opspilot-oidc-id-token"
 _AES_GCM_NONCE_BYTES = 12
 _OIDC_BINDING_MAX_AGE_SECONDS = 10 * 60
 
@@ -163,13 +165,17 @@ def oidc_binding_cookie_path(settings: Settings) -> str:
     return directory if directory.startswith("/") else f"/{directory}"
 
 
-def _pkce_key(secret: str) -> bytes:
+def _aes_key(secret: str, info: bytes) -> bytes:
     return HKDF(
         algorithm=hashes.SHA256(),
         length=32,
         salt=None,
-        info=_PKCE_KEY_INFO,
+        info=info,
     ).derive(secret.encode("utf-8"))
+
+
+def _pkce_key(secret: str) -> bytes:
+    return _aes_key(secret, _PKCE_KEY_INFO)
 
 
 def encrypt_code_verifier(secret: str, code_verifier: str) -> bytes:
@@ -196,6 +202,38 @@ def decrypt_code_verifier(secret: str, stored: bytes) -> str:
         return plaintext.decode("ascii")
     except UnicodeDecodeError as error:
         raise ValueError("invalid verifier ciphertext") from error
+
+
+def encrypt_id_token(secret: str, id_token: str) -> bytes:
+    """Encrypt a validated ID token for server-side RP-logout hint storage.
+
+    The raw ID token is a logout hint only: it is never sent to the browser,
+    never returned by an API response, and is cleared when the session is
+    revoked. A distinct HKDF info/AAD pair keeps this ciphertext domain
+    separate from PKCE verifier ciphertext encrypted under the same secret.
+    """
+    nonce = secrets.token_bytes(_AES_GCM_NONCE_BYTES)
+    return nonce + AESGCM(_aes_key(secret, _ID_TOKEN_KEY_INFO)).encrypt(
+        nonce, id_token.encode("utf-8"), _ID_TOKEN_AAD
+    )
+
+
+def decrypt_id_token(secret: str, stored: bytes) -> str:
+    """Decrypt a stored ID-token hint. Raises ``ValueError`` if invalid."""
+    if len(stored) <= _AES_GCM_NONCE_BYTES:
+        raise ValueError("invalid id token ciphertext")
+    nonce = stored[:_AES_GCM_NONCE_BYTES]
+    ciphertext = stored[_AES_GCM_NONCE_BYTES:]
+    try:
+        plaintext = AESGCM(_aes_key(secret, _ID_TOKEN_KEY_INFO)).decrypt(
+            nonce, ciphertext, _ID_TOKEN_AAD
+        )
+    except InvalidTag as error:
+        raise ValueError("invalid id token ciphertext") from error
+    try:
+        return plaintext.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError("invalid id token ciphertext") from error
 
 
 def safe_return_path(candidate: str | None, default: str) -> str:

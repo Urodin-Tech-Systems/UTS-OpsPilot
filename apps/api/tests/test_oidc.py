@@ -20,6 +20,7 @@ from joserfc.jwk import OctKey, RSAKey
 from opspilot_api.config import Settings
 from opspilot_api.oidc import (
     OidcDiscoveryError,
+    OidcError,
     OidcProvider,
     OidcTokenError,
     OidcValidationError,
@@ -99,6 +100,7 @@ class ControlledIssuer:
             "issuer": ISSUER,
             "authorization_endpoint": AUTHORIZATION_ENDPOINT,
             "token_endpoint": TOKEN_ENDPOINT,
+            "end_session_endpoint": f"{ISSUER}/logout",
             "jwks_uri": JWKS_URI,
             "id_token_signing_alg_values_supported": ["RS256"],
             "code_challenge_methods_supported": ["S256"],
@@ -266,9 +268,7 @@ def test_authorization_url_refuses_metadata_without_s256() -> None:
         (200, '["sensitive-provider-body"]'),
     ],
 )
-def test_discovery_failures_are_generic_and_hide_provider_details(
-    status: int, body: str
-) -> None:
+def test_discovery_failures_are_generic_and_hide_provider_details(status: int, body: str) -> None:
     issuer = ControlledIssuer()
     issuer.metadata_status = status
     issuer.metadata_body = body
@@ -284,9 +284,7 @@ def test_discovery_failures_are_generic_and_hide_provider_details(
 
 def test_discovery_connection_failure_is_generic() -> None:
     issuer = ControlledIssuer()
-    issuer.metadata_error = httpx.ConnectError(
-        "connection refused to sensitive-provider-body"
-    )
+    issuer.metadata_error = httpx.ConnectError("connection refused to sensitive-provider-body")
 
     with pytest.raises(OidcDiscoveryError) as error:
         asyncio.run(provider_for(issuer).discover())
@@ -310,12 +308,108 @@ def test_authorization_url_contains_state_nonce_and_pkce_s256() -> None:
     assert query["response_type"] == ["code"]
     assert query["client_id"] == [CLIENT_ID]
     assert query["redirect_uri"] == [CALLBACK]
+    # Explicit sign-in always re-authenticates at the provider, so a
+    # surviving SSO session cannot silently resume the previous identity.
+    assert query["prompt"] == ["login"]
     assert query["state"] == [transaction.state]
     assert query["nonce"] == [transaction.nonce]
     assert query["code_challenge_method"] == ["S256"]
     assert query["code_challenge"] == [transaction.code_challenge]
     assert transaction.code_challenge == compute_pkce_challenge(transaction.code_verifier)
     assert set(query["scope"][0].split()) == {"openid", "profile", "email"}
+
+
+def test_discovery_records_end_session_endpoint() -> None:
+    issuer = ControlledIssuer()
+    metadata = asyncio.run(provider_for(issuer).discover())
+    assert metadata.end_session_endpoint == f"{ISSUER}/logout"
+
+
+def test_discovery_without_end_session_endpoint_is_allowed() -> None:
+    issuer = ControlledIssuer()
+    metadata_doc = dict(issuer.metadata())
+    del metadata_doc["end_session_endpoint"]
+    issuer.metadata_override = metadata_doc
+    metadata = asyncio.run(provider_for(issuer).discover())
+    assert metadata.end_session_endpoint is None
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [123, "ftp://localhost:9000/logout", "http://user:pass@localhost:9000/logout", "/logout"],
+)
+def test_discovery_rejects_malformed_end_session_endpoint(endpoint) -> None:
+    issuer = ControlledIssuer()
+    issuer.metadata_override = {**issuer.metadata(), "end_session_endpoint": endpoint}
+    with pytest.raises(OidcDiscoveryError):
+        asyncio.run(provider_for(issuer).discover())
+
+
+def test_end_session_url_uses_hint_and_configured_post_logout() -> None:
+    issuer = ControlledIssuer()
+    provider = provider_for(issuer)
+    metadata = asyncio.run(provider.discover())
+    url = provider.build_end_session_url(metadata, "synthetic.id.token", "http://localhost:3000/")
+    parsed = urlsplit(url)
+    query = parse_qs(parsed.query)
+    assert f"{parsed.scheme}://{parsed.netloc}{parsed.path}" == f"{ISSUER}/logout"
+    assert query["id_token_hint"] == ["synthetic.id.token"]
+    assert query["post_logout_redirect_uri"] == ["http://localhost:3000/"]
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["https://evil.example/", "http://localhost:3000/admin", "http://localhost:3000", None],
+)
+def test_end_session_url_rejects_unconfigured_post_logout(target) -> None:
+    issuer = ControlledIssuer()
+    provider = provider_for(issuer)
+    metadata = asyncio.run(provider.discover())
+    with pytest.raises(OidcError):
+        provider.build_end_session_url(metadata, "synthetic.id.token", target)
+
+
+def test_end_session_url_requires_advertised_endpoint_and_hint() -> None:
+    issuer = ControlledIssuer()
+    provider = provider_for(issuer)
+    metadata = asyncio.run(provider.discover())
+    from dataclasses import replace as dc_replace
+
+    without_endpoint = dc_replace(metadata, end_session_endpoint=None)
+    with pytest.raises(OidcError):
+        provider.build_end_session_url(
+            without_endpoint, "synthetic.id.token", "http://localhost:3000/"
+        )
+    with pytest.raises(OidcError):
+        provider.build_end_session_url(metadata, "", "http://localhost:3000/")
+
+
+def test_post_logout_url_defaults_from_callback_and_can_be_overridden() -> None:
+    assert make_settings().resolved_oidc_post_logout_url == "http://localhost:3000/"
+    explicit = make_settings(oidc_post_logout_url="http://localhost:3000/signed-out")
+    assert explicit.resolved_oidc_post_logout_url == ("http://localhost:3000/signed-out")
+    with pytest.raises(ValidationError):
+        make_settings(oidc_post_logout_url="https://evil.example/?x=1")
+
+
+def test_id_token_encryption_roundtrip_and_tamper_rejection() -> None:
+    from opspilot_api.security import (
+        decrypt_id_token,
+        encrypt_code_verifier,
+        encrypt_id_token,
+    )
+
+    secret = "state-secret-at-least-32-bytes-long"
+    stored = encrypt_id_token(secret, "aaa.bbb.ccc")
+    assert b"aaa.bbb.ccc" not in stored
+    assert decrypt_id_token(secret, stored) == "aaa.bbb.ccc"
+    with pytest.raises(ValueError):
+        decrypt_id_token("wrong-secret-at-least-32-bytes-long", stored)
+    with pytest.raises(ValueError):
+        decrypt_id_token(secret, stored + b"x")
+    # PKCE-domain ciphertext must not decrypt as an ID-token hint.
+    with pytest.raises(ValueError):
+        decrypt_id_token(secret, encrypt_code_verifier(secret, "verifier-value"))
 
 
 def test_valid_id_token_resolves_verified_issuer_and_subject() -> None:

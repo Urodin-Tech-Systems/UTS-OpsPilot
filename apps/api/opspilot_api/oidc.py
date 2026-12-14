@@ -74,6 +74,7 @@ class ProviderMetadata:
     jwks_uri: str
     id_token_signing_alg_values_supported: tuple[str, ...]
     code_challenge_methods_supported: tuple[str, ...]
+    end_session_endpoint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,7 @@ class OidcProvider:
         self.client_id = settings.oidc_client_id
         self._client_secret = settings.oidc_client_secret
         self.redirect_uri = settings.oidc_callback_url
+        self.post_logout_redirect_uri = settings.resolved_oidc_post_logout_url
         self.scopes = settings.oidc_scope_list
         self.discovery_url = settings.resolved_discovery_url
         self.token_auth_method = settings.oidc_token_auth_method
@@ -170,15 +172,22 @@ class OidcProvider:
         # ``plain`` would defeat the protection, so discovery fails closed.
         advertised_methods = document.get("code_challenge_methods_supported")
         if not isinstance(advertised_methods, list) or not advertised_methods:
-            raise OidcDiscoveryError(
-                "discovery metadata does not advertise PKCE S256 support"
-            )
+            raise OidcDiscoveryError("discovery metadata does not advertise PKCE S256 support")
         if not all(isinstance(method, str) for method in advertised_methods):
-            raise OidcDiscoveryError(
-                "discovery metadata contains malformed PKCE methods"
-            )
+            raise OidcDiscoveryError("discovery metadata contains malformed PKCE methods")
         if _REQUIRED_PKCE_METHOD not in advertised_methods:
             raise OidcDiscoveryError("issuer does not advertise PKCE S256 support")
+
+        # RP-initiated logout is optional at the provider boundary: an
+        # issuer that does not advertise an end-session endpoint simply
+        # yields logout_url=None and the local session still ends. When an
+        # endpoint is advertised it must be a safe absolute URL; malformed
+        # metadata fails discovery closed rather than being trusted.
+        end_session_endpoint = document.get("end_session_endpoint")
+        if end_session_endpoint is not None:
+            if not isinstance(end_session_endpoint, str):
+                raise OidcDiscoveryError("discovery metadata has a malformed end_session_endpoint")
+            self._validate_endpoint(end_session_endpoint, "end_session_endpoint")
 
         metadata = ProviderMetadata(
             issuer=self.issuer,
@@ -187,6 +196,7 @@ class OidcProvider:
             jwks_uri=jwks_uri,
             id_token_signing_alg_values_supported=permitted,
             code_challenge_methods_supported=tuple(advertised_methods),
+            end_session_endpoint=end_session_endpoint,
         )
         self._metadata = metadata
         self._metadata_fetched_at = now
@@ -214,6 +224,42 @@ class OidcProvider:
                 "nonce": transaction.nonce,
                 "code_challenge": transaction.code_challenge,
                 "code_challenge_method": "S256",
+                # Sign-in is always an explicit browser action in OpsPilot.
+                # Forcing a fresh authentication prevents a surviving IdP
+                # SSO session from silently resuming the previous identity
+                # (defence in depth; RP-initiated logout remains the primary
+                # mechanism and terminates the SSO session itself).
+                "prompt": "login",
+            }
+        )
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+
+    def build_end_session_url(
+        self,
+        metadata: ProviderMetadata,
+        id_token_hint: str,
+        post_logout_redirect_uri: str | None,
+    ) -> str:
+        """Build a standards-compliant RP-initiated logout redirect URL.
+
+        ``post_logout_redirect_uri`` must be exactly the value fixed by
+        server configuration and registered with the provider client; any
+        other value is rejected rather than becoming an open redirect.
+        The endpoint is taken only from validated discovery metadata.
+        """
+        if not metadata.end_session_endpoint:
+            raise OidcError("issuer does not advertise an end-session endpoint")
+        if not id_token_hint or len(id_token_hint) > 16384 or not id_token_hint.isascii():
+            raise OidcError("ID token hint is missing or malformed")
+        if post_logout_redirect_uri != self.post_logout_redirect_uri:
+            raise OidcError("post-logout redirect URI is not the configured URI")
+        self._validate_endpoint(metadata.end_session_endpoint, "end_session_endpoint")
+        parts = urlsplit(metadata.end_session_endpoint)
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        query.update(
+            {
+                "id_token_hint": id_token_hint,
+                "post_logout_redirect_uri": post_logout_redirect_uri,
             }
         )
         return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))

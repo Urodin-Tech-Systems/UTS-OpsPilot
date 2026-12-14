@@ -141,6 +141,7 @@ class AuthStore:
         subject: str,
         session_digest: bytes,
         request_id: UUID,
+        id_token_ciphertext: bytes | None = None,
     ) -> SessionRecord | None:
         with self._session_factory() as session, session.begin():
             row = (
@@ -159,9 +160,25 @@ class AuthStore:
                 .mappings()
                 .first()
             )
+            # Attach the encrypted RP-logout hint in the same transaction
+            # that creates the session, so hint and session commit together.
+            if row is not None and id_token_ciphertext is not None:
+                session.execute(
+                    text("SELECT auth.set_session_id_token(:digest, :ciphertext)"),
+                    {"digest": session_digest, "ciphertext": id_token_ciphertext},
+                )
         if row is None:
             return None
         return _session_record(row)
+
+    def get_session_id_token_ciphertext(self, session_digest: bytes) -> bytes | None:
+        """Return the encrypted logout hint for a live session, if stored."""
+        with self._session_factory() as session, session.begin():
+            value = session.execute(
+                text("SELECT auth.get_session_id_token_ciphertext(:digest)"),
+                {"digest": session_digest},
+            ).scalar_one()
+        return bytes(value) if value is not None else None
 
     def validate_session(self, session_digest: bytes) -> SessionRecord | None:
         with self._session_factory() as session, session.begin():

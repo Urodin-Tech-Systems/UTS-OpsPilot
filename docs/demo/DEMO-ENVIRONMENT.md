@@ -78,6 +78,19 @@ same fixed user IDs, so normal OIDC session and membership resolution applies.
 Do not change these passwords in the realm file without also updating the
 seed's external-identity subjects.
 
+Signing out terminates both sessions: OpsPilot revokes its server-side
+session and redirects the browser to Keycloak's end-session endpoint
+with the signed-in ID token as `id_token_hint` and
+`post_logout_redirect_uri=https://localhost:8443/` (registered on the demo
+client as `https://localhost:8443/*`), so the next sign-in in the same
+browser presents a fresh Keycloak login instead of silently resuming the
+previous identity. Account switching between `demo.admin`, `demo.user`
+and `demo.viewer` therefore works in one browser window without clearing
+cookies manually. The API configures this with `OIDC_POST_LOGOUT_URL`
+(see `compose.yaml`); the ID token itself is stored only as server-side
+ciphertext on the session row (migration `0012_oidc_logout_hint`) and is
+cleared on revocation.
+
 ## Seeded demonstration data
 
 One organisation (`UTS Demo Organisation`, slug `demo-org`) with:

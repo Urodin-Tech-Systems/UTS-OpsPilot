@@ -76,6 +76,7 @@ class FakeAuthStore:
         self.transactions: dict[bytes, OidcTransactionRecord] = {}
         self.bindings: dict[bytes, bytes] = {}
         self.sessions: dict[bytes, SessionRecord] = {}
+        self.id_tokens: dict[bytes, bytes] = {}
         self.revoked: set[bytes] = set()
         self.identities: dict[tuple[str, str], ResolvedIdentity] = {}
         self.failures: list[tuple[UUID, str]] = []
@@ -124,6 +125,7 @@ class FakeAuthStore:
         subject: str,
         session_digest: bytes,
         request_id: UUID,
+        id_token_ciphertext: bytes | None = None,
     ) -> SessionRecord | None:
         if self.fail_session_creation:
             return None
@@ -138,7 +140,14 @@ class FakeAuthStore:
             absolute_expires_at=now + timedelta(hours=12),
         )
         self.sessions[session_digest] = record
+        if id_token_ciphertext is not None:
+            self.id_tokens[session_digest] = id_token_ciphertext
         return record
+
+    def get_session_id_token_ciphertext(self, session_digest: bytes) -> bytes | None:
+        if session_digest in self.revoked:
+            return None
+        return self.id_tokens.get(session_digest)
 
     def validate_session(self, session_digest: bytes) -> SessionRecord | None:
         if session_digest in self.revoked:
@@ -158,6 +167,8 @@ class FakeAuthStore:
             return None
         self.revoked.add(old_digest)
         self.sessions[new_digest] = record
+        if old_digest in self.id_tokens:
+            self.id_tokens[new_digest] = self.id_tokens.pop(old_digest)
         return record
 
     def revoke_session(
@@ -169,6 +180,7 @@ class FakeAuthStore:
     ) -> bool:
         if session_digest in self.sessions and session_digest not in self.revoked:
             self.revoked.add(session_digest)
+            self.id_tokens.pop(session_digest, None)
             return True
         return False
 
@@ -182,6 +194,7 @@ class FakeProvider:
         self.fail_discovery = False
         self.fail_token = False
         self.fail_validation = False
+        self.omit_end_session = False
         self.last_verifier: str | None = None
         self.last_nonce: str | None = None
 
@@ -195,6 +208,7 @@ class FakeProvider:
             jwks_uri=f"{ISSUER}/jwks",
             id_token_signing_alg_values_supported=("RS256",),
             code_challenge_methods_supported=("S256",),
+            end_session_endpoint=(None if self.omit_end_session else f"{ISSUER}/logout"),
         )
 
     def build_authorization_url(self, metadata, transaction) -> str:
@@ -205,11 +219,22 @@ class FakeProvider:
             "&code_challenge_method=S256"
         )
 
+    def build_end_session_url(self, metadata, id_token_hint, post_logout_redirect_uri):
+        if not metadata.end_session_endpoint:
+            raise OidcDiscoveryError("no end-session endpoint")
+        if post_logout_redirect_uri != "http://localhost:3000/":
+            raise OidcDiscoveryError("unconfigured post-logout URI")
+        return (
+            f"{metadata.end_session_endpoint}"
+            f"?id_token_hint={id_token_hint}"
+            f"&post_logout_redirect_uri={post_logout_redirect_uri}"
+        )
+
     async def exchange_code(self, metadata, code, code_verifier) -> str:
         if self.fail_token:
             raise OidcTokenError("rejected")
         self.last_verifier = code_verifier
-        return "synthetic-id-token"
+        return f"synthetic-id-token-{self.identity.subject}"
 
     async def validate_id_token(self, metadata, id_token, expected_nonce):
         if self.fail_validation:
@@ -430,7 +455,17 @@ def test_full_login_session_profile_and_logout(auth_context: AuthContext) -> Non
     )
     assert logout.status_code == 200
     assert logout.headers["cache-control"] == "no-store"
-    assert logout.json() == {"status": "signed_out"}
+    payload_out = logout.json()
+    assert payload_out["status"] == "signed_out"
+    # RP-initiated logout: the IdP end-session URL carries this session's
+    # ID-token hint and the configured post-logout redirect, never a
+    # request-supplied one.
+    logout_query = parse_qs(urlsplit(payload_out["logout_url"]).query)
+    assert urlsplit(payload_out["logout_url"]).path == "/logout"
+    assert logout_query["id_token_hint"] == ["synthetic-id-token-synthetic-subject-1"]
+    assert logout_query["post_logout_redirect_uri"] == ["http://localhost:3000/"]
+    # The stored hint is cleared once the session is revoked.
+    assert digest not in auth_context.store.id_tokens
     assert "Max-Age=0" in _cookie_header(logout)
     assert digest in auth_context.store.revoked
 
@@ -441,7 +476,130 @@ def test_full_login_session_profile_and_logout(auth_context: AuthContext) -> Non
         headers={"Origin": ORIGIN},
     )
     assert repeated.status_code == 200
-    assert repeated.json() == {"status": "signed_out"}
+    assert repeated.json() == {"status": "signed_out", "logout_url": None}
+
+
+def _do_logout(context: AuthContext):
+    csrf = context.client.get("/api/v1/auth/session").json()["csrf_token"]
+    return context.client.post(
+        "/api/v1/auth/logout",
+        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf},
+    )
+
+
+def _login_as_subject(context: AuthContext, subject: str, account_id: UUID) -> None:
+    context.provider.identity = VerifiedIdentity(issuer=ISSUER, subject=subject)
+    context.store.identities[(ISSUER, subject)] = ResolvedIdentity(
+        account_id=account_id, account_status="active"
+    )
+    state, _ = _start_login(context)
+    callback = context.client.get(
+        "/api/v1/auth/oidc/callback",
+        params={"code": "synthetic-code", "state": state},
+        follow_redirects=False,
+    )
+    assert callback.status_code == 303, callback.text
+
+
+def _hint_from(logout_response) -> str:
+    query = parse_qs(urlsplit(logout_response.json()["logout_url"]).query)
+    return query["id_token_hint"][0]
+
+
+def test_logout_without_stored_hint_still_signs_out_locally(
+    auth_context: AuthContext,
+) -> None:
+    _login(auth_context)
+    # Legacy/pre-0012 sessions have no stored hint.
+    auth_context.store.id_tokens.clear()
+    response = _do_logout(auth_context)
+    assert response.status_code == 200
+    assert response.json() == {"status": "signed_out", "logout_url": None}
+    assert "Max-Age=0" in _cookie_header(response)
+    assert auth_context.client.get("/api/v1/me").status_code == 401
+
+
+def test_logout_discovery_failure_falls_back_safely(auth_context: AuthContext) -> None:
+    _login(auth_context)
+    auth_context.provider.fail_discovery = True
+    response = _do_logout(auth_context)
+    assert response.status_code == 200
+    assert response.json() == {"status": "signed_out", "logout_url": None}
+    assert "Max-Age=0" in _cookie_header(response)
+    assert auth_context.client.get("/api/v1/me").status_code == 401
+
+
+def test_logout_without_end_session_endpoint_falls_back_safely(
+    auth_context: AuthContext,
+) -> None:
+    _login(auth_context)
+    auth_context.provider.omit_end_session = True
+    response = _do_logout(auth_context)
+    assert response.status_code == 200
+    assert response.json() == {"status": "signed_out", "logout_url": None}
+    assert auth_context.client.get("/api/v1/me").status_code == 401
+
+
+def test_logout_with_corrupt_stored_hint_falls_back_safely(
+    auth_context: AuthContext,
+) -> None:
+    _login(auth_context)
+    for digest in list(auth_context.store.id_tokens):
+        auth_context.store.id_tokens[digest] = b"corrupt-ciphertext-value"
+    response = _do_logout(auth_context)
+    assert response.status_code == 200
+    assert response.json() == {"status": "signed_out", "logout_url": None}
+    assert auth_context.client.get("/api/v1/me").status_code == 401
+
+
+def test_logout_of_expired_session_is_safe_and_idempotent(
+    auth_context: AuthContext,
+) -> None:
+    _login(auth_context)
+    raw = auth_context.client.cookies.get(COOKIE)
+    digest = hash_session_token(decode_session_token(raw))
+    auth_context.store.sessions[digest] = replace(
+        auth_context.store.sessions[digest],
+        idle_expires_at=datetime.now(UTC) - timedelta(seconds=1),
+    )
+    response = auth_context.client.post("/api/v1/auth/logout", headers={"Origin": ORIGIN})
+    assert response.status_code == 200
+    assert response.json() == {"status": "signed_out", "logout_url": None}
+
+
+def test_renewal_preserves_the_logout_hint(auth_context: AuthContext) -> None:
+    _login(auth_context)
+    csrf = auth_context.client.get("/api/v1/auth/session").json()["csrf_token"]
+    renewed = auth_context.client.post(
+        "/api/v1/auth/renew",
+        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf},
+    )
+    assert renewed.status_code == 200
+    response = _do_logout(auth_context)
+    assert _hint_from(response) == "synthetic-id-token-synthetic-subject-1"
+
+
+def test_account_switching_uses_each_identity_hint(auth_context: AuthContext) -> None:
+    account_a, account_b, account_c = uuid4(), uuid4(), uuid4()
+    hints = []
+    for subject, account in (
+        ("synthetic-subject-1", account_a),
+        ("synthetic-subject-2", account_b),
+        ("synthetic-subject-3", account_c),
+    ):
+        _login_as_subject(auth_context, subject, account)
+        profile = auth_context.client.get("/api/v1/me")
+        assert profile.json()["account_id"] == str(account)
+        response = _do_logout(auth_context)
+        assert response.status_code == 200
+        hints.append(_hint_from(response))
+        assert auth_context.client.get("/api/v1/me").status_code == 401
+    assert hints == [
+        "synthetic-id-token-synthetic-subject-1",
+        "synthetic-id-token-synthetic-subject-2",
+        "synthetic-id-token-synthetic-subject-3",
+    ]
+    assert len(set(hints)) == 3
 
 
 def test_session_endpoint_is_safe_when_unauthenticated(

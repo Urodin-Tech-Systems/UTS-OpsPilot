@@ -213,6 +213,35 @@ test.describe("authentication and sessions", () => {
     await expectSignedOut(page);
   });
 
+  // RP-initiated logout: signing out must terminate the identity
+  // provider's SSO session (the stub clears its identity cookie and
+  // redirects back), not just the OpsPilot session, so the next
+  // sign-in in the same browser can switch accounts.
+  test("E2E-LOGOUT-001 sign out ends the provider session and switching accounts works", async ({
+    page,
+    context,
+  }) => {
+    await loginAs(page, USERS.active);
+    expect((await getSession(page)).account_id).toBe(ACCOUNTS.active);
+
+    await page.getByRole("button", { name: /sign out/i }).click();
+    await expectSignedOut(page);
+    expect(await sessionCookie(context)).toBeUndefined();
+    const stubCookies = await context.cookies(
+      process.env.OPSPILOT_OIDC_ISSUER ?? "http://localhost:9000",
+    );
+    expect(stubCookies.find((c) => c.name === "e2e_user")).toBeUndefined();
+
+    await loginAs(page, USERS.viewer);
+    expect((await getSession(page)).account_id).toBe(ACCOUNTS.viewer);
+
+    await page.getByRole("button", { name: /sign out/i }).click();
+    await expectSignedOut(page);
+
+    await loginAs(page, USERS.admin);
+    expect((await getSession(page)).account_id).toBe(ACCOUNTS.admin);
+  });
+
   test("E2E-SESSION-004 a disabled identity cannot establish a session", async ({
     page,
     context,

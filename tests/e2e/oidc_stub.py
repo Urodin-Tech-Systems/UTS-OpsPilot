@@ -83,6 +83,52 @@ def _redirect(handler: BaseHTTPRequestHandler, location: str) -> None:
     handler.end_headers()
 
 
+def _logout(handler: BaseHTTPRequestHandler) -> None:
+    """RP-initiated logout: terminate the stub SSO session and redirect back.
+
+    Mirrors a real provider (Keycloak): the SSO identity cookies are
+    cleared, and the browser is redirected only to a loopback root URL.
+    A missing/invalid id_token_hint or an unsafe post-logout target is
+    rejected without clearing anything, so tests can prove the API and
+    browser really performed the end-session step.
+    """
+    query = parse_qs(urlparse(handler.path).query)
+    hint = (query.get("id_token_hint") or [None])[0]
+    target = (query.get("post_logout_redirect_uri") or [None])[0]
+    if not hint or not target:
+        _json_response(handler, HTTPStatus.BAD_REQUEST, {"error": "invalid_request"})
+        return
+    try:
+        parts = hint.split(".")
+        payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except Exception:
+        _json_response(handler, HTTPStatus.BAD_REQUEST, {"error": "invalid_request"})
+        return
+    if payload.get("iss") != ISSUER or payload.get("sub") not in USERS.values():
+        _json_response(handler, HTTPStatus.BAD_REQUEST, {"error": "invalid_request"})
+        return
+    parsed = urlparse(target)
+    if (
+        parsed.scheme not in ("http", "https")
+        or parsed.hostname not in ("localhost", "127.0.0.1", "::1")
+        or parsed.path != "/"
+        or parsed.username
+        or parsed.password
+    ):
+        _json_response(handler, HTTPStatus.BAD_REQUEST, {"error": "invalid_request"})
+        return
+
+    handler.send_response(HTTPStatus.FOUND)
+    handler.send_header("Location", target)
+    handler.send_header("Cache-Control", "no-store")
+    for name in ("e2e_user", "e2e_mode"):
+        handler.send_header(
+            "Set-Cookie",
+            f"{name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+        )
+    handler.end_headers()
+
+
 def _cookie(handler: BaseHTTPRequestHandler, name: str) -> str | None:
     raw = handler.headers.get("Cookie")
     if not raw:
@@ -247,9 +293,7 @@ def _token(handler: BaseHTTPRequestHandler) -> None:
         _json_response(handler, HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "server_error"})
         return
 
-    id_token = _sign_id_token(
-        subject=record["subject"], nonce=record["nonce"], mode=mode
-    )
+    id_token = _sign_id_token(subject=record["subject"], nonce=record["nonce"], mode=mode)
     _json_response(
         handler,
         HTTPStatus.OK,
@@ -278,6 +322,7 @@ class Handler(BaseHTTPRequestHandler):
                     "issuer": ISSUER,
                     "authorization_endpoint": f"{ISSUER}/authorize",
                     "token_endpoint": f"{ISSUER}/token",
+                    "end_session_endpoint": f"{ISSUER}/logout",
                     "jwks_uri": f"{ISSUER}/jwks",
                     "response_types_supported": ["code"],
                     "subject_types_supported": ["public"],
@@ -288,6 +333,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/jwks":
             _json_response(self, HTTPStatus.OK, {"keys": [_public_jwk()]})
+            return
+        if path == "/logout":
+            _logout(self)
             return
         if path == "/authorize":
             _authorize(self)
