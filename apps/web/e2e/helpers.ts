@@ -39,6 +39,10 @@ export const INVENTORY = {
   foreignSite: "b1000000-0000-4000-8000-000000000001",
 } as const;
 
+export const SERVICES = {
+  serviceActive: "a3000000-0000-4000-8000-000000000001",
+} as const;
+
 export type SessionState = {
   authenticated: boolean;
   account_id?: string;
@@ -49,6 +53,12 @@ export function inventoryPath(
   organisationId: string = ORGANISATIONS.a,
 ): string {
   return `/organisations/${organisationId}/inventory`;
+}
+
+export function servicesPath(
+  organisationId: string = ORGANISATIONS.a,
+): string {
+  return `/organisations/${organisationId}/services`;
 }
 
 export function psql(sql: string): string {
@@ -95,6 +105,18 @@ export function resetDatabase(): void {
     UPDATE auth.web_sessions SET revoked_at = now() WHERE revoked_at IS NULL;
     DELETE FROM auth.oidc_transactions;
 
+    -- Service/monitoring rows first: their composite FKs (RESTRICT) would
+    -- otherwise block the asset/site cleanup below.
+    DELETE FROM monitoring_events
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM service_assets
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM monitoring_sources
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM control.monitoring_token_index
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM services
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
     DELETE FROM assets
      WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
     DELETE FROM sites
@@ -119,6 +141,20 @@ export function resetDatabase(): void {
     VALUES (
       '${INVENTORY.assetActive}', '${ORGANISATIONS.a}', '${INVENTORY.siteActive}',
       'E2E Asset A1', 'server', 'active', 'e2e-asset-a1.invalid'
+    );
+    INSERT INTO services (
+      id, organisation_id, identifier, name, description, category,
+      environment, criticality, owner_member_id, primary_site_id, status
+    )
+    VALUES (
+      '${SERVICES.serviceActive}', '${ORGANISATIONS.a}', 'e2e-service-a1',
+      'E2E Service A1', 'Synthetic seeded service', 'backend', 'production',
+      'high', '10000000-0000-4000-8000-000000000001',
+      '${INVENTORY.siteActive}', 'active'
+    );
+    INSERT INTO service_assets (organisation_id, service_id, asset_id)
+    VALUES (
+      '${ORGANISATIONS.a}', '${SERVICES.serviceActive}', '${INVENTORY.assetActive}'
     );
   `);
 }
