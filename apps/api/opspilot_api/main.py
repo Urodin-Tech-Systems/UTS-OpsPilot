@@ -29,8 +29,16 @@ from .members_store import (
     MembersNotFound,
     MembersValidationError,
 )
+from .notifications import router as notifications_router
+from .notifications_store import (
+    NotificationsConflict,
+    NotificationsNotFound,
+    NotificationsValidationError,
+)
 from .oidc import OidcConfigurationError, OidcProvider
 from .organisations import router as organisations_router
+from .reports import router as reports_router
+from .reports_store import ReportsValidationError
 from .request_context import request_context_middleware
 from .services import router as services_router
 from .services_store import (
@@ -191,6 +199,44 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.exception_handler(NotificationsNotFound)
+    async def _notifications_not_found(
+        _request: Request, _exc: NotificationsNotFound
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "NOT_FOUND"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(NotificationsConflict)
+    async def _notifications_conflict(
+        _request: Request, exc: NotificationsConflict
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(NotificationsValidationError)
+    async def _notifications_validation(
+        _request: Request, exc: NotificationsValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(ReportsValidationError)
+    async def _reports_validation(_request: Request, exc: ReportsValidationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @application.exception_handler(SQLAlchemyError)
     async def _database_unavailable(_request: Request, _exc: SQLAlchemyError) -> JSONResponse:
         structlog.get_logger(__name__).warning("database_operation_failed")
@@ -220,6 +266,8 @@ def create_app() -> FastAPI:
     application.include_router(audit_router, prefix=settings.api_v1_prefix)
     application.include_router(services_router, prefix=settings.api_v1_prefix)
     application.include_router(incidents_router, prefix=settings.api_v1_prefix)
+    application.include_router(notifications_router, prefix=settings.api_v1_prefix)
+    application.include_router(reports_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

@@ -137,9 +137,26 @@ def test_inventory_permission_matrix_matches_md_approval() -> None:
             "inventory.read",
             "services.read",
             "incidents.read",
+            "notifications.read",
+            "notifications.write",
+            "reports.read",
         }
     )
     assert "inventory.read" not in permissions_for_role("unknown")
+
+
+def test_mvp2c_permission_matrix() -> None:
+    # MVP 2C: notifications for every role (incl. viewer, own-only data),
+    # reports.read for every role, reports.export for member+ only.
+    assert "notifications.read" in permissions_for_role("viewer")
+    assert "notifications.write" in permissions_for_role("viewer")
+    assert "reports.read" in permissions_for_role("viewer")
+    assert "reports.export" not in permissions_for_role("viewer")
+    assert "reports.export" in permissions_for_role("member")
+    assert "reports.export" in permissions_for_role("admin")
+    assert "reports.export" in permissions_for_role("owner")
+    assert "notifications.read" not in permissions_for_role("unknown")
+    assert "reports.read" not in permissions_for_role("unknown")
 
 
 def test_incidents_permission_matrix() -> None:

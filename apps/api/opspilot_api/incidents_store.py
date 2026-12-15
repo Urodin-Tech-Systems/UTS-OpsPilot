@@ -36,6 +36,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .authz import authorize_organisation
+from .notifications_store import notify, resolve_recipients
 from .request_context import current_request_id
 
 SEVERITIES = {"low", "medium", "high", "critical"}
@@ -259,6 +260,30 @@ class IncidentsStore:
                 "request_id": current_request_id() or uuid4().hex,
                 "details": json.dumps(details or {}, separators=(",", ":")),
             },
+        )
+
+    @staticmethod
+    def _incident_recipients(
+        session: Session,
+        *,
+        organisation_id: UUID,
+        record: IncidentRecord,
+        actor_member_id: UUID | None,
+        roles: tuple[str, ...] = (),
+        include_assignee: bool = True,
+        include_creator: bool = True,
+    ) -> list[UUID]:
+        ids: list[Any] = []
+        if include_assignee and record.assignee_member_id:
+            ids.append(record.assignee_member_id)
+        if include_creator and record.creator_member_id:
+            ids.append(record.creator_member_id)
+        return resolve_recipients(
+            session,
+            organisation_id=organisation_id,
+            roles=roles,
+            member_ids=ids,
+            exclude_member_id=actor_member_id,
         )
 
     @staticmethod
@@ -667,6 +692,20 @@ class IncidentsStore:
                 incident_id=record.id,
                 details={"reference": record.reference, "severity": severity, "source": "manual"},
             )
+            notify(
+                session,
+                organisation_id=org,
+                recipients=self._incident_recipients(
+                    session, organisation_id=org, record=record,
+                    actor_member_id=context.membership_id,
+                    roles=("owner", "admin"), include_creator=False,
+                ),
+                category="incidents", event_type="incident_created",
+                title=f"Incident {record.reference} created",
+                message=f"{record.service_name or 'Service'}: {record.title}",
+                incident_id=record.id, service_id=record.service_id,
+                dedupe_key=f"incident:{record.id}:created",
+            )
         return record
 
     def create_incident_from_event(
@@ -777,6 +816,20 @@ class IncidentsStore:
                     "source": "monitoring",
                 },
             )
+            notify(
+                session,
+                organisation_id=org,
+                recipients=self._incident_recipients(
+                    session, organisation_id=org, record=record,
+                    actor_member_id=context.membership_id,
+                    roles=("owner", "admin"), include_assignee=False, include_creator=False,
+                ),
+                category="incidents", event_type="incident_created",
+                title=f"Incident {record.reference} created",
+                message=f"{service['name']}: {record.title}",
+                incident_id=record.id, service_id=record.service_id,
+                dedupe_key=f"incident:{record.id}:created",
+            )
         return record, True
 
     @staticmethod
@@ -873,6 +926,19 @@ class IncidentsStore:
                     "to_severity": mapped,
                 },
             )
+            notify(
+                session,
+                organisation_id=organisation_id,
+                recipients=self._incident_recipients(
+                    session, organisation_id=organisation_id, record=incident,
+                    actor_member_id=actor_member_id, roles=("owner", "admin"),
+                ),
+                category="incidents", event_type="severity_escalated",
+                title=f"Incident {incident.reference} severity {incident.severity} -> {mapped}",
+                message=incident.title,
+                incident_id=incident.id, service_id=incident.service_id,
+                dedupe_key=f"incident:{incident.id}:severity:{incident.severity}->{mapped}:{event_id}",
+            )
 
     # ---------------------------------------------------------- lifecycle
     def _transition(
@@ -916,6 +982,16 @@ class IncidentsStore:
                 session, organisation_id=org, actor_member_id=actor,
                 action="incident.acknowledged", incident_id=record.id,
                 details={"reference": record.reference, "from_status": record.status},
+            )
+            notify(
+                session, organisation_id=org,
+                recipients=self._incident_recipients(
+                    session, organisation_id=org, record=record, actor_member_id=actor,
+                ),
+                category="incidents", event_type="incident_acknowledged",
+                title=f"Incident {record.reference} acknowledged",
+                message=record.title, incident_id=record.id, service_id=record.service_id,
+                dedupe_key=f"incident:{record.id}:acknowledged:{record.updated_at.isoformat()}",
             )
 
         return self._transition(
@@ -985,6 +1061,16 @@ class IncidentsStore:
                 action="incident.resolved", incident_id=record.id,
                 details={"reference": record.reference, "from_status": record.status},
             )
+            notify(
+                session, organisation_id=org,
+                recipients=self._incident_recipients(
+                    session, organisation_id=org, record=record, actor_member_id=actor,
+                ),
+                category="incidents", event_type="incident_resolved",
+                title=f"Incident {record.reference} resolved",
+                message=cleaned, incident_id=record.id, service_id=record.service_id,
+                dedupe_key=f"incident:{record.id}:resolved:{record.updated_at.isoformat()}",
+            )
 
         return self._transition(
             account_id=account_id, organisation_id=organisation_id, incident_id=incident_id,
@@ -1022,6 +1108,16 @@ class IncidentsStore:
                 action="incident.reopened", incident_id=record.id,
                 details={"reference": record.reference},
             )
+            notify(
+                session, organisation_id=org,
+                recipients=self._incident_recipients(
+                    session, organisation_id=org, record=record, actor_member_id=actor,
+                ),
+                category="incidents", event_type="incident_reopened",
+                title=f"Incident {record.reference} reopened",
+                message=record.title, incident_id=record.id, service_id=record.service_id,
+                dedupe_key=f"incident:{record.id}:reopened:{record.updated_at.isoformat()}",
+            )
 
         return self._transition(
             account_id=account_id, organisation_id=organisation_id, incident_id=incident_id,
@@ -1048,6 +1144,16 @@ class IncidentsStore:
                 session, organisation_id=org, actor_member_id=actor,
                 action="incident.closed", incident_id=record.id,
                 details={"reference": record.reference},
+            )
+            notify(
+                session, organisation_id=org,
+                recipients=self._incident_recipients(
+                    session, organisation_id=org, record=record, actor_member_id=actor,
+                ),
+                category="incidents", event_type="incident_closed",
+                title=f"Incident {record.reference} closed",
+                message=record.title, incident_id=record.id, service_id=record.service_id,
+                dedupe_key=f"incident:{record.id}:closed:{record.updated_at.isoformat()}",
             )
 
         return self._transition(
@@ -1097,6 +1203,18 @@ class IncidentsStore:
                     else None,
                 },
             )
+            if assignee_member_id is not None and assignee_member_id != record.assignee_member_id:
+                notify(
+                    session, organisation_id=org,
+                    recipients=resolve_recipients(
+                        session, organisation_id=org,
+                        member_ids=[assignee_member_id], exclude_member_id=actor,
+                    ),
+                    category="assignments", event_type="incident_assigned",
+                    title=f"Incident {record.reference} assigned to you",
+                    message=record.title, incident_id=record.id, service_id=record.service_id,
+                    dedupe_key=f"incident:{record.id}:assigned:{assignee_member_id}:{record.updated_at.isoformat()}",
+                )
 
         return self._transition(
             account_id=account_id, organisation_id=organisation_id, incident_id=incident_id,
@@ -1131,6 +1249,18 @@ class IncidentsStore:
                     "to_severity": severity,
                 },
             )
+            if SEVERITY_RANK[severity] > SEVERITY_RANK[record.severity]:
+                notify(
+                    session, organisation_id=org,
+                    recipients=self._incident_recipients(
+                        session, organisation_id=org, record=record, actor_member_id=actor,
+                        roles=("owner", "admin"),
+                    ),
+                    category="incidents", event_type="severity_escalated",
+                    title=f"Incident {record.reference} severity {record.severity} -> {severity}",
+                    message=record.title, incident_id=record.id, service_id=record.service_id,
+                    dedupe_key=f"incident:{record.id}:severity:{record.severity}->{severity}:{record.updated_at.isoformat()}",
+                )
 
         return self._transition(
             account_id=account_id, organisation_id=organisation_id, incident_id=incident_id,

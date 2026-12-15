@@ -138,4 +138,86 @@ def incidents_access(
     )
 
 
+class NotificationsAccessResponse(BaseModel):
+    organisation_id: str
+    name: str
+    slug: str
+    role: str
+    permissions: list[str]
+
+
+@router.get(
+    "/organisations/{organisation_id}/notifications/access",
+    response_model=NotificationsAccessResponse,
+)
+def notifications_access(
+    organisation_id: UUID,
+    principal: RequiredPrincipalDep,
+    tenant_store: TenantStoreDep,
+    response: Response,
+) -> NotificationsAccessResponse:
+    """Return the validated tenant's notifications access metadata only."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        access = tenant_store.get_notifications_access(
+            account_id=principal.account_id,
+            organisation_id=organisation_id,
+        )
+    except SQLAlchemyError:
+        logger.warning("notifications_access_lookup_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "TENANT_UNAVAILABLE"},
+        ) from None
+
+    return NotificationsAccessResponse(
+        organisation_id=str(access.organisation_id),
+        name=access.name,
+        slug=access.slug,
+        role=access.role,
+        permissions=list(access.permissions),
+    )
+
+
+class ReportsAccessResponse(BaseModel):
+    organisation_id: str
+    name: str
+    slug: str
+    role: str
+    permissions: list[str]
+
+
+@router.get(
+    "/organisations/{organisation_id}/reports/access",
+    response_model=ReportsAccessResponse,
+)
+def reports_access(
+    organisation_id: UUID,
+    principal: RequiredPrincipalDep,
+    tenant_store: TenantStoreDep,
+    response: Response,
+) -> ReportsAccessResponse:
+    """Return the validated tenant's reports access metadata only."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        access = tenant_store.get_reports_access(
+            account_id=principal.account_id,
+            organisation_id=organisation_id,
+        )
+    except SQLAlchemyError:
+        logger.warning("reports_access_lookup_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "TENANT_UNAVAILABLE"},
+        ) from None
+
+    return ReportsAccessResponse(
+        organisation_id=str(access.organisation_id),
+        name=access.name,
+        slug=access.slug,
+        role=access.role,
+        permissions=list(access.permissions),
+    )
+
+
 __all__ = ["router"]

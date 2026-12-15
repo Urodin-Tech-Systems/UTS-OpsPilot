@@ -94,6 +94,15 @@ class Settings(BaseSettings):
     session_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     public_web_origin: str = "http://localhost:3000"
     trusted_origins: str | None = None
+    # Optional outbound email (MVP 2C). In-app notifications are always
+    # available; email outbox rows stay skipped_not_configured until an
+    # SMTP host is supplied through the environment. No provider secret
+    # is required by default and none is ever committed.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_from: str | None = None
+    smtp_username: str | None = None
+    smtp_password: str | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def validate_auth_configuration(self) -> "Settings":

@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .authz import TenantAuthorizationError, authorize_organisation
 from .db import set_tenant_context
+from .notifications_store import notify, resolve_recipients
 from .request_context import current_request_id
 
 STALE_THRESHOLD = timedelta(minutes=30)
@@ -85,6 +86,23 @@ def _apply_monitoring_incident(
         .mappings()
         .first()
     )
+    active_assignee = None
+    active_creator = None
+    if active is not None:
+        extra = (
+            session.execute(
+                text(
+                    "SELECT assignee_member_id, creator_member_id FROM incidents "
+                    "WHERE organisation_id=:org AND id=:iid"
+                ),
+                {"org": org, "iid": str(active["id"])},
+            )
+            .mappings()
+            .first()
+        )
+        if extra is not None:
+            active_assignee = extra["assignee_member_id"]
+            active_creator = extra["creator_member_id"]
     if active is not None:
         session.execute(
             text(
@@ -154,6 +172,23 @@ def _apply_monitoring_incident(
                     "event": str(event["id"]),
                 },
             )
+            notify(
+                session,
+                organisation_id=organisation_id,
+                recipients=resolve_recipients(
+                    session,
+                    organisation_id=organisation_id,
+                    roles=("owner", "admin"),
+                    member_ids=[active_assignee, active_creator],
+                ),
+                category="incidents",
+                event_type="severity_escalated",
+                title=f"Incident {active['reference']} severity {active['severity']} -> {mapped}",
+                message=f"{service_name}: monitoring severity escalated",
+                incident_id=active["id"],
+                service_id=service_id,
+                dedupe_key=f"incident:{active['id']}:severity:{active['severity']}->{mapped}:{event['id']}",
+            )
         return
     if event["severity"] == "ok":
         return  # No active incident: a healthy event creates nothing.
@@ -217,6 +252,20 @@ def _apply_monitoring_incident(
                 separators=(",", ":"),
             ),
         },
+    )
+    notify(
+        session,
+        organisation_id=organisation_id,
+        recipients=resolve_recipients(
+            session, organisation_id=organisation_id, roles=("owner", "admin")
+        ),
+        category="incidents",
+        event_type="incident_created",
+        title=f"Incident INC-{int(reference_value):06d} created",
+        message=f"{service_name}: {event['message'] or 'monitoring alert'}",
+        incident_id=incident_id,
+        service_id=service_id,
+        dedupe_key=f"incident:{incident_id}:created",
     )
 
 
@@ -1315,7 +1364,7 @@ class ServicesStore:
             service = (
                 session.execute(
                     text(
-                        "SELECT name, status, primary_site_id FROM services "
+                        "SELECT name, status, primary_site_id, owner_member_id FROM services "
                         "WHERE organisation_id=:org AND id=:sid"
                     ),
                     {"org": str(organisation_id), "sid": str(service_id)},
@@ -1334,6 +1383,23 @@ class ServicesStore:
                 ).first()
                 if linked is None:
                     raise ServicesValidationError("invalid_asset")
+            prev_row = (
+                session.execute(
+                    text(
+                        "SELECT severity, occurred_at FROM monitoring_events "
+                        "WHERE organisation_id=:org AND service_id=:sid "
+                        "ORDER BY occurred_at DESC, received_at DESC, id DESC LIMIT 1"
+                    ),
+                    {"org": str(organisation_id), "sid": str(service_id)},
+                )
+                .mappings()
+                .first()
+            )
+            prev_health = derive_health(
+                last_severity=prev_row["severity"] if prev_row else None,
+                last_occurred_at=prev_row["occurred_at"] if prev_row else None,
+                now=now,
+            )
             row = (
                 session.execute(
                     text(
@@ -1387,6 +1453,36 @@ class ServicesStore:
                     service_site_id=service["primary_site_id"],
                     event=row,
                 )
+                # MVP 2C: notify only on significant derived-health transitions
+                # (never on stale/unknown churn or routine healthy events).
+                new_health = derive_health(
+                    last_severity=severity, last_occurred_at=occurred, now=now
+                )
+                significant = (
+                    new_health in ("healthy", "degraded", "unavailable")
+                    and prev_health != new_health
+                    and (
+                        prev_health in ("healthy", "degraded", "unavailable")
+                        or new_health in ("degraded", "unavailable")
+                    )
+                )
+                if significant:
+                    notify(
+                        session,
+                        organisation_id=organisation_id,
+                        recipients=resolve_recipients(
+                            session,
+                            organisation_id=organisation_id,
+                            roles=("owner", "admin"),
+                            member_ids=[service["owner_member_id"]],
+                        ),
+                        category="health",
+                        event_type="health_changed",
+                        title=f"Service {service['name']} health {prev_health} -> {new_health}",
+                        message=f"Derived health changed from {prev_health} to {new_health}.",
+                        service_id=service_id,
+                        dedupe_key=f"service:{service_id}:health:{prev_health}->{new_health}:{row['id']}",
+                    )
         event = MonitoringEventRecord(
             id=row["id"],
             organisation_id=row["organisation_id"],
