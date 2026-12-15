@@ -11,9 +11,12 @@ import structlog
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.exc import SQLAlchemyError
 
+from .audit_store import AuditStore
 from .auth_store import AuthStore
 from .config import Settings, get_settings
 from .db import get_auth_session_factory, get_session_factory
+from .inventory_store import InventoryStore
+from .members_store import MembersStore
 from .oidc import OidcConfigurationError, OidcProvider
 from .security import (
     decode_session_token,
@@ -22,7 +25,9 @@ from .security import (
     is_trusted_origin,
     verify_csrf_token,
 )
+from .tenant_routing import get_tenant_resolver
 from .tenant_store import TenantStore
+from .transfers_store import TransfersStore
 
 logger = structlog.get_logger(__name__)
 
@@ -44,7 +49,33 @@ def get_auth_store() -> AuthStore:
 
 
 def get_tenant_store() -> TenantStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return TenantStore(tenant_resolver=get_tenant_resolver())
     return TenantStore(get_session_factory())
+
+
+def get_inventory_store() -> InventoryStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return InventoryStore(tenant_resolver=get_tenant_resolver())
+    return InventoryStore(get_session_factory())
+
+
+def get_members_store() -> MembersStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return MembersStore(tenant_resolver=get_tenant_resolver())
+    return MembersStore(get_session_factory())
+
+
+def get_transfers_store() -> TransfersStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return TransfersStore(tenant_resolver=get_tenant_resolver())
+    return TransfersStore(get_session_factory())
+
+
+def get_audit_store() -> AuditStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return AuditStore(tenant_resolver=get_tenant_resolver())
+    return AuditStore(get_session_factory())
 
 
 def get_oidc_provider(request: Request) -> OidcProvider:
@@ -145,6 +176,8 @@ def require_csrf(
 __all__ = [
     "AuthStore",
     "AuthStoreDep",
+    "AuditStore",
+    "InventoryStore",
     "OidcConfigurationError",
     "OidcProviderDep",
     "OptionalPrincipalDep",
@@ -153,6 +186,7 @@ __all__ = [
     "SettingsDep",
     "TenantStoreDep",
     "get_auth_store",
+    "get_inventory_store",
     "get_oidc_provider",
     "get_optional_principal",
     "get_tenant_store",

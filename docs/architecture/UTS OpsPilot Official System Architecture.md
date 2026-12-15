@@ -160,7 +160,7 @@ The initial product will not:
 
 - Collect patient-level clinical information.
 
-- Connect to EGPAF production systems or use confidential operational data.
+- Connect to any employer, client or third-party production systems, or use confidential operational data.
 
 - Attempt to become a full enterprise ERP or accounting platform.
 # **4. Commercial Strategy and Monetization Architecture**
@@ -1714,7 +1714,7 @@ Never use:
 
 - Unauthorized infrastructure scans.
 
-UTS OpsPilot must be developed independently of employer production systems.
+UTS OpsPilot must be developed independently of employer or client production systems.
 # **13. Testing and Quality Assurance**
 ## **13.1 Testing levels**
 

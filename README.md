@@ -1,38 +1,437 @@
 # UTS OpsPilot
 
-UTS OpsPilot is an early-stage IT operations and infrastructure management platform. The repository includes a Next.js web application, a FastAPI API with liveness/readiness endpoints, a local PostgreSQL Compose service, and versioned SQL migrations for the tenant domain. Release 0.2A adds a provider-neutral OIDC Authorization Code + PKCE login foundation with PostgreSQL-backed opaque sessions and tenant-scoped authorisation checks; OIDC login remains disabled until an issuer and client are configured. Operational data features such as infrastructure inventory and remediation are not implemented yet, and no production identity provider is configured.
+[![CI](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/workflows/ci.yml/badge.svg?branch=release%2F0.2a-verification)](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/workflows/ci.yml)
 
-## Intended technology stack
+**A multi-tenant IT operations and infrastructure management platform, built as a security-first modular monolith.**
 
-- Web application: Next.js and TypeScript
-- API: Python and FastAPI
-- Database: PostgreSQL
-- Local database container: Docker Compose
-- Optional components described in project instructions: PostGIS, pgvector, Redis, and Ollama
+UTS OpsPilot is an actively developed engineering project from [Urodin Tech Systems](https://github.com/Urodin-Tech-Systems). It brings a Next.js operations workspace, a FastAPI application boundary and PostgreSQL-backed tenant isolation into one runnable foundation. The current milestone focuses on the parts that every later operations capability depends on: identity, sessions, authorisation, tenant context, auditability, organisation member administration and a first organisation-scoped inventory domain.
 
-The web application, API health endpoints, PostgreSQL development service, and authentication/session foundation are present. See [Local setup](docs/setup/README.md) for install, run, lint, and typecheck commands and current limitations.
+> **Release status: Release 0.2A is NOT READY.**
+> The identity/session and Inventory Core slices are implemented and CI-verified on `release/0.2a-verification` (PR #1, draft), but this is **not** a production release, security approval or QA acceptance. Independent Security, Database, Backend/API and QA reviews remain open, no production identity provider or hosting is selected, and the Platform Control Plane is deferred. See the [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
 
-**Release 0.2A remains NOT READY.** The identity/session slice is
-non-production implementation evidence, not a release or security approval. See
-the [gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
+## Why I built this
 
-## Setup
+Small IT teams usually know roughly what equipment they own, but struggle to
+answer three questions with confidence: *who in which organisation is allowed
+to see and change this record, who is accountable for this asset right now,
+and what exactly happened to it?* Spreadsheets and shared drives answer none
+of those reliably, and they make tenant boundaries a matter of convention
+rather than enforcement.
 
-See [Local setup](docs/setup/README.md) for the current repository status, configuration, and available setup commands.
+OpsPilot is my attempt to build that foundation properly and show the
+working: a multi-tenant operations workspace where the organisation acts as
+a hard server-side boundary, membership and roles are administered by the
+organisation itself, asset custody changes go through an explicit transfer
+record instead of an untracked edit, and every mutation leaves an audit
+event you can filter, summarise and export. It is aimed at the kind of
+internal IT / infrastructure team (or the managed-service provider serving
+several of them) that needs that accountability before any monitoring or
+automation is worth trusting. Monitoring and incident workflows are
+deliberately deferred to P1 — the MVP proves identity, tenancy, inventory,
+accountability and audit first.
+
+## What this project demonstrates
+
+- A server-enforced multi-tenant trust boundary rather than client-side tenant selection.
+- OIDC Authorization Code + PKCE with strict discovery, state, nonce, signature and browser-binding validation.
+- PostgreSQL row-level security used as defence in depth alongside explicit FastAPI authorisation.
+- An organisation-scoped Inventory Core domain with permissions, archive/restore lifecycle rules and concurrency protection.
+- A frontend-to-API same-origin boundary that avoids exposing identity or provider tokens to browser JavaScript.
+- Repeatable engineering evidence: migrations, API/contract tests, disposable-PostgreSQL integration suites, Playwright browser tests and GitHub Actions.
+- Explicit release gates instead of presenting unapproved work as production-ready.
+
+## Product context
+
+The long-term product direction is a multi-tenant platform for managing infrastructure and IT operations, including future inventory, monitoring, incident and AI-assisted workflows. The repository currently implements the **foundation and first operational slice**, not the full product.
+
+| Area | Current state |
+|---|---|
+| Web application | Next.js 15 and React 19 workspace with session-aware UI, health feedback and an organisation inventory experience. |
+| API | FastAPI modular monolith with versioned `/api/v1` routes, typed request/response models and structured errors. |
+| Identity | Provider-neutral OIDC Authorization Code + PKCE login foundation. Login stays disabled until issuer and client settings are supplied. |
+| Sessions | Opaque 256-bit PostgreSQL-backed sessions, digest-only storage, idle/absolute expiry, rotation, revocation, CSRF and exact Origin checks. |
+| Tenancy | Server-derived tenant context, named permissions and PostgreSQL row-level security. A documented GUC residual remains non-production only. |
+| Inventory Core | Organisation-scoped sites and assets with archive/restore, bounded pagination, permission checks and audit events. |
+| Member administration (P0.3) | Organisation profile and membership management on the server: list members, invite (creates an `invited`, unlinked membership; no email is sent and acceptance is not implied), change roles, suspend/reactivate and remove members. Admins manage only member/viewer accounts, nobody can modify their own membership through the API, and the last active owner cannot be demoted, suspended or removed. Every mutation writes its audit row in the same transaction. |
+| Asset accountability and transfers (P0.4) | Each asset can carry a custodian — an active member of the same organisation — and custody or site changes move through a controlled transfer lifecycle: initiate, then complete or cancel. Only one transfer per asset may be pending at a time; completion re-validates the destination and applies the asset update, the transfer record and its audit event in one transaction. Requires `inventory.manage`; viewers see the recorded history read-only. |
+| Audit viewer, dashboard and CSV export (P0.5) | Owners and admins (`audit.read`) can browse the organisation's recorded audit events — member administration, inventory changes and asset transfers — with action/resource/actor/date filters, bounded pagination, a summary dashboard (totals, last-24h/7d/30d counts, breakdowns by action, resource type and actor), and a CSV export capped at 1,000 rows. Records are read-only and tenant-scoped server-side under the existing forced-RLS `audit_events` table; sensitive detail keys are stripped and CSV cells are neutralised against spreadsheet formula injection. |
+| Platform Control Plane | **Deferred / not implemented.** No platform schema, route, permission or test exists. |
+| Monitoring, incident response, AI operations | **Deferred.** These are product-direction items, not implemented features in this repository. |
+
+## Current milestone and roadmap
+
+**Current milestone: Release 0.2A verification** on `release/0.2a-verification`.
+
+| Milestone | Status |
+|---|---|
+| Release 0.1 — application foundation, PostgreSQL, migrations and tenant RLS | Declared complete by the Managing Director at tag `v0.1.0`; the historical independent QA record remains separate. |
+| Release 0.2A — identity/session boundary and Inventory Core | **Implemented and CI-verified; NOT READY.** Independent reviews and operational gates remain open. |
+| Remaining Release 0.2 — Platform Control Plane and remaining product scope | **Deferred.** Architecture exists; implementation is not started. |
+| P0.3 — organisation and member administration | **Implemented and verified locally** on `feat/p0.3-member-administration` (API tests and live-stack browser tests against the demo environment). Committed on that branch; not merged; not a release claim. |
+| P0.4 — asset accountability and transfers | **Implemented and verified locally** on `feat/p0.4-asset-transfers` (API/store tests and live-stack browser tests, including invalid, unauthorized and cross-tenant transfer attempts). Not merged; not a release claim. Monitoring stays deferred to P1. |
+| P0.5 — audit viewer, dashboard and CSV export | **Implemented and verified locally** on `feat/p0.5-audit-viewer` (API/store tests for tenant scoping, `audit.read` permission boundaries, filtering/pagination, CSV formula-injection protection and sensitive-key stripping; live-stack browser tests for owner summary/filter/export and viewer denial). Not merged; not a release claim. |
+| P0.6 — documentation, guided demo and portfolio readiness | **Implemented on `feat/p0.6-demo-documentation`** — guided end-to-end walkthrough, genuine live-stack screenshots, evidence index and documentation refresh. Not merged; not a release claim. |
+| Later — monitoring, incident workflows, integrations and AI-assisted operations | **Design direction only.** No production features or provider commitments. |
+
+The branch is intentionally kept in a verification state: PR #1 remains draft until independent reviewers assess the implementation and the release owner records a go/no-go decision.
+
+## Engineering highlights
+
+### Identity and session security
+
+- OIDC Authorization Code flow with PKCE `S256`.
+- Discovery must advertise `S256`; missing, malformed or non-S256 metadata fails closed.
+- Exact configured issuer, audience, callback and discovery URL; no request-supplied provider URL.
+- Single-use `state` and `nonce`, encrypted PKCE verifier and a browser-binding cookie.
+- ID-token signature, issuer, audience/authorized party, expiry, issued-at and nonce validation.
+- Asymmetric signing algorithms only; JWKS cache with bounded refresh for key rotation.
+
+### Multi-tenant authorisation
+
+- FastAPI is the enforcement point; the browser and Next.js proxy are not security authorities.
+- Tenant context is derived from the verified identity plus an active membership row, never from a request selector.
+- Named permissions such as `inventory.read`, `inventory.write` and `inventory.manage` are checked server-side.
+- PostgreSQL RLS adds defence in depth using transaction-local context.
+- Separate runtime, auth and function-owner database roles reduce standing privilege.
+- The residual custom-GUC risk is explicitly documented and accepted only for non-production implementation.
+
+### Inventory Core
+
+- Organisation-scoped **sites** and **infrastructure assets**.
+- Optional asset-to-site association constrained within the same tenant.
+- Archive/restore instead of hard delete; assets cannot be restored under an archived site.
+- Deterministic row locking protects the asset-write versus site-archive race.
+- Bounded pagination, status/site filters and conflict handling.
+- Audit events for inventory mutations.
+
+### Organisation and member administration (P0.3)
+
+- Server-enforced permission matrix: `members.read`, `members.invite` and `members.manage` are checked after membership validation, before tenant context is set.
+- Admins may invite and manage only `member`/`viewer` accounts and assign only `member`/`viewer` roles; owners may manage any membership except their own through this API, and the last active owner is protected under a row lock.
+- Removal is a terminal `removed` status update (migration `0010`), never a delete, so audit history keeps referencing the membership row.
+- An invitation records an `invited` membership only. Linking a verified sign-in account stays an operator provisioning action; the UI labels such rows "Invited" and "Not linked yet" rather than claiming delivery or acceptance.
+- Each member/organisation mutation writes one audit event in the same transaction, so an audit failure rolls the mutation back.
+- The browser reaches these routes through the same Next.js same-origin proxy allowlist as inventory; proxy unit tests pin the allowed member-administration shapes and reject lookalike paths.
+
+### Asset accountability and transfers (P0.4)
+
+- Assets gained a `custodian_member_id` (migration `0011`), constrained by a composite foreign key to `organisation_members` so a custodian is always a member of the asset's own organisation.
+- A transfer records from/to custodian and site snapshots plus who initiated, completed or cancelled it. Initiation requires `inventory.manage`, an actual change, and no other pending transfer for the asset (enforced by a partial unique index as well as a locked check).
+- Completion locks the asset and transfer, verifies the snapshots still match reality, and re-validates the destination — custodian must still be an active member of the organisation, site must still be active — before applying anything. Asset update, transfer completion and the `asset.transfer.completed` audit event commit together or not at all.
+- Explicit `null` in a transfer request clears the custodian or site; omitting the field keeps the current value. The choices are distinguished server-side rather than by sentinel values.
+- `asset_transfers` has forced row-level security with the same tenant-isolation policy shape as `assets`; the runtime role has no DELETE grant on it.
+- The inventory UI shows each asset's current custodian and its transfer history. Users without `inventory.manage` see the history read-only — no initiate, complete or cancel controls are rendered.
+
+### Audit viewer, dashboard and CSV export (P0.5)
+
+- The viewer reuses the existing append-only `audit_events` table and its forced row-level-security policy — no duplicate audit system and no schema change. Member, inventory and transfer writes already record one audit row per mutation in the same transaction; P0.5 makes that trail readable.
+- Access requires the existing `audit.read` permission (organisation owner/admin). Members and viewers see a denied state with no data, and the server enforces the same check on every events, summary and export request — the browser gate is cosmetic only.
+- Filtering supports action, resource type, resource id, actor, and occurred-from/until timestamps, validated server-side, with bounded pagination (limit 1–100). The summary dashboard reports total events, activity in the last 24 hours / 7 / 30 days, distinct actions, and the most common actions, resource types and actors, all calculated from the validated tenant's rows.
+- CSV export applies the same filters, is capped at 1,000 rows, sends `Cache-Control: no-store` with an attachment disposition, and neutralises cells beginning with `=`, `+`, `-` or `@` (including after leading whitespace) so exported labels cannot become spreadsheet formulas. Credential-like detail keys (`password`, `token`, `session`, `secret`, …) are stripped recursively before data reaches the API or the export.
+- There is deliberately no route to create, edit or delete audit records: the store issues only SELECTs against `audit_events`, and the runtime role never held UPDATE/DELETE grants on it.
+- The browser reaches the audit routes through the same Next.js same-origin proxy allowlist (events/summary/export shapes only); proxy unit tests pin those shapes and reject record-level or lookalike audit paths.
+
+### Delivery engineering
+
+- PostgreSQL 16 with ordered SQL migrations and provisioned roles.
+- Docker Compose for local PostgreSQL; local Nginx HTTPS proxy foundation.
+- Playwright/Chromium browser E2E with a deterministic OIDC stub and synthetic fixtures.
+- GitHub Actions runs separate backend (including PostgreSQL integration), frontend and browser E2E jobs.
+- Backend lint and tests use `uv`; frontend uses locked npm dependencies.
+
+## Architecture overview
+
+```mermaid
+flowchart LR
+  Browser[Browser] -->|HTTPS + host-only session cookie| Web[Next.js 15 web application]
+  Web -->|same-origin /api/v1 proxy| API[FastAPI modular monolith]
+  API --> Identity[OIDC + session + CSRF boundary]
+  API --> Authz[Authorisation + tenant context]
+  Authz --> DB[(PostgreSQL 16<br/>RLS + least-privilege roles)]
+  Identity --> AuthDB[(Auth schema<br/>opaque sessions + one-time OIDC transactions)]
+  API --> Audit[Audit events]
+  Identity -.->|configured issuer only| IdP[External OIDC provider<br/>not selected or deployed]
+```
+
+**Trust boundary:** FastAPI authenticates and authorises every protected request, including direct API calls. The Next.js proxy forwards an explicit allowlist and never injects identity headers. PostgreSQL RLS is a second layer, not a substitute for application authorisation.
+
+More detail:
+
+- [Identity and access architecture](docs/architecture/identity-access-architecture.md)
+- [Modular monolith ADR](docs/architecture/ADR-001-modular-monolith.md)
+- [Verified tenant context and RBAC ADR](docs/architecture/ADR-002-verified-tenant-context-and-rbac.md)
+- [Identity provider and session boundary ADR](docs/architecture/ADR-005-identity-provider-and-session-boundary.md)
+- [Release 0.2A architecture closure](docs/architecture/RELEASE-0.2A-ARCHITECTURE-CLOSURE.md)
+
+## Security and engineering principles
+
+- **Server-side authority.** The browser is untrusted; no tenant, role or identity decision is accepted from client input.
+- **Fail closed.** Missing configuration, invalid discovery metadata, invalid sessions, replayed state and authorisation errors deny access.
+- **Least privilege.** Runtime database roles cannot read auth tables directly or assume function-owner privileges.
+- **No token exposure.** Provider tokens and raw session values are never returned to browser JavaScript or written to logs.
+- **Synthetic data only.** Local demos, fixtures and screenshots use reserved domains and made-up organisations.
+- **Human-controlled operations.** Autonomous production remediation is explicitly out of scope.
+- **Migrations and tests are part of the product.** Schema, roles, policies and negative security cases are reviewed and exercised.
+- **Evidence before claims.** A green check is evidence for a specific commit and scope, not release approval.
+
+The current residual tenant-GUC risk and its non-production scope are recorded in [SEC-001](docs/security/SEC-001-tenant-guc-residual-risk.md). The independent-review package is in [SECURITY-REVIEW-PACKAGE-R0.2A.md](docs/security/SECURITY-REVIEW-PACKAGE-R0.2A.md).
+
+## Screenshots
+
+The images below are genuine captures from the local Playwright/Chromium stack using synthetic `E2E` fixtures. They contain no customer, patient or production data.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/quality/evidence/s3.4/inventory-sites-desktop.png" alt="Inventory sites view with synthetic data">
+      <br><em>Inventory sites: permission-aware workspace with archive/restore.</em>
+    </td>
+    <td width="50%">
+      <img src="docs/quality/evidence/s3.4/inventory-assets-desktop.png" alt="Inventory assets view with synthetic data">
+      <br><em>Inventory assets: tenant-scoped records and lifecycle actions.</em>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/quality/evidence/s3.4/inventory-site-form-desktop.png" alt="Inventory site form with synthetic data">
+      <br><em>Validated site form with synthetic input.</em>
+    </td>
+    <td width="50%">
+      <img src="docs/quality/evidence/s3.4/inventory-access-denied.png" alt="Access denied state for inventory">
+      <br><em>Denied state without protected data.</em>
+    </td>
+    <td width="50%">
+      <img src="docs/quality/evidence/s3.4/audit-viewer-desktop.png" alt="Audit trail viewer with summary dashboard and recorded events">
+      <br><em>Audit trail (P0.5): summary dashboard, filters and recorded member/transfer events; synthetic demo data.</em>
+    </td>
+  </tr>
+</table>
+
+Additional reviewed screenshots, including mobile accessibility evidence, are under [`docs/quality/evidence/s3.4/`](docs/quality/evidence/s3.4/). These captures are implementation evidence, not independent QA acceptance.
+
+### Guided-demo screenshots (P0.6)
+
+Captured from the running demo stack (synthetic `UTS Demo Organisation`) for
+the [guided walkthrough](docs/demo/GUIDED-DEMO.md):
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/quality/evidence/p0.6/members-workspace.png" alt="Organisation members workspace with synthetic demo members">
+      <br><em>Members: roles, statuses and an invited (unlinked) membership.</em>
+    </td>
+    <td width="50%">
+      <img src="docs/quality/evidence/p0.6/asset-transfers.png" alt="Asset transfer panel open with completed transfer history">
+      <br><em>Transfers: initiate form above completed custody history.</em>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/quality/evidence/p0.6/audit-dashboard.png" alt="Audit activity summary dashboard">
+      <br><em>Audit dashboard: totals and breakdowns from recorded events.</em>
+    </td>
+    <td width="50%">
+      <img src="docs/quality/evidence/p0.6/audit-filtered.png" alt="Audit events filtered to member.updated">
+      <br><em>Audit filtered to <code>member.updated</code>; export uses the same filters.</em>
+    </td>
+  </tr>
+</table>
+
+## Testing and CI evidence
+
+The repository uses layered checks rather than a single green build:
+
+| Layer | What it covers |
+|---|---|
+| Backend lint | Ruff over API code and tests. |
+| Default backend suite | OIDC, sessions, CSRF/Origin, authorisation, health, inventory contracts and project configuration checks. Opt-in database suites are skipped in this mode. |
+| PostgreSQL integration | Identity/session, tenant RLS and Inventory Core store tests against disposable PostgreSQL 16; CI fails if these suites are skipped. |
+| Frontend checks | ESLint, TypeScript and production Next.js build. |
+| Browser E2E | Playwright/Chromium with a deterministic OIDC stub, synthetic fixtures, session/CSRF/tenant cases, inventory flows, denied states, mobile accessibility and database-outage recovery. |
+
+Recorded local evidence on 2026-12-08:
+
+| Check | Result |
+|---|---|
+| `uv run pytest -q` | **143 passed, 45 skipped** (skips are the opt-in database suites) |
+| Targeted auth/contract suite | **89 passed** |
+| `RUN_IDENTITY_DATABASE_INTEGRATION=1` identity suite | **34 passed** against disposable PostgreSQL 16 |
+| `uv run ruff check apps/api tests` | **All checks passed** |
+
+P0.3 local evidence on 2026-12-13 (feature branch, live demo stack):
+
+| Check | Result |
+|---|---|
+| `uv run --extra dev pytest apps/api/tests -q` | **214 passed** (includes `test_members.py` member/organisation, permission-boundary, self-management, last-owner and cross-tenant cases) |
+| `uv run --extra dev ruff check apps/api tests` | **All checks passed** |
+| Frontend `typecheck`, `lint`, `test:unit` | **Typecheck and lint clean; 29 unit tests passed** (including proxy allowlist tests for the member-administration paths) |
+| Live demo-stack Playwright (`members.spec.ts`, `demo.spec.ts`) | **3 passed**: owner lists members, changes a role member to viewer and back, invites a new member; viewer without `members.read` sees the denied state; the P0.1 demo inventory flow still passes |
+
+P0.4 local evidence on 2026-12-13 (feature branch, live demo stack; migration `0011` applied to the demo database and RLS verified on `asset_transfers`):
+
+| Check | Result |
+|---|---|
+| `uv run --extra dev pytest apps/api/tests -q` | **235 passed** (includes 21 new cases in `test_transfers.py`: API contracts plus store-level lifecycle, stale-snapshot, destination re-validation, permission and cross-tenant denial cases) |
+| Ruff on the API package and tests | **All checks passed** |
+| Frontend `typecheck`, `lint`, `test:unit` | **Typecheck and lint clean; 36 unit tests passed** (including proxy allowlist tests for the transfer paths, rejecting bare transfer IDs and lookalike actions) |
+| Live demo-stack Playwright (`transfers.spec.ts`) | **2 passed**: owner initiates a custody transfer to another member and completes it (custodian label and completed-by audit trail update); viewer sees history read-only with no manage controls |
+| Regression re-run (`members.spec.ts`, `demo.spec.ts`) | **3 passed** against the same live stack |
+
+P0.5 local evidence on 2026-12-13 (feature branch, live demo stack; no schema change — the viewer reads the existing forced-RLS `audit_events` table):
+
+| Check | Result |
+|---|---|
+| `uv run --extra dev pytest apps/api/tests -q` | **258 passed** (includes 23 new cases in `test_audit.py`: API contracts, CSV formula-injection and sensitive-key stripping, store-level tenant scoping, `audit.read` owner/admin boundary, filtering/pagination, cross-tenant denial and empty-dataset cases) |
+| Ruff on the API package and tests | **All checks passed** |
+| Frontend `typecheck`, `lint`, `test:unit` | **Typecheck and lint clean; 45 unit tests passed** (including 9 new proxy allowlist tests for the audit events/summary/export shapes, rejecting record-level and lookalike audit paths) |
+| Live demo-stack Playwright (`audit.spec.ts`) | **2 passed**: owner generates member-activity events through the members UI, then sees the summary dashboard, filters to `member.updated`, and downloads `opspilot-audit-export.csv` with the expected header and no formula-leading cells; viewer without `audit.read` sees the denied state with no events or export button |
+| Regression re-run (`members.spec.ts`, `demo.spec.ts`, `transfers.spec.ts`, run sequentially against the same live stack) | **5 passed** (P0.1 demo inventory flow, P0.3 member administration, P0.4 asset transfers) |
+
+P0.6 documentation evidence on 2026-12-13 (feature branch, live demo stack; docs and one demo E2E re-runnability fix, no product code changes):
+
+| Check | Result |
+|---|---|
+| `bash scripts/demo/demo.sh health` | **All checks OK** — Keycloak discovery, Nginx health, API ready via Nginx, web home |
+| Live demo-stack Playwright, run sequentially (`demo.spec.ts`, `members.spec.ts`, `transfers.spec.ts`, `audit.spec.ts`) | **7 passed** — P0.1 demo login/inventory, P0.3 member role round-trip + invite + viewer denial, P0.4 transfer initiate/complete + viewer read-only, P0.5 audit summary/filter/CSV + viewer denial. The members invite now uses a per-run synthetic identity so the spec is re-runnable against the persistent demo database (previously the fixed invitee collided with the prior run's row, HTTP 409). |
+| Documentation link/path check | **85 relative links/images checked across README and the updated docs; all resolve** |
+| Screenshots | Genuine captures from the live stack under `docs/quality/evidence/p0.6/` (inventory, members, transfers, audit dashboard, audit filtered); no mockups, no secrets, synthetic data only |
+
+CI evidence:
+
+- GitHub Actions run [`48067488238`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48067488238) on `b0b091a`: Backend, Frontend and Browser E2E jobs all **success**.
+- GitHub Actions run [`48066871011`](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/48066871011) on `52cb553`: Backend, Frontend and Browser E2E jobs all **success**.
+- The documented browser suite at `3860273` ran **43 Playwright tests** (29 auth/tenant + 14 inventory), including `E2E-ERROR-002` database-outage recovery.
+
+CI is necessary but not sufficient. The current gate status, exact evidence and remaining approvals are tracked in the [gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md) and [QA-001](docs/quality/QA-001-test-strategy.md).
+
+## Project structure
+
+```text
+apps/
+  api/                 FastAPI application, auth/session boundary, authorisation and inventory services
+  web/                 Next.js application, same-origin API proxy, inventory UI, Playwright E2E
+infra/
+  db/                  Ordered migrations, role provisioning, runbooks and database documentation
+  nginx/               Local HTTPS reverse-proxy foundation
+docs/
+  architecture/        ADRs, identity/access design, tenant model and platform-control-plane design
+  security/            Security review package and documented residual risks
+  quality/             Test strategy, route register, gate reconciliation and reviewed screenshots
+  product/             MVP scope, implementation plan and Inventory Core design
+  operations/          CI, operational readiness and administrator runbooks
+scripts/
+  e2e/                 Disposable local browser-E2E stack
+  proxy/               Local Nginx/certificate helpers
+tests/
+  e2e/                 Deterministic OIDC stub and synthetic fixtures
+  test_*_database.py   Opt-in PostgreSQL integration suites
+```
+
+## Local development
+
+Full instructions are in [Local setup](docs/setup/README.md). The short path is:
+
+### Prerequisites
+
+- Python 3.11 or later.
+- Node.js and npm (Node.js 20+ recommended; the repository does not pin a Node version).
+- Docker Compose for local PostgreSQL.
+
+### 1. Configure the environment
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Replace the local database password placeholders in `.env` with distinct random values. Never commit `.env`; it is ignored by Git.
+
+### 2. Start PostgreSQL and apply migrations
+
+```powershell
+docker compose up -d db
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0001_organisation_members.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0002_runtime_role_privileges.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0003_identity_session_foundation.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0004_oidc_transaction_store.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0005_inventory_core.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0006_oidc_browser_binding.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0007_oidc_transaction_retention.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0008_revoke_tenant_runtime_delete.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0009_oidc_transaction_prune_skip_locked.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0010_member_removed_status.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0011_asset_transfers.sql
+```
+
+The API must connect with `opspilot_app` and `opspilot_auth_login`, never the migration/admin role. See [database setup](infra/db/README.md).
+
+### 3. Run the API
+
+```powershell
+uv sync --locked --extra dev
+uv run uvicorn opspilot_api.main:app --app-dir apps/api --reload
+```
+
+Health and API documentation:
+
+- `GET http://localhost:8000/api/v1/health/live`
+- `GET http://localhost:8000/api/v1/health/ready`
+- `http://localhost:8000/docs`
+
+OIDC login remains disabled until `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_CALLBACK_URL` are configured. No real provider is included or selected.
+
+### 4. Run the web application
+
+```powershell
+Set-Location apps/web
+npm ci
+Copy-Item .env.example .env.local
+npm run dev
+```
+
+The web application calls FastAPI through its same-origin `/api/v1` proxy. No provider or session tokens are exposed to browser JavaScript.
+
+### 5. Run checks
+
+```powershell
+uv run ruff check apps/api tests
+uv run pytest -q
+```
+
+Opt-in database suites and browser E2E commands are documented in [Local setup](docs/setup/README.md), [CI](docs/operations/CI.md) and [Command catalogue](docs/setup/COMMAND-CATALOGUE.md).
 
 ## Documentation
 
-- [Documentation index and conventions](docs/README.md)
+Start here:
+
+- [Documentation index](docs/README.md)
+- [Guided demo walkthrough](docs/demo/GUIDED-DEMO.md) — the 15-minute end-to-end tour
+- [Evidence index](docs/quality/EVIDENCE-INDEX.md) — milestones, tests, screenshots and status in one place
+- [Local setup](docs/setup/README.md)
 - [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md)
-- [Command catalogue](docs/setup/COMMAND-CATALOGUE.md)
-- [CI guide](docs/operations/CI.md)
-- [Browser E2E plan](docs/quality/BROWSER-E2E-PLAN.md)
+- [QA test strategy](docs/quality/QA-001-test-strategy.md)
+- [Route-to-permission register](docs/quality/ROUTE-PERMISSION-REGISTER.md)
+- [Security review package](docs/security/SECURITY-REVIEW-PACKAGE-R0.2A.md)
 - [Inventory Core design](docs/product/INVENTORY-CORE-DESIGN.md)
-- [Sprint 3 plan](docs/product/SPRINT-3-PLAN.md)
+- [Release 0.2 implementation plan](docs/product/RELEASE-0.2-IMPLEMENTATION-PLAN.md)
+- [Platform Control Plane architecture](docs/architecture/platform-control-plane-architecture.md) — design only, not implemented
+- [Long-range system architecture](docs/architecture/UTS%20OpsPilot%20Official%20System%20Architecture.md) — product direction, not current implementation status
+
+## Public repository and data handling
+
+- `.env` is git-ignored; `.env.example` contains placeholders only.
+- Test fixtures use reserved `.invalid` email addresses and synthetic organisations.
+- CI uses disposable, job-local database credentials for ephemeral runners; these are test values, not production secrets.
+- Screenshots and browser evidence use synthetic data.
+- No private keys, cloud access tokens or real provider credentials are tracked.
+- Do not open issues containing secrets, customer data or vulnerability details. Report security concerns privately to the repository owner.
+
+## Licensing
+
+No `LICENSE` file has been selected or approved for this repository. Public visibility does not grant permission to copy, redistribute or use the project outside applicable copyright law. The licensing position is a pending owner decision; a licence should be chosen deliberately before external contribution or reuse is invited.
 
 ## Project guidance
 
 - [Project instructions](AGENTS.md)
-- [System architecture](docs/architecture/UTS%20OpsPilot%20Official%20System%20Architecture.md)
+- [Long-range system architecture](docs/architecture/UTS%20OpsPilot%20Official%20System%20Architecture.md)
 
 Use synthetic data only for local demonstrations. Do not put credentials in source control.

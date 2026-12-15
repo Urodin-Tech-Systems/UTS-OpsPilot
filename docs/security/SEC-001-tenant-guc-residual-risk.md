@@ -3,7 +3,7 @@
 - **Status:** Accepted residual risk for Release 0.2A non-production implementation. The Managing Director explicitly accepted the documented risk; tighter database-layer binding will be revisited only if enterprise compliance requires it.
 - **Date:** 2026-11-27
 - **Acceptance date:** 2026-11-29
-- **Scope:** PostgreSQL row level security (RLS) tenant context in migrations `0001`, `0002`, and `0003`.
+- **Scope:** PostgreSQL row level security (RLS) tenant context in migrations `0001`, `0002`, and `0003` (the scope explicitly accepted by the Managing Director on 2026-11-29). Migration `0005` (Inventory Core) additionally puts `sites` and `assets` under the same forgeable-GUC policies with `SELECT, INSERT, UPDATE` grants to `opspilot_app` (no `DELETE`); migration `0008` later revoked the `DELETE` grant on `organisations`/`organisation_members` left by `0002`. The `0005` extension is recorded here explicitly so the independent Security/Database reviewers (gates G-13/G-14) disposition it; this document does **not** claim a separate MD acceptance for `0005`, and none is recorded (DB-CL-03).
 - **Related:** [ADR-002](../architecture/ADR-002-verified-tenant-context-and-rbac.md), [ADR-005](../architecture/ADR-005-identity-provider-and-session-boundary.md), [Identity and access architecture](../architecture/identity-access-architecture.md), [Release 0.2A architecture closure](../architecture/RELEASE-0.2A-ARCHITECTURE-CLOSURE.md).
 
 ## Risk statement
@@ -33,6 +33,10 @@ access the corresponding tenant-scoped records that the role is granted:
 - Read active `organisations` metadata for an organisation where the forged
   `app.user_id` matches an active membership through the
   `organisations_select` membership-exists predicate.
+- Forge `app.tenant_id` to read or write `sites` and `assets` rows for any
+  organisation (migration `0005`, `SELECT`/`INSERT`/`UPDATE` only; archive is
+  an `UPDATE`). After migration `0008`, `DELETE` on `organisations` and
+  `organisation_members` is no longer granted to `opspilot_app` at all.
 
 This is demonstrated by the integration tests that set these GUCs directly as
 `opspilot_app` and observe policy-scoped access, for example
@@ -97,3 +101,24 @@ parameterized SQL, least privilege, or safe query construction.
   self-membership discovery tests.
 - `tests/test_database_rls.py` — tenant RLS integration tests (opt-in, requires
   `DATABASE_URL`).
+
+## MD extension decision — 2026-12-12
+
+- On **2026-12-12** the Managing Director explicitly approved extending the
+  SEC-001 acceptance recorded above from migrations `0001`–`0003` to
+  migrations **`0001`–`0005`**, limited to the non-production Release 0.2A
+  scope under the agreed conditions.
+- This extension covers migration `0005` (Inventory Core: `sites`/`assets`
+  under the same forgeable-GUC policies, `SELECT`/`INSERT`/`UPDATE` only).
+  It resolves the previously recorded absence of a separate MD acceptance
+  for `0005` (DB-CL-03) and the G-13/G-14 conditions referring to it.
+- **Limits (unchanged):** non-production only; synthetic/test data only; no
+  production deployment and no sensitive tenant data. This decision does not
+  authorise production activation or Release 0.2 acceptance, and it does not
+  alter any other risk boundary in this document: GUC values remain
+  non-authentication, the `opspilot_app` capability limits under
+  "Explicitly out of scope" are unchanged, and all production blockers
+  (tighter database-layer tenant binding, shared-process credential
+  separation, and related pre-production items) remain open.
+- Historical record preserved: the 2026-11-29 acceptance and its original
+  `0001`–`0003` scope statement above are not rewritten by this extension.

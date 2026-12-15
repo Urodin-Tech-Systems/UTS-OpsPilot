@@ -20,14 +20,17 @@ from joserfc.jwk import OctKey, RSAKey
 from opspilot_api.config import Settings
 from opspilot_api.oidc import (
     OidcDiscoveryError,
+    OidcError,
     OidcProvider,
     OidcTokenError,
     OidcValidationError,
+    ProviderMetadata,
 )
 from opspilot_api.security import (
     compute_pkce_challenge,
     derive_csrf_token,
     generate_oidc_transaction,
+    is_well_formed_oidc_value,
     safe_return_path,
     session_cookie_max_age,
     verify_csrf_token,
@@ -86,6 +89,9 @@ class ControlledIssuer:
         self.token_status = 200
         self.token_requests: list[dict[str, list[str]]] = []
         self.metadata_override: dict | None = None
+        self.metadata_status = 200
+        self.metadata_body: str | None = None
+        self.metadata_error: Exception | None = None
 
     def metadata(self) -> dict:
         if self.metadata_override is not None:
@@ -94,8 +100,10 @@ class ControlledIssuer:
             "issuer": ISSUER,
             "authorization_endpoint": AUTHORIZATION_ENDPOINT,
             "token_endpoint": TOKEN_ENDPOINT,
+            "end_session_endpoint": f"{ISSUER}/logout",
             "jwks_uri": JWKS_URI,
             "id_token_signing_alg_values_supported": ["RS256"],
+            "code_challenge_methods_supported": ["S256"],
         }
 
     def jwks(self) -> dict:
@@ -124,7 +132,11 @@ class ControlledIssuer:
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == "/.well-known/openid-configuration":
-            return httpx.Response(200, json=self.metadata())
+            if self.metadata_error is not None:
+                raise self.metadata_error
+            if self.metadata_body is not None:
+                return httpx.Response(self.metadata_status, text=self.metadata_body)
+            return httpx.Response(self.metadata_status, json=self.metadata())
         if path == "/jwks":
             return httpx.Response(200, json=self.jwks())
         if path == "/token":
@@ -170,6 +182,118 @@ def test_discovery_rejects_issuer_without_permitted_algorithm() -> None:
         asyncio.run(provider_for(issuer).discover())
 
 
+def test_discovery_accepts_and_records_advertised_s256_support() -> None:
+    issuer = ControlledIssuer()
+    metadata = asyncio.run(provider_for(issuer).discover())
+
+    assert metadata.code_challenge_methods_supported == ("S256",)
+
+
+def test_discovery_rejects_metadata_without_pkce_methods() -> None:
+    issuer = ControlledIssuer()
+    metadata = dict(issuer.metadata())
+    metadata.pop("code_challenge_methods_supported")
+    issuer.metadata_override = metadata
+
+    with pytest.raises(OidcDiscoveryError):
+        asyncio.run(provider_for(issuer).discover())
+
+
+@pytest.mark.parametrize(
+    "advertised",
+    [
+        "S256",
+        {"S256": True},
+        None,
+        [],
+        [None],
+        ["S256", 1],
+        [True],
+    ],
+)
+def test_discovery_rejects_malformed_pkce_methods(advertised) -> None:
+    issuer = ControlledIssuer()
+    issuer.metadata_override = {
+        **issuer.metadata(),
+        "code_challenge_methods_supported": advertised,
+    }
+
+    with pytest.raises(OidcDiscoveryError):
+        asyncio.run(provider_for(issuer).discover())
+
+
+@pytest.mark.parametrize(
+    "advertised",
+    [
+        ["plain"],
+        ["s256"],
+        ["S512"],
+        ["plain", "S512"],
+    ],
+)
+def test_discovery_rejects_pkce_methods_without_s256(advertised: list[str]) -> None:
+    issuer = ControlledIssuer()
+    issuer.metadata_override = {
+        **issuer.metadata(),
+        "code_challenge_methods_supported": advertised,
+    }
+
+    with pytest.raises(OidcDiscoveryError):
+        asyncio.run(provider_for(issuer).discover())
+
+
+def test_authorization_url_refuses_metadata_without_s256() -> None:
+    issuer = ControlledIssuer()
+    provider = provider_for(issuer)
+    metadata = asyncio.run(provider.discover())
+    unsupported = ProviderMetadata(
+        issuer=metadata.issuer,
+        authorization_endpoint=metadata.authorization_endpoint,
+        token_endpoint=metadata.token_endpoint,
+        jwks_uri=metadata.jwks_uri,
+        id_token_signing_alg_values_supported=metadata.id_token_signing_alg_values_supported,
+        code_challenge_methods_supported=("plain",),
+    )
+
+    with pytest.raises(OidcDiscoveryError):
+        provider.build_authorization_url(unsupported, generate_oidc_transaction())
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (500, '{"detail": "sensitive-provider-body"}'),
+        (404, '{"error": "sensitive-provider-body"}'),
+        (200, "not-json-sensitive-provider-body"),
+        (200, '["sensitive-provider-body"]'),
+    ],
+)
+def test_discovery_failures_are_generic_and_hide_provider_details(status: int, body: str) -> None:
+    issuer = ControlledIssuer()
+    issuer.metadata_status = status
+    issuer.metadata_body = body
+
+    with pytest.raises(OidcDiscoveryError) as error:
+        asyncio.run(provider_for(issuer).discover())
+
+    message = str(error.value)
+    assert ISSUER not in message
+    assert DISCOVERY not in message
+    assert "sensitive-provider-body" not in message
+
+
+def test_discovery_connection_failure_is_generic() -> None:
+    issuer = ControlledIssuer()
+    issuer.metadata_error = httpx.ConnectError("connection refused to sensitive-provider-body")
+
+    with pytest.raises(OidcDiscoveryError) as error:
+        asyncio.run(provider_for(issuer).discover())
+
+    message = str(error.value)
+    assert ISSUER not in message
+    assert "sensitive-provider-body" not in message
+
+
 def test_authorization_url_contains_state_nonce_and_pkce_s256() -> None:
     issuer = ControlledIssuer()
     provider = provider_for(issuer)
@@ -184,12 +308,108 @@ def test_authorization_url_contains_state_nonce_and_pkce_s256() -> None:
     assert query["response_type"] == ["code"]
     assert query["client_id"] == [CLIENT_ID]
     assert query["redirect_uri"] == [CALLBACK]
+    # Explicit sign-in always re-authenticates at the provider, so a
+    # surviving SSO session cannot silently resume the previous identity.
+    assert query["prompt"] == ["login"]
     assert query["state"] == [transaction.state]
     assert query["nonce"] == [transaction.nonce]
     assert query["code_challenge_method"] == ["S256"]
     assert query["code_challenge"] == [transaction.code_challenge]
     assert transaction.code_challenge == compute_pkce_challenge(transaction.code_verifier)
     assert set(query["scope"][0].split()) == {"openid", "profile", "email"}
+
+
+def test_discovery_records_end_session_endpoint() -> None:
+    issuer = ControlledIssuer()
+    metadata = asyncio.run(provider_for(issuer).discover())
+    assert metadata.end_session_endpoint == f"{ISSUER}/logout"
+
+
+def test_discovery_without_end_session_endpoint_is_allowed() -> None:
+    issuer = ControlledIssuer()
+    metadata_doc = dict(issuer.metadata())
+    del metadata_doc["end_session_endpoint"]
+    issuer.metadata_override = metadata_doc
+    metadata = asyncio.run(provider_for(issuer).discover())
+    assert metadata.end_session_endpoint is None
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [123, "ftp://localhost:9000/logout", "http://user:pass@localhost:9000/logout", "/logout"],
+)
+def test_discovery_rejects_malformed_end_session_endpoint(endpoint) -> None:
+    issuer = ControlledIssuer()
+    issuer.metadata_override = {**issuer.metadata(), "end_session_endpoint": endpoint}
+    with pytest.raises(OidcDiscoveryError):
+        asyncio.run(provider_for(issuer).discover())
+
+
+def test_end_session_url_uses_hint_and_configured_post_logout() -> None:
+    issuer = ControlledIssuer()
+    provider = provider_for(issuer)
+    metadata = asyncio.run(provider.discover())
+    url = provider.build_end_session_url(metadata, "synthetic.id.token", "http://localhost:3000/")
+    parsed = urlsplit(url)
+    query = parse_qs(parsed.query)
+    assert f"{parsed.scheme}://{parsed.netloc}{parsed.path}" == f"{ISSUER}/logout"
+    assert query["id_token_hint"] == ["synthetic.id.token"]
+    assert query["post_logout_redirect_uri"] == ["http://localhost:3000/"]
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["https://evil.example/", "http://localhost:3000/admin", "http://localhost:3000", None],
+)
+def test_end_session_url_rejects_unconfigured_post_logout(target) -> None:
+    issuer = ControlledIssuer()
+    provider = provider_for(issuer)
+    metadata = asyncio.run(provider.discover())
+    with pytest.raises(OidcError):
+        provider.build_end_session_url(metadata, "synthetic.id.token", target)
+
+
+def test_end_session_url_requires_advertised_endpoint_and_hint() -> None:
+    issuer = ControlledIssuer()
+    provider = provider_for(issuer)
+    metadata = asyncio.run(provider.discover())
+    from dataclasses import replace as dc_replace
+
+    without_endpoint = dc_replace(metadata, end_session_endpoint=None)
+    with pytest.raises(OidcError):
+        provider.build_end_session_url(
+            without_endpoint, "synthetic.id.token", "http://localhost:3000/"
+        )
+    with pytest.raises(OidcError):
+        provider.build_end_session_url(metadata, "", "http://localhost:3000/")
+
+
+def test_post_logout_url_defaults_from_callback_and_can_be_overridden() -> None:
+    assert make_settings().resolved_oidc_post_logout_url == "http://localhost:3000/"
+    explicit = make_settings(oidc_post_logout_url="http://localhost:3000/signed-out")
+    assert explicit.resolved_oidc_post_logout_url == ("http://localhost:3000/signed-out")
+    with pytest.raises(ValidationError):
+        make_settings(oidc_post_logout_url="https://evil.example/?x=1")
+
+
+def test_id_token_encryption_roundtrip_and_tamper_rejection() -> None:
+    from opspilot_api.security import (
+        decrypt_id_token,
+        encrypt_code_verifier,
+        encrypt_id_token,
+    )
+
+    secret = "state-secret-at-least-32-bytes-long"
+    stored = encrypt_id_token(secret, "aaa.bbb.ccc")
+    assert b"aaa.bbb.ccc" not in stored
+    assert decrypt_id_token(secret, stored) == "aaa.bbb.ccc"
+    with pytest.raises(ValueError):
+        decrypt_id_token("wrong-secret-at-least-32-bytes-long", stored)
+    with pytest.raises(ValueError):
+        decrypt_id_token(secret, stored + b"x")
+    # PKCE-domain ciphertext must not decrypt as an ID-token hint.
+    with pytest.raises(ValueError):
+        decrypt_id_token(secret, encrypt_code_verifier(secret, "verifier-value"))
 
 
 def test_valid_id_token_resolves_verified_issuer_and_subject() -> None:
@@ -231,7 +451,11 @@ def test_audience_list_without_matching_authorized_party_is_rejected() -> None:
         {"iss": "http://localhost:9999"},
         {"aud": "another-client"},
         {"exp": int(time.time()) - 120},
+        {"nbf": int(time.time()) + 120},
         {"nonce": "wrong-nonce"},
+        # Non-ASCII nonce: hmac.compare_digest would raise TypeError on the
+        # raw claim string; validation must fail closed instead (SEC-OC-01).
+        {"nonce": "synthetic-nönce"},
         {"sub": ""},
         {"aud": [CLIENT_ID, "another-client"], "azp": "another-client"},
     ],
@@ -355,6 +579,19 @@ def test_csrf_token_is_session_bound_and_verified_in_constant_time() -> None:
     assert verify_csrf_token(secret, b"b" * 32, first) is False
     assert verify_csrf_token(secret, b"a" * 32, None) is False
     assert verify_csrf_token(secret, b"a" * 32, "") is False
+    # A non-ASCII or oversized header must be rejected, not raise TypeError.
+    assert verify_csrf_token(secret, b"a" * 32, "caf\u00e9") is False
+    assert verify_csrf_token(secret, b"a" * 32, "A" * 4096) is False
+
+
+def test_oidc_transaction_values_must_be_bounded_ascii() -> None:
+    assert is_well_formed_oidc_value("synthetic-state") is True
+    assert is_well_formed_oidc_value("a" * 256) is True
+    assert is_well_formed_oidc_value("a" * 257) is False
+    assert is_well_formed_oidc_value("caf\u00e9") is False
+    assert is_well_formed_oidc_value("line\nbreak") is False
+    assert is_well_formed_oidc_value("") is False
+    assert is_well_formed_oidc_value(None) is False
 
 
 def test_session_cookie_max_age_is_bounded_by_absolute_expiry() -> None:

@@ -5,7 +5,7 @@
 | Status | Proposed foundation baseline |
 | Scope | Initial application foundation |
 | Stack | Next.js + TypeScript, FastAPI + Python, PostgreSQL, Docker Compose |
-| Related specification | [UTS OpsPilot Official System Architecture](UTS%20OpsPilot%20Official%20System%20Architecture.md) |
+| Related specification | [UTS OpsPilot Official System Architecture](<UTS OpsPilot Official System Architecture.md>) |
 
 ## Purpose and scope
 

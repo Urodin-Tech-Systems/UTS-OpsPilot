@@ -1,0 +1,442 @@
+"""Idempotent per-tenant database provisioning/migration (SEC-001/ADR-010).
+
+Operator tooling only: connects as a cluster administrator, creates the
+tenant LOGIN role and database, applies infra/db/tenant/tenant_schema.sql,
+registers the tenant in control.tenants, syncs control.membership_index,
+and activates only after verification. Passwords are generated with
+``secrets``, returned to the caller for a protected secrets file, and are
+never logged or stored in the database. Retries are safe: existing role/
+database/registry/schema are reused, never recreated inconsistently.
+"""
+
+from __future__ import annotations
+
+import secrets as _secrets
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import quote_plus, urlsplit, urlunsplit
+from uuid import UUID
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+TENANT_SCHEMA_PATH = REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema.sql"
+LEDGER_VERSION = "tenant_schema_0001"
+
+
+class ProvisioningError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class TenantNames:
+    db_name: str
+    db_role: str
+    credential_env_var: str
+
+
+def names_for(org: UUID) -> TenantNames:
+    suffix = uuid_hex12(org)
+    return TenantNames(
+        f"opspilot_tenant_{suffix}", f"opspilot_t_{suffix}", f"TENANT_DB_{suffix.upper()}_PASSWORD"
+    )
+
+
+def uuid_hex12(org: UUID) -> str:
+    return org.hex[:12]
+
+
+def _lit(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _parts(url: str):
+    p = urlsplit(url)
+    return p
+
+
+def derive_url(base_url: str, *, user: str, password: str, dbname: str) -> str:
+    p = urlsplit(base_url)
+    netloc = f"{quote_plus(user)}:{quote_plus(password)}@{p.hostname}:{p.port or 5432}"
+    # postgres urls in this project have no query in admin urls; preserve none
+    return urlunsplit((p.scheme, netloc, f"/{dbname}", "", ""))
+
+
+def _engine(url: str, autocommit: bool = False):
+    kw = {"pool_pre_ping": True}
+    if autocommit:
+        kw["isolation_level"] = "AUTOCOMMIT"
+    return create_engine(url, **kw)
+
+
+def provision_tenant(
+    *, admin_url: str, organisation_id: UUID, password: str | None = None, activate: bool = False
+) -> dict:
+    """Provision (idempotently) and optionally activate a tenant.
+
+    admin_url must point at the *control-plane* database as a cluster admin
+    that can CREATE ROLE/DATABASE and SET ROLE opspilot_migrator.
+    Returns a dict including the generated password under 'password'
+    (None when the role already existed and no password was supplied).
+    """
+    names = names_for(organisation_id)
+    generated = password is None
+    pwd = password or _secrets.token_urlsafe(32)
+    admin = _engine(admin_url, autocommit=True)
+    try:
+        with admin.connect() as c:
+            exists = c.execute(
+                text("SELECT 1 FROM pg_roles WHERE rolname=:r"), {"r": names.db_role}
+            ).first()
+            if exists is None:
+                c.execute(
+                    text(
+                        f"CREATE ROLE {names.db_role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD {_lit(pwd)}"  # noqa: E501
+                    )
+                )
+                used_pwd = pwd
+            else:
+                used_pwd = password  # None on pure retry: caller reuses secret store
+            dbexists = c.execute(
+                text("SELECT 1 FROM pg_database WHERE datname=:d"), {"d": names.db_name}
+            ).first()
+            if dbexists is None:
+                c.execute(text(f"CREATE DATABASE {names.db_name} OWNER opspilot_migrator"))
+            c.execute(text(f"REVOKE CONNECT ON DATABASE {names.db_name} FROM PUBLIC"))
+            c.execute(text(f"GRANT CONNECT ON DATABASE {names.db_name} TO {names.db_role}"))
+            # Registry (idempotent)
+            c.execute(
+                text(
+                    "INSERT INTO control.tenants (organisation_id, db_name, db_role, credential_env_var, status) VALUES (:o,:d,:r,:e,'provisioning') ON CONFLICT (organisation_id) DO NOTHING"  # noqa: E501
+                ),
+                {
+                    "o": str(organisation_id),
+                    "d": names.db_name,
+                    "r": names.db_role,
+                    "e": names.credential_env_var,
+                },
+            )
+            row = (
+                c.execute(
+                    text(
+                        "SELECT db_name, db_role, credential_env_var FROM control.tenants WHERE organisation_id=:o"  # noqa: E501
+                    ),
+                    {"o": str(organisation_id)},
+                )
+                .mappings()
+                .first()
+            )
+            if (
+                row is None
+                or row["db_name"] != names.db_name
+                or row["db_role"] != names.db_role
+                or row["credential_env_var"] != names.credential_env_var
+            ):
+                raise ProvisioningError("tenant_registry_mismatch")
+    finally:
+        admin.dispose()
+    # Apply tenant schema if absent
+    tenant_admin_url = derive_url(
+        admin_url,
+        user=_parts(admin_url).username or "postgres",
+        password=_parts(admin_url).password or "",
+        dbname=names.db_name,
+    )
+    schema_sql = TENANT_SCHEMA_PATH.read_text(encoding="utf-8")
+    if "__TENANT_ROLE__" not in schema_sql:
+        raise ProvisioningError("tenant_schema_template_invalid")
+    schema_sql = schema_sql.replace("__TENANT_ROLE__", names.db_role)
+    eng = _engine(tenant_admin_url)
+    try:
+        with eng.connect() as c:
+            has_ledger = c.execute(text("SELECT to_regclass('public.schema_migrations')")).scalar()
+            applied = False
+            if has_ledger:
+                applied = (
+                    c.execute(
+                        text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                        {"v": LEDGER_VERSION},
+                    ).first()
+                    is not None
+                )
+            if not applied:
+                # Script contains its own BEGIN/COMMIT; run session-level as migrator.
+                c.exec_driver_sql("SET ROLE opspilot_migrator")
+                c.exec_driver_sql(schema_sql.replace("%", "%%"))
+                c.exec_driver_sql("RESET ROLE")
+        # Sync membership index from tenant DB
+        with eng.connect() as c:
+            members = (
+                c.execute(
+                    text(
+                        "SELECT account_id, id, role, status FROM organisation_members WHERE account_id IS NOT NULL"  # noqa: E501
+                    )
+                )
+                .mappings()
+                .all()
+                if c.execute(text("SELECT to_regclass('public.organisation_members')")).scalar()
+                else []
+            )
+    finally:
+        eng.dispose()
+    admin = _engine(admin_url, autocommit=True)
+    try:
+        with admin.connect() as c:
+            for m in members:
+                c.execute(
+                    text(
+                        "INSERT INTO control.membership_index (account_id, organisation_id, membership_id, role, status) VALUES (:a,:o,:m,:r,:s) ON CONFLICT (organisation_id, account_id) DO UPDATE SET membership_id=EXCLUDED.membership_id, role=EXCLUDED.role, status=EXCLUDED.status, updated_at=now()"  # noqa: E501
+                    ),
+                    {
+                        "a": str(m["account_id"]),
+                        "o": str(organisation_id),
+                        "m": str(m["id"]),
+                        "r": m["role"],
+                        "s": m["status"],
+                    },
+                )
+            if activate:
+                # Caller verified via verify_tenant before activating (done below in CLI flow when activate=True we verify here)  # noqa: E501
+                pass
+    finally:
+        admin.dispose()
+    result = {
+        "organisation_id": str(organisation_id),
+        "db_name": names.db_name,
+        "db_role": names.db_role,
+        "credential_env_var": names.credential_env_var,
+        "password": used_pwd,
+        "password_generated": generated and used_pwd is not None,
+    }
+    if activate:
+        verify_tenant(
+            admin_url=admin_url,
+            organisation_id=organisation_id,
+            password=used_pwd or password or "",
+        )
+        set_tenant_status(admin_url=admin_url, organisation_id=organisation_id, status="active")
+        result["status"] = "active"
+    else:
+        result["status"] = "provisioning"
+    return result
+
+
+def verify_tenant(*, admin_url: str, organisation_id: UUID, password: str) -> bool:
+    names = names_for(organisation_id)
+    url = derive_url(admin_url, user=names.db_role, password=password, dbname=names.db_name)
+    eng = _engine(url)
+    try:
+        with eng.connect() as c:
+            row = c.execute(text("SELECT current_database() d, session_user u")).mappings().first()
+            if not row or row["d"] != names.db_name or row["u"] != names.db_role:
+                raise ProvisioningError("tenant_identity_mismatch")
+            if (
+                c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"), {"v": LEDGER_VERSION}
+                ).first()
+                is None
+            ):
+                raise ProvisioningError("tenant_schema_missing")
+    except SQLAlchemyError:
+        raise ProvisioningError("tenant_verification_failed") from None
+    finally:
+        eng.dispose()
+    return True
+
+
+def set_tenant_status(*, admin_url: str, organisation_id: UUID, status: str) -> None:
+    if status not in {"provisioning", "active", "suspended", "failed"}:
+        raise ProvisioningError("invalid_status")
+    names = names_for(organisation_id)
+    eng = _engine(admin_url, autocommit=True)
+    try:
+        with eng.connect() as c:
+            if status == "suspended":
+                c.execute(text(f"ALTER ROLE {names.db_role} NOLOGIN"))
+            elif status == "active":
+                c.execute(text(f"ALTER ROLE {names.db_role} LOGIN"))
+            res = c.execute(
+                text(
+                    "UPDATE control.tenants SET status=:s, updated_at=now() WHERE organisation_id=:o"  # noqa: E501
+                ),
+                {"s": status, "o": str(organisation_id)},
+            )
+            if res.rowcount == 0:
+                raise ProvisioningError("tenant_not_registered")
+    finally:
+        eng.dispose()
+
+
+def rotate_tenant_credential(*, admin_url: str, organisation_id: UUID) -> dict:
+    names = names_for(organisation_id)
+    pwd = _secrets.token_urlsafe(32)
+    eng = _engine(admin_url, autocommit=True)
+    try:
+        with eng.connect() as c:
+            c.execute(text(f"ALTER ROLE {names.db_role} PASSWORD {_lit(pwd)}"))
+    finally:
+        eng.dispose()
+    return {
+        "organisation_id": str(organisation_id),
+        "db_role": names.db_role,
+        "credential_env_var": names.credential_env_var,
+        "password": pwd,
+    }
+
+
+# ------------------------------------------------------------ data migration
+TABLES: list[tuple[str, list[str]]] = [
+    ("organisations", ["id", "slug", "name", "status", "created_at", "updated_at"]),
+    (
+        "organisation_members",
+        [
+            "id",
+            "organisation_id",
+            "identity_subject",
+            "email",
+            "display_name",
+            "role",
+            "status",
+            "account_id",
+            "created_at",
+            "updated_at",
+        ],
+    ),
+    (
+        "sites",
+        [
+            "id",
+            "organisation_id",
+            "name",
+            "address",
+            "status",
+            "archived_at",
+            "created_at",
+            "updated_at",
+        ],
+    ),
+    (
+        "assets",
+        [
+            "id",
+            "organisation_id",
+            "site_id",
+            "custodian_member_id",
+            "name",
+            "asset_type",
+            "status",
+            "hostname",
+            "serial_number",
+            "archived_at",
+            "created_at",
+            "updated_at",
+        ],
+    ),
+    (
+        "asset_transfers",
+        [
+            "id",
+            "organisation_id",
+            "asset_id",
+            "from_custodian_member_id",
+            "to_custodian_member_id",
+            "from_site_id",
+            "to_site_id",
+            "status",
+            "notes",
+            "initiated_by_member_id",
+            "completed_by_member_id",
+            "cancelled_by_member_id",
+            "created_at",
+            "completed_at",
+            "cancelled_at",
+        ],
+    ),
+    (
+        "audit_events",
+        [
+            "id",
+            "organisation_id",
+            "actor_member_id",
+            "action",
+            "entity_type",
+            "entity_id",
+            "request_id",
+            "details",
+            "occurred_at",
+        ],
+    ),
+]
+
+
+class MigrationError(RuntimeError):
+    pass
+
+
+def migrate_tenant_data(*, source_url: str, tenant_admin_url: str, organisation_id: UUID) -> dict:
+    """Copy one tenant's rows source->tenant DB. Retry-safe (ON CONFLICT DO NOTHING).
+    Orphan/inconsistency checks run first; on mismatch raises MigrationError and
+    callers must not activate. Source is never modified. Rollback: leave tenant
+    in 'provisioning' and delete/reprovision its disposable DB."""
+    org = str(organisation_id)
+    src = _engine(source_url)
+    dst = _engine(tenant_admin_url)
+    report: dict = {"organisation_id": org, "tables": {}}
+    try:
+        with src.connect() as c:
+            # orphan checks (source-side invariants)
+            checks = {
+                "member_orphans": "SELECT count(*) FROM organisation_members m LEFT JOIN organisations o ON o.id=m.organisation_id WHERE m.organisation_id=:o AND o.id IS NULL",  # noqa: E501
+                "asset_site_orphans": "SELECT count(*) FROM assets a LEFT JOIN sites s ON s.id=a.site_id WHERE a.organisation_id=:o AND a.site_id IS NOT NULL AND s.id IS NULL",  # noqa: E501
+                "asset_org_orphans": "SELECT count(*) FROM assets a LEFT JOIN organisations o ON o.id=a.organisation_id WHERE a.organisation_id=:o AND o.id IS NULL",  # noqa: E501
+                "transfer_asset_orphans": "SELECT count(*) FROM asset_transfers t LEFT JOIN assets a ON a.id=t.asset_id WHERE t.organisation_id=:o AND a.id IS NULL",  # noqa: E501
+                "audit_org_orphans": "SELECT count(*) FROM audit_events e LEFT JOIN organisations o ON o.id=e.organisation_id WHERE e.organisation_id=:o AND o.id IS NULL",  # noqa: E501
+            }
+            for name, sql in checks.items():
+                val = c.execute(text(sql), {"o": org}).scalar()
+                report[name] = int(val or 0)
+                if val:
+                    raise MigrationError(f"orphaned_rows:{name}")
+            data = {}
+            for table, cols in TABLES:
+                where = "id=:o" if table == "organisations" else "organisation_id=:o"
+                rows = (
+                    c.execute(
+                        text(f"SELECT {','.join(cols)} FROM {table} WHERE {where}"), {"o": org}
+                    )
+                    .mappings()
+                    .all()
+                )
+                data[table] = [dict(r) for r in rows]
+        with dst.begin() as tx:
+            for table, cols in TABLES:
+                import json as _json
+
+                rows = []
+                for r in data[table]:
+                    r = dict(r)
+                    if isinstance(r.get("details"), dict):
+                        r["details"] = _json.dumps(r["details"])
+                    rows.append(r)
+                placeholders = ",".join(
+                    f"CAST(:{col} AS jsonb)" if col == "details" else f":{col}" for col in cols
+                )
+                sql = f"INSERT INTO {table} ({','.join(cols)}) VALUES ({placeholders}) ON CONFLICT (id) DO NOTHING"  # noqa: E501
+                if rows:
+                    tx.execute(text(sql), rows)
+        with dst.connect() as c:
+            for table, _cols in TABLES:
+                src_n = len(data[table])
+                where = "id=:o" if table == "organisations" else "organisation_id=:o"
+                dst_n = c.execute(
+                    text(f"SELECT count(*) FROM {table} WHERE {where}"), {"o": org}
+                ).scalar()
+                report["tables"][table] = {"source": src_n, "tenant": int(dst_n or 0)}
+                if int(dst_n or 0) != src_n:
+                    raise MigrationError(f"count_mismatch:{table}")
+        report["status"] = "reconciled"
+        return report
+    finally:
+        src.dispose()
+        dst.dispose()

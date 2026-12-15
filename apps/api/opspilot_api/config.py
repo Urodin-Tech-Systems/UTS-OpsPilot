@@ -1,5 +1,7 @@
 """Environment-backed application configuration."""
 
+import ipaddress
+import socket
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
@@ -8,10 +10,34 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _LOCAL_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+_ENVIRONMENTS = frozenset({"development", "test", "staging", "production"})
+_PLACEHOLDER_SECRET_MARKERS = ("replace-with", "local-only", "changeme", "change-me")
 
 
 def _is_local_hostname(hostname: str | None) -> bool:
-    return hostname is not None and hostname.lower() in _LOCAL_HOSTNAMES
+    """Return True for loopback spellings, not only exact canonical hosts.
+
+    Exact membership in _LOCAL_HOSTNAMES is bypassable outside development
+    by equivalent spellings that resolvers treat as local: a trailing dot
+    (``localhost.``), short-form IPv4 (``127.1``) or decimal IPv4
+    (``2130706433``). Normalise the trailing dot, then recognise any
+    IP-literal form (canonical or inet_aton shorthand) whose address is
+    loopback.
+    """
+    if hostname is None:
+        return False
+    host = hostname.lower().removesuffix(".")
+    if host in _LOCAL_HOSTNAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        pass
+    try:
+        packed = socket.inet_aton(host)
+    except OSError:
+        return False
+    return ipaddress.ip_address(packed).is_loopback
 
 
 class Settings(BaseSettings):
@@ -33,6 +59,15 @@ class Settings(BaseSettings):
         repr=False,
     )
     auth_database_url: str | None = Field(default=None, repr=False)
+    # SEC-001 / ADR-010 tenant isolation mode. "shared" is the non-production
+    # demo/development layout (one database, GUC-keyed RLS). Production must
+    # use "per_tenant_database": tenant data lives in per-tenant databases
+    # reached only through the control-plane resolver (tenant_routing.py).
+    tenant_isolation_mode: str = "shared"
+    control_database_url: str | None = Field(default=None, repr=False)
+    tenant_db_host: str = "localhost"
+    tenant_db_port: int = 5432
+    tenant_db_sslmode: str | None = None
     log_level: str = "INFO"
 
     oidc_issuer: str | None = None
@@ -42,6 +77,10 @@ class Settings(BaseSettings):
     oidc_discovery_url: str | None = None
     oidc_scopes: str = "openid profile email"
     oidc_post_login_path: str = "/"
+    # Absolute URL the identity provider returns to after RP-initiated
+    # logout. Optional: when unset it is derived from the callback origin
+    # plus oidc_post_login_path. Never accepted from a request.
+    oidc_post_logout_url: str | None = None
     oidc_token_auth_method: Literal["client_secret_basic", "client_secret_post"] = (
         "client_secret_basic"
     )
@@ -59,6 +98,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_auth_configuration(self) -> "Settings":
         """Reject partial or unsafe OIDC/cookie configuration; allow auth to stay disabled."""
+        environment = self.app_env.strip().lower()
+        if environment not in _ENVIRONMENTS:
+            raise ValueError("APP_ENV must be development, test, staging or production")
+        self.app_env = environment
+
         oidc_values = (
             self.oidc_issuer,
             self.oidc_client_id,
@@ -71,6 +115,9 @@ class Settings(BaseSettings):
             )
 
         development = self.app_env == "development"
+
+        if not development and self.app_debug:
+            raise ValueError("APP_DEBUG must be false outside development")
 
         if self.oidc_issuer:
             self._validate_issuer(self.oidc_issuer, development)
@@ -85,6 +132,14 @@ class Settings(BaseSettings):
                 allow_path=True,
             )
 
+        if self.oidc_post_logout_url:
+            self._validate_absolute_url(
+                urlsplit(self.oidc_post_logout_url),
+                "OIDC_POST_LOGOUT_URL",
+                development,
+                allow_path=True,
+            )
+
         for field_name, secret in (
             ("OIDC_STATE_SECRET", self.oidc_state_secret),
             ("SESSION_CSRF_SECRET", self.session_csrf_secret),
@@ -92,11 +147,57 @@ class Settings(BaseSettings):
             if secret is not None and len(secret.encode("utf-8")) < 32:
                 raise ValueError(f"{field_name} must contain at least 32 bytes")
 
+        if not development:
+            for field_name, secret in (
+                ("OIDC_CLIENT_SECRET", self.oidc_client_secret),
+                ("OIDC_STATE_SECRET", self.oidc_state_secret),
+                ("SESSION_CSRF_SECRET", self.session_csrf_secret),
+            ):
+                if secret is None:
+                    continue
+                lowered = secret.lower()
+                if any(marker in lowered for marker in _PLACEHOLDER_SECRET_MARKERS):
+                    raise ValueError(
+                        f"{field_name} still contains a placeholder value outside development"
+                    )
+
+        if (
+            not development
+            and self.oidc_state_secret is not None
+            and self.oidc_state_secret == self.session_csrf_secret
+        ):
+            raise ValueError(
+                "OIDC_STATE_SECRET and SESSION_CSRF_SECRET must be different outside development"
+            )
+
         if self.oidc_enabled and not all(
             (self.auth_database_url, self.oidc_state_secret, self.session_csrf_secret)
         ):
             raise ValueError(
                 "OIDC requires AUTH_DATABASE_URL, OIDC_STATE_SECRET, and SESSION_CSRF_SECRET"
+            )
+
+        mode = self.tenant_isolation_mode.strip().lower()
+        if mode not in {"shared", "per_tenant_database"}:
+            raise ValueError(
+                "TENANT_ISOLATION_MODE must be 'shared' or 'per_tenant_database'"
+            )
+        self.tenant_isolation_mode = mode
+        if not self.tenant_db_host.strip():
+            raise ValueError("TENANT_DB_HOST must not be empty")
+        if not (1 <= self.tenant_db_port <= 65535):
+            raise ValueError("TENANT_DB_PORT must be between 1 and 65535")
+        if mode == "per_tenant_database" and not self.control_database_url:
+            raise ValueError(
+                "CONTROL_DATABASE_URL is required when "
+                "TENANT_ISOLATION_MODE=per_tenant_database"
+            )
+        if not development and mode != "per_tenant_database":
+            # SEC-001: the shared GUC-keyed layout is not a production tenant
+            # boundary. Fail closed rather than silently running it.
+            raise ValueError(
+                "Production requires TENANT_ISOLATION_MODE=per_tenant_database "
+                "(SEC-001 / ADR-010); the shared layout is demo/development only"
             )
 
         scopes = self.oidc_scope_list
@@ -151,6 +252,8 @@ class Settings(BaseSettings):
             raise ValueError(f"{field_name} must use HTTPS outside local development")
         if not parsed.netloc:
             raise ValueError(f"{field_name} must be an absolute URL")
+        if not development and _is_local_hostname(parsed.hostname):
+            raise ValueError(f"{field_name} must not use a loopback hostname outside development")
         if parsed.query or parsed.fragment:
             raise ValueError(f"{field_name} must not contain a query or fragment")
         if not allow_path and parsed.path not in ("", "/"):
@@ -211,6 +314,24 @@ class Settings(BaseSettings):
         return None
 
     @property
+    def resolved_oidc_post_logout_url(self) -> str | None:
+        """Return the provider post-logout redirect fixed by configuration.
+
+        The explicit ``OIDC_POST_LOGOUT_URL`` wins. Otherwise the redirect
+        is the origin of the configured callback URL plus the configured
+        post-login path (for example ``https://localhost:8443/``), which
+        the identity provider client must register as an allowed
+        post-logout redirect URI. A request can never influence this value.
+        """
+        if self.oidc_post_logout_url:
+            return self.oidc_post_logout_url
+        if self.oidc_callback_url:
+            callback = urlsplit(self.oidc_callback_url)
+            if callback.scheme and callback.netloc:
+                return f"{callback.scheme}://{callback.netloc}{self.oidc_post_login_path}"
+        return None
+
+    @property
     def resolved_session_cookie_name(self) -> str:
         """Return the configured cookie name or a safe environment default."""
         if self.session_cookie_name:
@@ -218,6 +339,18 @@ class Settings(BaseSettings):
         if self.app_env == "development":
             return "opspilot_session"
         return "__Host-opspilot_session"
+
+    @property
+    def resolved_oidc_binding_cookie_name(self) -> str:
+        """Return the browser-binding cookie name.
+
+        The ``__Secure-`` prefix requires the Secure attribute, which is enforced
+        outside development. ``__Host-`` is not used because the binding cookie is
+        deliberately scoped to the OIDC callback directory instead of ``Path=/``.
+        """
+        if self.app_env == "development":
+            return "opspilot_oidc_binding"
+        return "__Secure-opspilot_oidc_binding"
 
     @property
     def trusted_origin_set(self) -> frozenset[str]:

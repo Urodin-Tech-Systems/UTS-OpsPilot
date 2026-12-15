@@ -102,13 +102,24 @@ def test_runtime_role_is_least_privileged_and_rls_is_forced(db: Connection) -> N
         text("""SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
                FROM pg_class AS c JOIN pg_namespace AS n ON n.oid = c.relnamespace
                WHERE n.nspname = 'public'
-                 AND c.relname IN ('organisations', 'organisation_members', 'audit_events')""")
+                 AND c.relname IN (
+                     'organisations', 'organisation_members', 'audit_events',
+                     'sites', 'assets'
+                 )""")
     ).all()
     assert {row.relname: (row.relrowsecurity, row.relforcerowsecurity) for row in states} == {
         "organisations": (True, True),
         "organisation_members": (True, True),
         "audit_events": (True, True),
+        "sites": (True, True),
+        "assets": (True, True),
     }
+    assert not db.execute(
+        text("SELECT has_table_privilege(current_user, 'sites', 'DELETE')")
+    ).scalar_one()
+    assert not db.execute(
+        text("SELECT has_table_privilege(current_user, 'assets', 'DELETE')")
+    ).scalar_one()
 
 
 def test_reads_are_scoped_to_each_synthetic_tenant(db: Connection) -> None:
@@ -201,6 +212,45 @@ def test_missing_context_denies_reads_and_writes(db: Connection) -> None:
         ),
     ):
         _savepoint_denial(db, statement, parameters)
+
+
+def test_inventory_rows_are_rls_scoped_and_archive_only(db: Connection) -> None:
+    tenant_a, tenant_b = uuid4(), uuid4()
+    _tenant_context(db, tenant_a)
+    _insert_tenant_rows(db, tenant_a, "inventory-a")
+    site_a, asset_a = uuid4(), uuid4()
+    db.execute(
+        text("INSERT INTO sites (id, organisation_id, name) VALUES (:id, :org, 'Site A')"),
+        {"id": site_a, "org": tenant_a},
+    )
+    db.execute(
+        text(
+            "INSERT INTO assets "
+            "  (id, organisation_id, site_id, name, asset_type) "
+            "VALUES (:id, :org, :site, 'Asset A', 'server')"
+        ),
+        {"id": asset_a, "org": tenant_a, "site": site_a},
+    )
+
+    _tenant_context(db, tenant_b)
+    _insert_tenant_rows(db, tenant_b, "inventory-b")
+    assert db.execute(text("SELECT id FROM sites")).all() == []
+    assert db.execute(text("SELECT id FROM assets")).all() == []
+    assert (
+        db.execute(
+            text("UPDATE sites SET name = 'foreign' WHERE id = :id"), {"id": site_a}
+        ).rowcount
+        == 0
+    )
+    _savepoint_denial(
+        db,
+        text("INSERT INTO sites (organisation_id, name) VALUES (:org, 'Cross tenant')"),
+        {"org": tenant_a},
+    )
+
+    _tenant_context(db, tenant_a)
+    assert db.execute(text("SELECT id FROM sites")).all() == [(site_a,)]
+    assert db.execute(text("SELECT id FROM assets")).all() == [(asset_a,)]
 
 
 def test_transaction_local_context_is_cleared_after_commit(engine) -> None:

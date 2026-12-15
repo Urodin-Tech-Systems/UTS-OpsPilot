@@ -1,6 +1,7 @@
-﻿.env
+.env
 .env.*
 !.env.example
+!.env.demo.example
 .venv/
 venv/
 __pycache__/
@@ -15,6 +16,9 @@ out/
 dist/
 build/
 coverage/
+test-results/
+playwright-report/
+infra/nginx/certs/
 *.log
 .DS_Store
 .vscode/

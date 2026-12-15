@@ -116,6 +116,26 @@ def test_owner_has_privileged_permissions_and_viewer_does_not() -> None:
     assert permissions_for_role("unknown") == frozenset()
 
 
+def test_inventory_permission_matrix_matches_md_approval() -> None:
+    assert permissions_for_role("owner") >= {
+        "inventory.read",
+        "inventory.write",
+        "inventory.manage",
+    }
+    assert permissions_for_role("admin") >= {
+        "inventory.read",
+        "inventory.write",
+        "inventory.manage",
+    }
+    assert "inventory.read" in permissions_for_role("member")
+    assert "inventory.write" in permissions_for_role("member")
+    assert "inventory.manage" not in permissions_for_role("member")
+    assert permissions_for_role("viewer") == frozenset(
+        {"organisation.read", "operations.read", "inventory.read"}
+    )
+    assert "inventory.read" not in permissions_for_role("unknown")
+
+
 def test_tenant_authorization_errors_map_to_forbidden() -> None:
     app = create_app()
 
@@ -127,3 +147,6 @@ def test_tenant_authorization_errors_map_to_forbidden() -> None:
 
     assert response.status_code == 403
     assert response.json() == {"detail": "Forbidden"}
+    # SEC-OC-02: the 403 must carry the same no-store header as every
+    # sibling authenticated-boundary error handler in main.py.
+    assert response.headers["cache-control"] == "no-store"
