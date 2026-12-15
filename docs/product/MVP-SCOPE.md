@@ -262,3 +262,9 @@ not `main`):
 - Schema: migration `0015_incident_management.sql` plus per-tenant
   `tenant_schema_0003_incidents.sql`, applied by provisioning.
 - No auto-remediation, shell execution, AI actions or clinical data.
+
+## MVP 2C — Notifications & Operational Reporting (implemented, stacked on MVP 2B)
+
+- In-app notification centre: per-recipient notifications for incident creation, acknowledgement, assignment/reassignment, severity escalation, resolution, reopening, closure, and significant service-health transitions. Unread badge/count, mark read / mark all read, user preferences (incidents/assignments/health, default on), deduplication by unique key, outbox delivery rows (`in_app` delivered; `email` only when SMTP configured — email delivery NOT verified, no provider configured).
+- Operational reporting workspace: current-state metrics (services total/monitored, health distribution derived from valid events, active incidents, by severity/status, unassigned) kept distinct from period metrics (created/resolved in `[from,to)`, resolution duration, daily trend, per-service counts). Server-side validated filters (date range max 366 days, service, site, severity, status) and CSV export (1000-row cap, formula-injection sanitisation). See `docs/product/NOTIFICATIONS-REPORTING.md`.
+- Permissions: `notifications.read`/`notifications.write` all roles; `reports.read` all roles; `reports.export` owner/administrator/member (viewer denied).

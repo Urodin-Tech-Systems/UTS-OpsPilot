@@ -90,3 +90,17 @@ G-13/G-14/G-15 and G-16 remain **DEFERRED**; production readiness not claimed.
 
 Honest limitations: no live demo verification, no load/concurrency run
 beyond existing suites. CI on the dependent PR is the mandatory gate.
+
+## MVP 2C QA rows
+
+| ID | Check | Evidence |
+| --- | --- | --- |
+| M2C-QA-01 | Notification generation per trigger, dedupe on replay | `apps/api/tests/test_notifications.py`, `tests/test_mvp2c_database.py` |
+| M2C-QA-02 | Preference suppression + defaults | `test_notifications.py`, `test_mvp2c_database.py` |
+| M2C-QA-03 | Mark read / read-all, recipient scoping, cross-tenant denial | `test_notifications.py`, `test_mvp2c_database.py` |
+| M2C-QA-04 | Report current-state vs period calculations, date boundaries | `apps/api/tests/test_reports.py`, `tests/test_mvp2c_database.py` |
+| M2C-QA-05 | CSV export filtering + formula-injection sanitisation, viewer denial | `test_reports.py` |
+| M2C-QA-06 | Email outbox skipped when SMTP unconfigured; not claimed delivered | `test_mvp2c_database.py` |
+| M2C-QA-07 | Frontend notification centre + reports workspace unit tests | `apps/web/src/lib/mvp2c.unit.spec.ts` |
+
+Independent reviews G-13/G-14/G-15 and G-16 acceptance remain deferred. Email delivery is unverified (no real provider).

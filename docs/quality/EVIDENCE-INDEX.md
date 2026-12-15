@@ -140,3 +140,13 @@ database, and parallel runs race on role/transfer state.
 - Status: IMPLEMENTED / locally unit- and DB-tested on
   `feat/mvp2b-incident-management` (dependent on PR #4 / MVP 2A branch);
   pending PR CI. G-13/G-14/G-15/G-16 remain deferred; not production-approved.
+
+## MVP 2C evidence
+
+| Artefact | Location |
+| --- | --- |
+| Product design | `docs/product/NOTIFICATIONS-REPORTING.md` |
+| Migrations | `infra/db/migrations/0016_notifications_reporting.sql`, `infra/db/tenant/tenant_schema_0004_notifications.sql` |
+| Backend tests | `apps/api/tests/test_notifications.py`, `apps/api/tests/test_reports.py` |
+| Database tests | `tests/test_mvp2c_database.py` (opt-in `RUN_MVP2C_DATABASE_INTEGRATION=1`) |
+| Frontend tests | `apps/web/src/lib/mvp2c.unit.spec.ts` |

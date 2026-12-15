@@ -155,3 +155,19 @@ single active incident per service and never auto-resolves on `ok`.
 | POST | `/api/v1/organisations/{id}/incidents/{iid}/reopen` | Session; Origin+CSRF | `incidents.write` | Validated tenant; only from resolved | `test_incidents.py` | Implemented |
 | POST | `/api/v1/organisations/{id}/incidents/{iid}/close` | Session; Origin+CSRF | `incidents.manage` | Validated tenant; only from resolved | `test_incidents.py` | Implemented |
 | GET | `/organisations/{id}/incidents` (web page) | Session (web); upstream enforces | `incidents.read` (upstream) | Validated tenant only | `e2e/incidents.spec.ts` | Implemented |
+
+## MVP 2C routes (notifications & reporting)
+
+| Method | Route | Permission |
+| --- | --- | --- |
+| GET | `/organisations/{id}/notifications` | notifications.read |
+| POST | `/organisations/{id}/notifications/{notification_id}/read` | notifications.write |
+| POST | `/organisations/{id}/notifications/read-all` | notifications.write |
+| GET | `/organisations/{id}/notifications/preferences` | notifications.read |
+| PUT | `/organisations/{id}/notifications/preferences` | notifications.write |
+| GET | `/organisations/{id}/notifications/access` | notifications.read |
+| GET | `/organisations/{id}/reports/summary` | reports.read |
+| GET | `/organisations/{id}/reports/incidents.csv` | reports.export |
+| GET | `/organisations/{id}/reports/access` | reports.read |
+
+All writes require CSRF/Origin validation. Tenant/organisation resolved server-side from session + active membership; notification reads scoped to the authenticated member.

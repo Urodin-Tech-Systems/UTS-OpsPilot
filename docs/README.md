@@ -163,3 +163,11 @@ These are open and must not be inferred as complete:
 - No geographic failover/failback, customer-hosted/hybrid packaging or managed
   support capability.
 - No platform control-plane schema, route, permission or test.
+
+## MVP 2C
+
+`docs/product/NOTIFICATIONS-REPORTING.md` — notification triggers,
+preferences, outbox delivery, reporting calculations, permissions and CSV
+export for MVP 2C (branch `feat/mvp2c-notifications-reporting`, stacked on
+MVP 2B / PR #5). Email delivery remains unverified without a configured
+SMTP provider.

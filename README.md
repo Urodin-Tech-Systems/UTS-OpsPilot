@@ -449,3 +449,11 @@ No `LICENSE` file has been selected or approved for this repository. Public visi
 - [Long-range system architecture](docs/architecture/UTS%20OpsPilot%20Official%20System%20Architecture.md)
 
 Use synthetic data only for local demonstrations. Do not put credentials in source control.
+
+## MVP 2C
+
+Notifications (in-app centre, unread badge, preferences, outbox; email only
+when SMTP is configured — not yet verified with a real provider) and
+operational reporting (current-state vs period metrics, validated filters,
+CSV export) are implemented on `feat/mvp2c-notifications-reporting`, stacked
+on MVP 2B. See `docs/product/NOTIFICATIONS-REPORTING.md`.
