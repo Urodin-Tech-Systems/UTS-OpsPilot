@@ -55,6 +55,7 @@ PUBLIC_ORIGIN="https://localhost:${HTTPS_PORT}"
 
 APP_DB_PASSWORD="e2e-app-password-2026"
 AUTH_DB_PASSWORD="e2e-auth-password-2026"
+CONTROL_DB_PASSWORD="e2e-control-password-2026"
 POSTGRES_ADMIN_PASSWORD="e2e-postgres-admin-2026"
 CLIENT_ID="opspilot-e2e"
 CLIENT_SECRET="e2e-client-secret-2026"
@@ -212,6 +213,7 @@ say "Provisioning roles and applying all discovered migrations"
 docker exec -i \
   -e APP_DB_PASSWORD="$APP_DB_PASSWORD" \
   -e AUTH_DB_PASSWORD="$AUTH_DB_PASSWORD" \
+  -e CONTROL_DB_PASSWORD="$CONTROL_DB_PASSWORD" \
   -e POSTGRES_DB=opspilot \
   "$DB_CONTAINER" psql -U postgres -d opspilot -v ON_ERROR_STOP=1 -q -f - \
   < infra/db/provision/10_provision_roles.sql

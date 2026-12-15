@@ -43,6 +43,9 @@ jobs:
       POSTGRES_DB: opspilot
       APP_DB_PASSWORD: ci_app_password_2026
       AUTH_DB_PASSWORD: ci_auth_password_2026
+      # Synthetic CI-only control-plane credential (SEC-001 provisioning
+      # requires >= 16 chars). Never a real development/production secret.
+      CONTROL_DB_PASSWORD: ci_control_password_2026
       DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
       AUTH_DATABASE_URL: postgresql+psycopg://opspilot_auth_login:ci_auth_password_2026@127.0.0.1:5432/opspilot
       INVENTORY_ADMIN_DATABASE_URL: postgresql+psycopg://postgres:ci_admin_password_2026@127.0.0.1:5432/opspilot
@@ -117,7 +120,7 @@ jobs:
           # major, and a newer pg_dump emits settings an older server rejects.
           docker run --rm --network host \
             --env PGPASSWORD --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE \
-            --env APP_DB_PASSWORD --env AUTH_DB_PASSWORD --env POSTGRES_DB \
+            --env APP_DB_PASSWORD --env AUTH_DB_PASSWORD --env CONTROL_DB_PASSWORD --env POSTGRES_DB \
             --volume "$PWD:/repo" --workdir /repo \
             postgres:16-alpine \
             sh -c 'psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql \
@@ -146,11 +149,13 @@ jobs:
           RUN_DATABASE_INTEGRATION: "1"
           RUN_IDENTITY_DATABASE_INTEGRATION: "1"
           RUN_INVENTORY_DATABASE_INTEGRATION: "1"
+          RUN_TENANT_ISOLATION_INTEGRATION: "1"
+          TENANT_ISOLATION_ADMIN_URL: postgresql+psycopg://postgres:ci_admin_password_2026@127.0.0.1:5432/opspilot
           DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
         run: |
           set -euo pipefail
           uv run pytest tests/test_database_rls.py tests/test_identity_database.py \
-            tests/test_inventory_database.py -q -rs | tee /tmp/database-tests.out
+            tests/test_inventory_database.py tests/test_tenant_isolation_database.py -q -rs | tee /tmp/database-tests.out
           if grep -Eq '[0-9]+ skipped' /tmp/database-tests.out; then
             echo "Database integration tests were skipped; failing CI." >&2
             exit 1
@@ -210,6 +215,8 @@ jobs:
       POSTGRES_DB: opspilot
       APP_DB_PASSWORD: e2e-app-password-2026
       AUTH_DB_PASSWORD: e2e-auth-password-2026
+      # Synthetic CI-only control-plane credential (>= 16 chars, SEC-001).
+      CONTROL_DB_PASSWORD: e2e-control-password-2026
       DATABASE_URL: postgresql+psycopg://opspilot_app:e2e-app-password-2026@127.0.0.1:5432/opspilot
       AUTH_DATABASE_URL: postgresql+psycopg://opspilot_auth_login:e2e-auth-password-2026@127.0.0.1:5432/opspilot
       APP_ENV: development
@@ -258,6 +265,21 @@ jobs:
         working-directory: apps/web
         run: |
           set -euo pipefail
+          # Same deterministic preamble as the Nginx job: the runner's
+          # unrelated Microsoft apt source intermittently returns HTTP 403,
+          # which makes the apt-get update inside
+          # `playwright install --with-deps` fail on every retry before
+          # Chromium's Ubuntu dependencies can install. Playwright's
+          # dependencies come from the Ubuntu repositories, never
+          # Microsoft's, so disable that source on this ephemeral runner
+          # only, then refresh the lists. The installation below stays
+          # mandatory: no failure is downgraded.
+          microsoft_sources=$(grep -rl "packages.microsoft.com" /etc/apt/sources.list.d/ 2>/dev/null || true)
+          if [ -n "$microsoft_sources" ]; then
+            echo "disabling unrelated Microsoft apt source(s): $microsoft_sources" >&2
+            printf '%s\n' "$microsoft_sources" | xargs sudo rm -f
+          fi
+          sudo apt-get update -y
           # `--with-deps` shells out to apt, and GitHub-hosted runners can hand
           # out stale or partially refreshed package lists. Retry with a fresh
           # `apt-get update` instead of failing the whole gate on a mirror blip.
@@ -303,7 +325,7 @@ jobs:
           # Match the client major to the pinned server image.
           docker run --rm --network host \
             --env PGPASSWORD --env PGHOST --env PGPORT --env PGUSER --env PGDATABASE \
-            --env APP_DB_PASSWORD --env AUTH_DB_PASSWORD --env POSTGRES_DB \
+            --env APP_DB_PASSWORD --env AUTH_DB_PASSWORD --env CONTROL_DB_PASSWORD --env POSTGRES_DB \
             --volume "$PWD:/repo" --workdir /repo \
             postgres:16-alpine \
             sh -c 'psql -v ON_ERROR_STOP=1 -f infra/db/provision/10_provision_roles.sql \

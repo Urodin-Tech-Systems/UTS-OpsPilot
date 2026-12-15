@@ -231,3 +231,41 @@ limb stays open under G-13/G-15.
 - Merge of the Phase 1 PR into `main` — authorised to prepare/validate
   (MD conditional GO, 2026-12-14); actual merge requires satisfactory
   integration evidence and final PR review (G-19 condition 5).
+
+## 7. MD production-readiness decisions — 2026-12-14 (addendum, reconciled 2026-12-15)
+
+Recorded in substance from the Managing Director decisions of 2026-12-14.
+This addendum supersedes earlier "MD confirmation still required" notes for
+the items below; earlier sections are preserved as history. Reconciled
+2026-12-15 on consolidation into PR #3: dispositions are unchanged except
+SEC-001, whose implementation (not merely design) is now complete and
+internally verified at `b16494b` (milestone tag
+`v0.3.0-mvp1-internal.1`); its independent review limbs remain open.
+
+| ID | Decision (2026-12-14) | Status after decision |
+|---|---|---|
+| G-12 | Production IdP DEFERRED UNTIL END OF PROJECT. Demo Keycloak is not a production decision. | OPEN (deferred by decision) |
+| G-13 | Independent security review APPROVED TO PROCEED. Package: docs/quality/SECURITY-REVIEW-PACKAGE.md | OPEN — package prepared and updated to the implemented ADR-010 baseline; independent reviewer required (deferred until the product is sufficiently advanced) |
+| SEC-001 | APPROVED TO PROCEED with remediation. Recommendation: ADR-010 Option D hybrid (per-tenant DBs + control plane), PoC 9/9. | IMPLEMENTED at `b16494b` (per-tenant databases/credentials, control-plane resolver, provisioning/migration tooling, adversarial DB suite) and internally verified; independent G-13/G-14/G-15 review and G-16 acceptance remain outstanding — not a formally accepted production residual |
+| G-14 | Independent database review APPROVED TO PROCEED. Package: docs/quality/DATABASE-REVIEW-PACKAGE.md | OPEN — package prepared and updated; the Stage-7 re-review of the implemented design is the outstanding action |
+| G-15 | Independent backend/API review APPROVED TO PROCEED. Package: docs/quality/BACKEND-API-REVIEW-PACKAGE.md | OPEN — package prepared and updated to the implemented tenant-routing baseline; independent reviewer required |
+| G-16 | QA acceptance APPROVED TO PROCEED. Matrix: docs/quality/QA-ACCEPTANCE-MATRIX.md | OPEN — matrix maintained with executed evidence; independent QA acceptance pending (deferred) |
+| G-18 | DEFER past Phase 1 MVP (unchanged, not reopened) | Deferred by decision; minimum operator model required before production onboarding |
+| G-19 | CONDITIONAL GO for cumulative Phase 1 integration (unchanged). Satisfied for preparation/validation via canonical PR #3 (superseding PR #2); merge gated on green CI on the exact PR HEAD and this reconciliation. | Satisfied for validation; merge executed only under those conditions (see PR #3) |
+
+### Deferred production decisions register
+
+Decision: DEFER UNTIL ADVANCED DEVELOPMENT STAGE (2026-12-14) for
+infrastructure, hosting, DNS, TLS, deployment topology, hosting provider,
+backups/DR values, monitoring, incident response, support model, production
+IdP costs. Basic security/operational design continues meanwhile; no
+requirement is invented.
+
+| Decision | Evidence needed | Revisit milestone |
+|---|---|---|
+| Production IdP (G-12) | Deployment/customer/region/cost profile at advanced stage | End of project |
+| Hosting provider/region/topology, DNS/TLS | Production tenancy + ADR-010 implemented (done at `b16494b`) | Pre-production |
+| Backup/DR, RPO/RTO | Per-tenant DB architecture live (implemented); restore drills | Pre-production |
+| Monitoring/incident response | Production topology known | Pre-production |
+| Operator/support model (G-18 minimum) | Production onboarding planned | Before first production tenant |
+| SEC-001 independent review of the implemented ADR-010 design | G-13/G-14/G-15 reviewers (packages in `docs/quality/`) | When the product is sufficiently advanced (deferred by MD direction) |
