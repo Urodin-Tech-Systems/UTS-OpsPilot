@@ -248,3 +248,20 @@ The existing tenant RLS tests remain separately opt-in with
   ledger check; `tests/test_services_database.py` passes (see QA matrix
   `M2A-QA-03/04/09` — including a fixed 0014 role-permission defect
   found on first clean apply).
+
+## MVP 2B incident schema (2026-12-15)
+
+- `migrations/0015_incident_management.sql` (shared/control database):
+  `incidents`, `incident_events`, `incident_activity` (forced RLS,
+  tenant policies, least-privilege grants, composite FKs to services /
+  monitoring_events / organisation_members, reference sequence,
+  lifecycle/severity check constraints, partial unique index for one
+  active incident per service).
+- `tenant/tenant_schema_0003_incidents.sql` (per-tenant databases):
+  mirror without control-plane objects. Applied by
+  `tenant_provisioning.py` when ledger `tenant_schema_0003` is absent;
+  `verify_tenant` fails closed without it. `migrate_tenant_data` extended
+  with the three tables (FK-safe order, orphan checks, count
+  reconciliation, reference-sequence reset post-migration).
+- Verified on disposable PostgreSQL: `tests/test_incidents_database.py`
+  4 passed (2026-12-15).

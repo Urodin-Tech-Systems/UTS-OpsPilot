@@ -25,6 +25,8 @@ TENANT_SCHEMA_PATH = REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema.sql"
 LEDGER_VERSION = "tenant_schema_0001"
 TENANT_SCHEMA_0002_PATH = REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0002_services.sql"
 LEDGER_VERSION_0002 = "tenant_schema_0002"
+TENANT_SCHEMA_0003_PATH = REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0003_incidents.sql"
+LEDGER_VERSION_0003 = "tenant_schema_0003"
 
 
 class ProvisioningError(RuntimeError):
@@ -186,6 +188,24 @@ def provision_tenant(
                 c.exec_driver_sql("SET ROLE opspilot_migrator")
                 c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
                 c.exec_driver_sql("RESET ROLE")
+            # MVP 2B (tenant_schema_0003): incident management tables.
+            # Same convergence rule as 0002: apply whenever absent.
+            applied_0003 = (
+                has_ledger
+                and c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0003},
+                ).first()
+                is not None
+            )
+            if not applied_0003:
+                upgrade_sql = TENANT_SCHEMA_0003_PATH.read_text(encoding="utf-8")
+                if "__TENANT_ROLE__" not in upgrade_sql:
+                    raise ProvisioningError("tenant_schema_template_invalid")
+                upgrade_sql = upgrade_sql.replace("__TENANT_ROLE__", names.db_role)
+                c.exec_driver_sql("SET ROLE opspilot_migrator")
+                c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
+                c.exec_driver_sql("RESET ROLE")
         # Sync membership index from tenant DB
         with eng.connect() as c:
             members = (
@@ -263,6 +283,14 @@ def verify_tenant(*, admin_url: str, organisation_id: UUID, password: str) -> bo
                 c.execute(
                     text("SELECT 1 FROM schema_migrations WHERE version=:v"),
                     {"v": LEDGER_VERSION_0002},
+                ).first()
+                is None
+            ):
+                raise ProvisioningError("tenant_schema_missing")
+            if (
+                c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0003},
                 ).first()
                 is None
             ):
@@ -457,6 +485,63 @@ TABLES: list[tuple[str, list[str]]] = [
             "received_at",
         ],
     ),
+    # MVP 2B incident management. Order respects composite FKs:
+    # incidents reference services/sites/assets/members/events, then
+    # incident_events and incident_activity reference incidents.
+    (
+        "incidents",
+        [
+            "id",
+            "organisation_id",
+            "reference",
+            "title",
+            "description",
+            "severity",
+            "status",
+            "service_id",
+            "site_id",
+            "asset_id",
+            "source",
+            "triggering_event_id",
+            "creator_member_id",
+            "assignee_member_id",
+            "acknowledged_at",
+            "acknowledged_by_member_id",
+            "resolved_at",
+            "resolved_by_member_id",
+            "resolution_summary",
+            "closed_at",
+            "closed_by_member_id",
+            "created_at",
+            "updated_at",
+        ],
+    ),
+    (
+        "incident_events",
+        [
+            "organisation_id",
+            "incident_id",
+            "event_id",
+            "associated_at",
+        ],
+    ),
+    (
+        "incident_activity",
+        [
+            "id",
+            "organisation_id",
+            "incident_id",
+            "actor_member_id",
+            "action",
+            "note",
+            "from_status",
+            "to_status",
+            "from_severity",
+            "to_severity",
+            "related_event_id",
+            "created_at",
+        ],
+    ),
 ]
 
 # service_assets has a composite primary key; every other migrated table
@@ -464,6 +549,7 @@ TABLES: list[tuple[str, list[str]]] = [
 # target.
 CONFLICT_TARGETS: dict[str, str] = {
     "service_assets": "service_id, asset_id",
+    "incident_events": "incident_id, event_id",
 }
 
 
@@ -494,6 +580,11 @@ def migrate_tenant_data(*, source_url: str, tenant_admin_url: str, organisation_
                 "service_asset_asset_orphans": "SELECT count(*) FROM service_assets x LEFT JOIN assets a ON a.id=x.asset_id WHERE x.organisation_id=:o AND a.id IS NULL",  # noqa: E501
                 "monitoring_source_service_orphans": "SELECT count(*) FROM monitoring_sources s LEFT JOIN services v ON v.id=s.service_id WHERE s.organisation_id=:o AND v.id IS NULL",  # noqa: E501
                 "monitoring_event_source_orphans": "SELECT count(*) FROM monitoring_events e LEFT JOIN monitoring_sources s ON s.id=e.source_id WHERE e.organisation_id=:o AND s.id IS NULL",  # noqa: E501
+                "incident_service_orphans": "SELECT count(*) FROM incidents i LEFT JOIN services s ON s.id=i.service_id WHERE i.organisation_id=:o AND s.id IS NULL",  # noqa: E501
+                "incident_org_orphans": "SELECT count(*) FROM incidents i LEFT JOIN organisations o ON o.id=i.organisation_id WHERE i.organisation_id=:o AND o.id IS NULL",  # noqa: E501
+                "incident_event_incident_orphans": "SELECT count(*) FROM incident_events x LEFT JOIN incidents i ON i.id=x.incident_id WHERE x.organisation_id=:o AND i.id IS NULL",  # noqa: E501
+                "incident_event_event_orphans": "SELECT count(*) FROM incident_events x LEFT JOIN monitoring_events e ON e.id=x.event_id WHERE x.organisation_id=:o AND e.id IS NULL",  # noqa: E501
+                "incident_activity_incident_orphans": "SELECT count(*) FROM incident_activity a LEFT JOIN incidents i ON i.id=a.incident_id WHERE a.organisation_id=:o AND i.id IS NULL",  # noqa: E501
             }
             for name, sql in checks.items():
                 val = c.execute(text(sql), {"o": org}).scalar()
@@ -528,6 +619,16 @@ def migrate_tenant_data(*, source_url: str, tenant_admin_url: str, organisation_
                 sql = f"INSERT INTO {table} ({','.join(cols)}) VALUES ({placeholders}) ON CONFLICT ({conflict}) DO NOTHING"  # noqa: E501
                 if rows:
                     tx.execute(text(sql), rows)
+            # Keep the tenant reference sequence ahead of migrated
+            # references so post-migration creation cannot collide.
+            tx.execute(
+                text(
+                    "SELECT setval('incidents_reference_seq', "
+                    "GREATEST(1, COALESCE((SELECT MAX(CAST(substring(reference from 5) AS bigint)) "
+                    "FROM incidents WHERE organisation_id=:o), 1)))"
+                ),
+                {"o": org},
+            )
         with dst.connect() as c:
             for table, _cols in TABLES:
                 src_n = len(data[table])
