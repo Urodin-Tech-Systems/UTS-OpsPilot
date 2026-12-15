@@ -271,6 +271,12 @@ export function InventoryWorkspace({ organisationId }: { organisationId: string 
           >
             Services
           </Link>
+          <Link
+            className="secondary-button"
+            href={`/organisations/${organisationId}/incidents`}
+          >
+            Incidents
+          </Link>
         </nav>
       </header>
 

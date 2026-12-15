@@ -57,6 +57,16 @@ const tenantServicePath = new RegExp(
   `^organisations/${uuid}/services(/access|/${uuid}(/(archive|restore|assets|monitoring-events|ingestion-sources(/${uuid}/(rotate|revoke))?))?)?$`,
   "i",
 );
+// Incident Management (MVP 2B): browser routes only. Manual lifecycle
+// actions and create-from-monitoring-event under the service record path.
+const tenantIncidentPath = new RegExp(
+  `^organisations/${uuid}/incidents(/access|/${uuid}(/(acknowledge|start-investigation|assign|severity|resolve|reopen|close|notes))?)?$`,
+  "i",
+);
+const tenantIncidentFromEventPath = new RegExp(
+  `^organisations/${uuid}/services/${uuid}/monitoring-events/${uuid}/incidents$`,
+  "i",
+);
 const allowedMethods = new Set(["GET", "POST", "PATCH"]);
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -74,7 +84,9 @@ function isAllowedPath(route: string): boolean {
     tenantMemberAdminPath.test(route) ||
     tenantAssetTransferPath.test(route) ||
     tenantAuditPath.test(route) ||
-    tenantServicePath.test(route)
+    tenantServicePath.test(route) ||
+    tenantIncidentPath.test(route) ||
+    tenantIncidentFromEventPath.test(route)
   );
 }
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];

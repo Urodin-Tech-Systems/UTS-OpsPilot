@@ -890,6 +890,307 @@ export function healthClass(health: ServiceHealth): string {
   return HEALTH_CLASSES[health];
 }
 
+// ------------------------------------------------------------ incidents (MVP 2B)
+
+export function fetchIncidentsAccess(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<InventoryAccess> {
+  return request<InventoryAccess>(
+    organisationPath(organisationId, "incidents/access"),
+    { signal },
+  );
+}
+
+export type IncidentStatus = "open" | "acknowledged" | "investigating" | "resolved" | "closed";
+export type IncidentSeverity = "low" | "medium" | "high" | "critical";
+export type IncidentSource = "manual" | "monitoring";
+
+export type Incident = {
+  id: string;
+  organisation_id: string;
+  reference: string;
+  title: string;
+  description: string | null;
+  severity: IncidentSeverity;
+  status: IncidentStatus;
+  service_id: string;
+  service_identifier: string | null;
+  service_name: string | null;
+  site_id: string | null;
+  site_name: string | null;
+  asset_id: string | null;
+  asset_name: string | null;
+  source: IncidentSource;
+  triggering_event_id: string | null;
+  creator_member_id: string | null;
+  creator_label: string | null;
+  assignee_member_id: string | null;
+  assignee_label: string | null;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+  resolution_summary: string | null;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  event_count: number;
+};
+
+export type IncidentActivity = {
+  id: string;
+  incident_id: string;
+  actor_member_id: string | null;
+  actor_label: string | null;
+  action: string;
+  note: string | null;
+  from_status: string | null;
+  to_status: string | null;
+  from_severity: string | null;
+  to_severity: string | null;
+  related_event_id: string | null;
+  created_at: string;
+};
+
+export type IncidentEvent = {
+  event_id: string;
+  source_event_id: string;
+  event_type: string;
+  severity: string;
+  message: string | null;
+  occurred_at: string;
+  received_at: string;
+  associated_at: string;
+};
+
+export type IncidentDetail = Incident & {
+  activity: IncidentActivity[];
+  events: IncidentEvent[];
+};
+
+export type IncidentListResponse = {
+  items: Incident[];
+  total: number;
+  active_total: number;
+  high_total: number;
+  unassigned_total: number;
+  limit: number;
+  offset: number;
+};
+
+export type IncidentInput = {
+  title: string;
+  description?: string | null;
+  severity: IncidentSeverity;
+  service_id: string;
+  site_id?: string | null;
+  asset_id?: string | null;
+  assignee_member_id?: string | null;
+};
+
+export function listIncidents(
+  organisationId: string,
+  params: {
+    status?: IncidentStatus;
+    severity?: IncidentSeverity;
+    serviceId?: string;
+    assigneeMemberId?: string;
+    unassigned?: boolean;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<IncidentListResponse> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.severity) query.set("severity", params.severity);
+  if (params.serviceId) query.set("service_id", params.serviceId);
+  if (params.assigneeMemberId) query.set("assignee_member_id", params.assigneeMemberId);
+  if (params.unassigned) query.set("unassigned", "true");
+  const search = params.search?.trim();
+  if (search) query.set("search", search);
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<IncidentListResponse>(
+    `${organisationPath(organisationId, "incidents")}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function getIncident(
+  organisationId: string,
+  incidentId: string,
+  signal?: AbortSignal,
+): Promise<IncidentDetail> {
+  return request<IncidentDetail>(
+    organisationPath(organisationId, `incidents/${encodeURIComponent(incidentId)}`),
+    { signal },
+  );
+}
+
+export function createIncident(
+  organisationId: string,
+  input: IncidentInput,
+  csrf: string,
+): Promise<Incident> {
+  return request<Incident>(organisationPath(organisationId, "incidents"), {
+    method: "POST",
+    body: input,
+    csrf,
+  });
+}
+
+function incidentAction(
+  organisationId: string,
+  incidentId: string,
+  action: string,
+  csrf: string,
+  body?: unknown,
+): Promise<Incident> {
+  return request<Incident>(
+    organisationPath(
+      organisationId,
+      `incidents/${encodeURIComponent(incidentId)}/${action}`,
+    ),
+    { method: "POST", body, csrf },
+  );
+}
+
+export function acknowledgeIncident(organisationId: string, incidentId: string, csrf: string) {
+  return incidentAction(organisationId, incidentId, "acknowledge", csrf);
+}
+
+export function startIncidentInvestigation(
+  organisationId: string,
+  incidentId: string,
+  csrf: string,
+) {
+  return incidentAction(organisationId, incidentId, "start-investigation", csrf);
+}
+
+export function assignIncident(
+  organisationId: string,
+  incidentId: string,
+  assigneeMemberId: string | null,
+  csrf: string,
+) {
+  return incidentAction(organisationId, incidentId, "assign", csrf, {
+    assignee_member_id: assigneeMemberId,
+  });
+}
+
+export function setIncidentSeverity(
+  organisationId: string,
+  incidentId: string,
+  severity: IncidentSeverity,
+  csrf: string,
+) {
+  return incidentAction(organisationId, incidentId, "severity", csrf, { severity });
+}
+
+export function resolveIncident(
+  organisationId: string,
+  incidentId: string,
+  resolutionSummary: string,
+  csrf: string,
+) {
+  return incidentAction(organisationId, incidentId, "resolve", csrf, {
+    resolution_summary: resolutionSummary,
+  });
+}
+
+export function reopenIncident(
+  organisationId: string,
+  incidentId: string,
+  reason: string | null,
+  csrf: string,
+) {
+  return incidentAction(organisationId, incidentId, "reopen", csrf, { reason });
+}
+
+export function closeIncident(organisationId: string, incidentId: string, csrf: string) {
+  return incidentAction(organisationId, incidentId, "close", csrf);
+}
+
+export function addIncidentNote(
+  organisationId: string,
+  incidentId: string,
+  note: string,
+  csrf: string,
+): Promise<IncidentActivity> {
+  return request<IncidentActivity>(
+    organisationPath(
+      organisationId,
+      `incidents/${encodeURIComponent(incidentId)}/notes`,
+    ),
+    { method: "POST", body: { note }, csrf },
+  );
+}
+
+export const INCIDENT_STATUS_LABELS: Record<IncidentStatus, string> = {
+  open: "Open",
+  acknowledged: "Acknowledged",
+  investigating: "Investigating",
+  resolved: "Resolved",
+  closed: "Closed",
+};
+
+export const INCIDENT_STATUS_CLASSES: Record<IncidentStatus, string> = {
+  open: "inventory-badge-archived",
+  acknowledged: "inventory-badge-invited",
+  investigating: "inventory-badge-maintenance",
+  resolved: "inventory-badge-active",
+  closed: "inventory-badge-suspended",
+};
+
+export const INCIDENT_SEVERITY_LABELS: Record<IncidentSeverity, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  critical: "Critical",
+};
+
+export const INCIDENT_SEVERITY_CLASSES: Record<IncidentSeverity, string> = {
+  low: "inventory-badge-active",
+  medium: "inventory-badge-invited",
+  high: "inventory-badge-maintenance",
+  critical: "inventory-badge-archived",
+};
+
+export function incidentStatusLabel(status: IncidentStatus): string {
+  return INCIDENT_STATUS_LABELS[status];
+}
+
+export function incidentStatusClass(status: IncidentStatus): string {
+  return INCIDENT_STATUS_CLASSES[status];
+}
+
+export function incidentSeverityLabel(severity: IncidentSeverity): string {
+  return INCIDENT_SEVERITY_LABELS[severity];
+}
+
+export function incidentSeverityClass(severity: IncidentSeverity): string {
+  return INCIDENT_SEVERITY_CLASSES[severity];
+}
+
+export const INCIDENT_ACTIVITY_LABELS: Record<string, string> = {
+  created: "Created",
+  acknowledged: "Acknowledged",
+  investigation_started: "Investigation started",
+  investigation_note: "Investigation note",
+  assignment_changed: "Assignment changed",
+  severity_changed: "Severity changed",
+  resolved: "Resolved",
+  reopened: "Reopened",
+  closed: "Closed",
+  monitoring_event_associated: "Monitoring event associated",
+  monitoring_recovery_observed: "Recovery event observed (not auto-resolved)",
+};
+
+export function incidentActivityLabel(action: string): string {
+  return INCIDENT_ACTIVITY_LABELS[action] ?? action;
+}
+
 // ------------------------------------------------------------ audit viewer
 
 export type AuditEvent = {
