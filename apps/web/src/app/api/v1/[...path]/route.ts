@@ -67,7 +67,17 @@ const tenantIncidentFromEventPath = new RegExp(
   `^organisations/${uuid}/services/${uuid}/monitoring-events/${uuid}/incidents$`,
   "i",
 );
-const allowedMethods = new Set(["GET", "POST", "PATCH"]);
+// Notifications and operational reporting (MVP 2C): own notifications,
+// preferences, read state, report summary and CSV export only.
+const tenantNotificationPath = new RegExp(
+  `^organisations/${uuid}/notifications(/access|/preferences|/read-all|/${uuid}/read)?$`,
+  "i",
+);
+const tenantReportPath = new RegExp(
+  `^organisations/${uuid}/reports(/access|/summary|/incidents\\.csv)$`,
+  "i",
+);
+const allowedMethods = new Set(["GET", "POST", "PATCH", "PUT"]);
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 
 function resolveRequestId(request: NextRequest): string {
@@ -86,7 +96,9 @@ function isAllowedPath(route: string): boolean {
     tenantAuditPath.test(route) ||
     tenantServicePath.test(route) ||
     tenantIncidentPath.test(route) ||
-    tenantIncidentFromEventPath.test(route)
+    tenantIncidentFromEventPath.test(route) ||
+    tenantNotificationPath.test(route) ||
+    tenantReportPath.test(route)
   );
 }
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];
@@ -214,3 +226,4 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
 export const GET = proxy;
 export const POST = proxy;
 export const PATCH = proxy;
+export const PUT = proxy;

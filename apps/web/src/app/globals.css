@@ -65,7 +65,7 @@
 .inventory-badge-removed{background:#eef0ef;color:#5f6a65}
 .member-actions{align-items:flex-end}
 .member-actions .inventory-field{margin-top:0}
-.organisation-nav{display:flex;gap:10px}
+.organisation-nav{display:flex;flex-wrap:wrap;gap:10px}
 .organisation-nav .secondary-button{margin-top:0}
 .transfers-panel{flex:1 1 100%;min-width:0;margin-top:4px;border-top:1px solid #e7eeea;padding-top:12px}
 .transfers-panel-body{margin-top:10px}

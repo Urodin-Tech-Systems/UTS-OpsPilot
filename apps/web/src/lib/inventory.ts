@@ -244,7 +244,7 @@ function apiError(status: number, payload: ErrorPayload | null): ApiError {
 }
 
 type RequestOptions = {
-  method?: "GET" | "POST" | "PATCH";
+  method?: "GET" | "POST" | "PATCH" | "PUT";
   body?: unknown;
   csrf?: string;
   signal?: AbortSignal;
@@ -1289,4 +1289,240 @@ export async function downloadAuditExport(
     throw apiError(response.status, payload);
   }
   return response.blob();
+}
+
+// ------------------------------------------------------------ notifications & reports (MVP 2C)
+
+export function fetchNotificationsAccess(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<InventoryAccess> {
+  return request<InventoryAccess>(
+    organisationPath(organisationId, "notifications/access"),
+    { signal },
+  );
+}
+
+export function fetchReportsAccess(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<InventoryAccess> {
+  return request<InventoryAccess>(
+    organisationPath(organisationId, "reports/access"),
+    { signal },
+  );
+}
+
+export type NotificationCategory = "incidents" | "assignments" | "health";
+
+export type OrgNotification = {
+  id: string;
+  organisation_id: string;
+  recipient_member_id: string;
+  recipient_label: string | null;
+  category: NotificationCategory;
+  event_type: string;
+  title: string;
+  message: string;
+  incident_id: string | null;
+  incident_reference: string | null;
+  service_id: string | null;
+  service_identifier: string | null;
+  service_name: string | null;
+  read_at: string | null;
+  created_at: string;
+};
+
+export type NotificationListResponse = {
+  items: OrgNotification[];
+  total: number;
+  unread_total: number;
+  limit: number;
+  offset: number;
+};
+
+export type NotificationPreferences = {
+  organisation_id: string;
+  member_id: string;
+  member_label: string | null;
+  incidents_enabled: boolean;
+  assignments_enabled: boolean;
+  health_enabled: boolean;
+  updated_at: string;
+};
+
+export type ReportFilters = {
+  from?: string;
+  to?: string;
+  serviceId?: string;
+  severity?: IncidentSeverity;
+  status?: IncidentStatus;
+  siteId?: string;
+};
+
+export type ReportNameCount = {
+  name: string | null;
+  count: number;
+  avg_resolution_hours: number | null;
+};
+
+export type ReportSummary = {
+  organisation_id: string;
+  period_from: string;
+  period_to: string;
+  services_total: number;
+  services_monitored: number;
+  services_unmonitored: number;
+  health_distribution: {
+    healthy: number;
+    degraded: number;
+    unavailable: number;
+    unknown: number;
+    stale: number;
+  };
+  incidents_active: number;
+  incidents_unassigned: number;
+  incidents_by_status: ReportNameCount[];
+  incidents_by_severity_active: ReportNameCount[];
+  incidents_created_in_period: number;
+  incidents_resolved_in_period: number;
+  avg_resolution_hours: number | null;
+  incidents_by_service_in_period: {
+    service_id: string;
+    service_name: string | null;
+    service_identifier: string | null;
+    count: number;
+  }[];
+  trend: { day: string; created: number; resolved: number }[];
+};
+
+export function reportQuery(filters: ReportFilters = {}): URLSearchParams {
+  const query = new URLSearchParams();
+  if (filters.from) query.set("from", filters.from);
+  if (filters.to) query.set("to", filters.to);
+  if (filters.serviceId) query.set("service_id", filters.serviceId);
+  if (filters.severity) query.set("severity", filters.severity);
+  if (filters.status) query.set("status", filters.status);
+  if (filters.siteId) query.set("site_id", filters.siteId);
+  return query;
+}
+
+export function listNotifications(
+  organisationId: string,
+  params: { unreadOnly?: boolean; category?: NotificationCategory; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<NotificationListResponse> {
+  const query = new URLSearchParams();
+  if (params.unreadOnly) query.set("unread_only", "true");
+  if (params.category) query.set("category", params.category);
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<NotificationListResponse>(
+    `${organisationPath(organisationId, "notifications")}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function markNotificationRead(
+  organisationId: string,
+  notificationId: string,
+  csrf: string,
+): Promise<OrgNotification> {
+  return request<OrgNotification>(
+    organisationPath(
+      organisationId,
+      `notifications/${encodeURIComponent(notificationId)}/read`,
+    ),
+    { method: "POST", csrf },
+  );
+}
+
+export function markAllNotificationsRead(
+  organisationId: string,
+  csrf: string,
+): Promise<{ updated: number }> {
+  return request<{ updated: number }>(
+    organisationPath(organisationId, "notifications/read-all"),
+    { method: "POST", csrf },
+  );
+}
+
+export function getNotificationPreferences(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<NotificationPreferences> {
+  return request<NotificationPreferences>(
+    organisationPath(organisationId, "notifications/preferences"),
+    { signal },
+  );
+}
+
+export function updateNotificationPreferences(
+  organisationId: string,
+  prefs: {
+    incidents_enabled?: boolean;
+    assignments_enabled?: boolean;
+    health_enabled?: boolean;
+  },
+  csrf: string,
+): Promise<NotificationPreferences> {
+  return request<NotificationPreferences>(
+    organisationPath(organisationId, "notifications/preferences"),
+    { method: "PUT", body: prefs, csrf },
+  );
+}
+
+export function fetchReportSummary(
+  organisationId: string,
+  filters: ReportFilters = {},
+  signal?: AbortSignal,
+): Promise<ReportSummary> {
+  const query = reportQuery(filters);
+  const suffix = query.toString();
+  return request<ReportSummary>(
+    `${organisationPath(organisationId, "reports/summary")}${suffix ? `?${suffix}` : ""}`,
+    { signal },
+  );
+}
+
+export async function downloadIncidentsReportCsv(
+  organisationId: string,
+  filters: ReportFilters = {},
+): Promise<Blob> {
+  const query = reportQuery(filters);
+  const suffix = query.toString();
+  let response: Response;
+  try {
+    response = await fetch(
+      `${organisationPath(organisationId, "reports/incidents.csv")}${suffix ? `?${suffix}` : ""}`,
+      { credentials: "same-origin", cache: "no-store", headers: { Accept: "text/csv" } },
+    );
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", "We could not reach the service. Check your connection and try again.");
+  }
+  if (!response.ok) {
+    let payload: ErrorPayload | null = null;
+    try {
+      payload = (await response.json()) as ErrorPayload;
+    } catch {
+      payload = null;
+    }
+    throw apiError(response.status, payload);
+  }
+  return response.blob();
+}
+
+export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
+  incident_created: "Incident created",
+  severity_escalated: "Severity escalated",
+  incident_assigned: "Incident assigned",
+  incident_acknowledged: "Incident acknowledged",
+  incident_resolved: "Incident resolved",
+  incident_reopened: "Incident reopened",
+  incident_closed: "Incident closed",
+  health_changed: "Service health changed",
+};
+
+export function notificationEventLabel(eventType: string): string {
+  return NOTIFICATION_EVENT_LABELS[eventType] ?? eventType;
 }

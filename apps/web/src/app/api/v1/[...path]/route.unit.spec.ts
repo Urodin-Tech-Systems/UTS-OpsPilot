@@ -340,3 +340,35 @@ test.describe("proxy request correlation", () => {
     expect(response.headers.get("x-request-id")).toMatch(/^[0-9a-f]{32}$/);
   });
 });
+
+test.describe("MVP 2C notification and report proxy paths", () => {
+  const org = "c0000000-0000-4000-8000-000000000001";
+  const member = "d0000000-0000-4000-8000-000000000002";
+
+  test("allows notification and report browser routes", async () => {
+    for (const path of [
+      ["organisations", org, "notifications"],
+      ["organisations", org, "notifications", "access"],
+      ["organisations", org, "notifications", "preferences"],
+      ["organisations", org, "reports", "access"],
+      ["organisations", org, "reports", "summary"],
+      ["organisations", org, "reports", "incidents.csv"],
+    ]) {
+      const response = await proxyGetPath(path);
+      expect(response.status, path.join("/")).toBe(200);
+    }
+  });
+
+  test("rejects notification and report paths outside the allowlist", async () => {
+    for (const path of [
+      ["organisations", org, "notifications", member],
+      ["organisations", org, "notifications", member, "read", "extra"],
+      ["organisations", org, "reports"],
+      ["organisations", org, "reports", "incidents.pdf"],
+      ["organisations", org, "reports", "summary", "extra"],
+    ]) {
+      const response = await proxyGetPath(path);
+      expect(response.status, path.join("/")).toBe(404);
+    }
+  });
+});
