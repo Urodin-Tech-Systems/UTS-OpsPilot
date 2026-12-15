@@ -215,3 +215,16 @@ Browser E2E and live demo results are recorded in the QA matrix
 verified production-capable MVP 1 candidate — not formally accepted**:
 independent G-13/G-14/G-15 reviews and G-16 acceptance remain deferred,
 and no production tenant data may be onboarded on the shared layout.
+
+## Postscript — MVP 2A build (2026-12-15)
+
+MVP 1 above was consolidated: PR #3 merged into `main` (merge commit
+`d02f21e`) and milestone tag `v0.3.0-mvp1-internal.1` (`b16494b`) created.
+MVP 2A (Service Registry and Monitoring Foundation) is implemented on
+`feat/mvp2-service-monitoring-core` from that `main`; see
+[SERVICE-REGISTRY-MONITORING.md](../product/SERVICE-REGISTRY-MONITORING.md)
+and the MVP 2A section of the
+[QA acceptance matrix](../quality/QA-ACCEPTANCE-MATRIX.md). The MVP 1
+classification is unchanged by MVP 2A: internally verified, demonstrably
+not yet independently reviewed or formally accepted, and not approved for
+production tenant onboarding.

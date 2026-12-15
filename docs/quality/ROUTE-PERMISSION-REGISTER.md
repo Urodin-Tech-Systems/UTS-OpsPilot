@@ -102,3 +102,31 @@ all three jobs passed) plus the local runs of 2026-12-06 and 2026-12-07:
 These are local and CI results, not independent review. Raw browser traces were
 not retained or sanitized; only reviewed screenshots were kept. Independent
 review remains required before this register is accepted.
+
+## MVP 2A — Service Registry and Monitoring routes (2026-12-15)
+
+Design: [SERVICE-REGISTRY-MONITORING.md](../product/SERVICE-REGISTRY-MONITORING.md).
+Permissions mirror inventory: `services.read` (all roles incl. viewer),
+`services.write` (owner/admin/member), `services.manage` (owner/admin).
+
+| Method | Route | Auth | Permission | Tenant boundary | Errors (selected) | Tests | Status |
+|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/organisations/{id}/services/access` | Session | `services.read` | Validated tenant only; returns services.* permissions for the workspace gate | 403; 401; 503 `TENANT_UNAVAILABLE` | `apps/api/tests/test_organisations.py` | Implemented |
+| GET | `/api/v1/organisations/{id}/services` | Session | `services.read` | Validated tenant only; search/env/status filters, bounded pagination | 403; 401 | `apps/api/tests/test_services.py`; `tests/test_services_database.py` | Implemented (MVP 2A) |
+| POST | `/api/v1/organisations/{id}/services` | Session; Origin+CSRF | `services.write` | Validated tenant; owner/site/assets must be same-tenant | 403; 409 `DUPLICATE_IDENTIFIER`; 422 | `test_services.py`; DB suite | Implemented |
+| GET | `/api/v1/organisations/{id}/services/{service_id}` | Session | `services.read` | Validated tenant only | 403; 404 | `test_services.py`; DB suite | Implemented |
+| PATCH | `/api/v1/organisations/{id}/services/{service_id}` | Session; Origin+CSRF | `services.write` | Validated tenant; empty patch rejected | 403; 404; 409 `RECORD_ARCHIVED`; 422 | `test_services.py`; DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/services/{service_id}/archive` | Session; Origin+CSRF | `services.manage` | Validated tenant; revokes active ingestion sources | 403; 404; 409 | DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/services/{service_id}/restore` | Session; Origin+CSRF | `services.manage` | Validated tenant | 403; 404; 409 | DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/services/{service_id}/assets` | Session; Origin+CSRF | `services.write` | Replaces the service's asset set; every asset same-tenant | 403; 404; 422 `INVALID_ASSET` | DB suite | Implemented |
+| GET | `/api/v1/organisations/{id}/services/{service_id}/monitoring-events` | Session | `services.read` | Validated tenant only; bounded timeline | 403; 404 | DB suite | Implemented |
+| GET | `/api/v1/organisations/{id}/services/{service_id}/ingestion-sources` | Session | `services.read` | Validated tenant; token/hash never returned | 403; 404 | `test_services.py` | Implemented |
+| POST | `/api/v1/organisations/{id}/services/{service_id}/ingestion-sources` | Session; Origin+CSRF | `services.write` | Plaintext token returned once | 403; 404; 409 archived | `test_services.py`; DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/services/{service_id}/ingestion-sources/{source_id}/rotate` | Session; Origin+CSRF | `services.write` | Old token invalid immediately | 403; 404 | DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/services/{service_id}/ingestion-sources/{source_id}/revoke` | Session; Origin+CSRF | `services.manage` | Token dead for ingestion | 403; 404 | DB suite | Implemented |
+| POST | `/api/v1/services/{service_id}/monitoring-events` | **Ingestion token only** (`X-OpsPilot-Ingestion-Token`); no session/CSRF; **not browser-proxied** | n/a (token bound to service) | Tenant resolved server-side from token hash; URL service must match token binding before any write | 401; 413 (>16,384 bytes); 422 | `test_services.py`; DB suite; `E2E-SVC-005/006` | Implemented |
+| GET | `/organisations/{id}/services` (web page) | Session (web); upstream enforces | `services.read` (upstream) | Validated tenant only | Denied/expired state with no data | `e2e/services.spec.ts` (`E2E-SVC-001`–`004`) | Implemented |
+
+Browser-proxy allowlist covers the session-authenticated service shapes
+only; the token ingestion route is intentionally absent from
+`apps/web/src/app/api/v1/[...path]/route.ts`.

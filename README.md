@@ -1,12 +1,13 @@
 # UTS OpsPilot
 
-[![CI](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/workflows/ci.yml/badge.svg?branch=release%2F0.2a-verification)](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/workflows/ci.yml)
+[![CI](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/workflows/ci.yml)
 
 **A multi-tenant IT operations and infrastructure management platform, built as a security-first modular monolith.**
 
 UTS OpsPilot is an actively developed engineering project from [Urodin Tech Systems](https://github.com/Urodin-Tech-Systems). It brings a Next.js operations workspace, a FastAPI application boundary and PostgreSQL-backed tenant isolation into one runnable foundation. The current milestone focuses on the parts that every later operations capability depends on: identity, sessions, authorisation, tenant context, auditability, organisation member administration and a first organisation-scoped inventory domain.
 
-> **Release status: Release 0.2A is NOT READY.**
+> **Release status: MVP 1 is demo-ready and internally verified (merged on `main`, PR #3) - not production-approved.**
+> MVP 2A (Service Registry and Monitoring Foundation) is implemented on `feat/mvp2-service-monitoring-core`. Independent G-13/G-14/G-15 reviews and G-16 acceptance remain deferred. See [Phase 1 readiness](docs/release/PHASE-1-MVP-READINESS.md), [MVP 2A design](docs/product/SERVICE-REGISTRY-MONITORING.md) and the [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md).
 > The identity/session and Inventory Core slices are implemented and CI-verified on `release/0.2a-verification` (PR #1, draft), but this is **not** a production release, security approval or QA acceptance. Independent Security, Database, Backend/API and QA reviews remain open, no production identity provider or hosting is selected, and the Platform Control Plane is deferred. See the [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
 
 ## Why I built this
@@ -50,17 +51,18 @@ The long-term product direction is a multi-tenant platform for managing infrastr
 | API | FastAPI modular monolith with versioned `/api/v1` routes, typed request/response models and structured errors. |
 | Identity | Provider-neutral OIDC Authorization Code + PKCE login foundation. Login stays disabled until issuer and client settings are supplied. |
 | Sessions | Opaque 256-bit PostgreSQL-backed sessions, digest-only storage, idle/absolute expiry, rotation, revocation, CSRF and exact Origin checks. |
-| Tenancy | Server-derived tenant context, named permissions and PostgreSQL row-level security. A documented GUC residual remains non-production only. |
+| Tenancy | Per-tenant PostgreSQL databases with tenant-specific LOGIN credentials behind a shared control plane (ADR-010/SEC-001, merged in MVP 1). Server-derived tenant context from verified session + active membership; forced RLS is defence in depth. Shared GUC mode is demo/development only and rejected by production settings. |
+| Service Registry and Monitoring (MVP 2A) | Organisation-scoped services linked to existing members, sites and assets; per-service ingestion tokens (hashed at rest, shown once); idempotent monitoring-event ingestion; derived health (healthy/degraded/unavailable/not monitored/stale). **Implemented on `feat/mvp2-service-monitoring-core`.** See [MVP 2A design](docs/product/SERVICE-REGISTRY-MONITORING.md). |
 | Inventory Core | Organisation-scoped sites and assets with archive/restore, bounded pagination, permission checks and audit events. |
 | Member administration (P0.3) | Organisation profile and membership management on the server: list members, invite (creates an `invited`, unlinked membership; no email is sent and acceptance is not implied), change roles, suspend/reactivate and remove members. Admins manage only member/viewer accounts, nobody can modify their own membership through the API, and the last active owner cannot be demoted, suspended or removed. Every mutation writes its audit row in the same transaction. |
 | Asset accountability and transfers (P0.4) | Each asset can carry a custodian — an active member of the same organisation — and custody or site changes move through a controlled transfer lifecycle: initiate, then complete or cancel. Only one transfer per asset may be pending at a time; completion re-validates the destination and applies the asset update, the transfer record and its audit event in one transaction. Requires `inventory.manage`; viewers see the recorded history read-only. |
 | Audit viewer, dashboard and CSV export (P0.5) | Owners and admins (`audit.read`) can browse the organisation's recorded audit events — member administration, inventory changes and asset transfers — with action/resource/actor/date filters, bounded pagination, a summary dashboard (totals, last-24h/7d/30d counts, breakdowns by action, resource type and actor), and a CSV export capped at 1,000 rows. Records are read-only and tenant-scoped server-side under the existing forced-RLS `audit_events` table; sensitive detail keys are stripped and CSV cells are neutralised against spreadsheet formula injection. |
-| Platform Control Plane | **Deferred / not implemented.** No platform schema, route, permission or test exists. |
-| Monitoring, incident response, AI operations | **Deferred.** These are product-direction items, not implemented features in this repository. |
+| Platform Control Plane | **Foundation implemented (SEC-001):** `control.tenants` registry, routing metadata and provisioning status exist; the broader platform-administration product (ADR-006) remains deferred. |
+| Incident response, AI operations | **Deferred.** Monitoring *events* exist (MVP 2A); incident workflows, alerting and AI operations are not implemented. |
 
 ## Current milestone and roadmap
 
-**Current milestone: Release 0.2A verification** on `release/0.2a-verification`.
+**Current milestone: MVP 1 merged on `main` (PR #3, merge `d02f21e`; tag `v0.3.0-mvp1-internal.1` at `b16494b`); MVP 2A on `feat/mvp2-service-monitoring-core`.**
 
 | Milestone | Status |
 |---|---|
@@ -73,7 +75,7 @@ The long-term product direction is a multi-tenant platform for managing infrastr
 | P0.6 — documentation, guided demo and portfolio readiness | **Implemented on `feat/p0.6-demo-documentation`** — guided end-to-end walkthrough, genuine live-stack screenshots, evidence index and documentation refresh. Not merged; not a release claim. |
 | Later — monitoring, incident workflows, integrations and AI-assisted operations | **Design direction only.** No production features or provider commitments. |
 
-The branch is intentionally kept in a verification state: PR #1 remains draft until independent reviewers assess the implementation and the release owner records a go/no-go decision.
+`main` is the canonical integration branch. Historical branches/tags are preserved; the MVP 1 milestone tag must not be moved. MVP 1 classification: demo-ready and internally verified, not production-approved (G-13/G-14/G-15/G-16 deferred).
 
 ## Engineering highlights
 
@@ -93,7 +95,13 @@ The branch is intentionally kept in a verification state: PR #1 remains draft un
 - Named permissions such as `inventory.read`, `inventory.write` and `inventory.manage` are checked server-side.
 - PostgreSQL RLS adds defence in depth using transaction-local context.
 - Separate runtime, auth and function-owner database roles reduce standing privilege.
-- The residual custom-GUC risk is explicitly documented and accepted only for non-production implementation.
+- In production mode each tenant lives in its own PostgreSQL database with its own LOGIN role (ADR-010), so caller-settable GUCs cannot cross tenants; shared GUC mode remains non-production/demo only.
+
+### Service Registry and Monitoring (MVP 2A)
+
+- Services: organisation-scoped records (unique identifier, category, environment, criticality, optional owner member and primary site) with composite-FK links to existing members/sites/assets, archive/restore lifecycle, `services.read`/`write`/`manage` permissions and same-transaction audit events. Archiving revokes ingestion sources.
+- Ingestion is a token-only boundary (`POST /api/v1/services/{id}/monitoring-events`, 202): tokens are stored only as SHA-256 hashes, shown once, bound to one service, body-capped at 16,384 bytes, replay-idempotent, and deliberately not exposed through the browser proxy. Tenant resolution is server-side from the token hash; no caller-supplied organisation/database selector is authority.
+- Health derives from the latest event by `occurred_at`: ok = healthy, warning = degraded, critical = unavailable, none = **Not monitored**, older than 30 minutes = **Stale**. Absence of failures is never healthy. See the [MVP 2A design](docs/product/SERVICE-REGISTRY-MONITORING.md).
 
 ### Inventory Core
 
@@ -304,6 +312,8 @@ CI evidence:
 
 CI is necessary but not sufficient. The current gate status, exact evidence and remaining approvals are tracked in the [gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md) and [QA-001](docs/quality/QA-001-test-strategy.md).
 
+MVP 2A local evidence on 2026-12-15 (Windows host, disposable PostgreSQL 16; detail in [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md) `M2A-QA-*`): backend default suite **341 passed** (72 opt-in DB skips), Ruff clean; DB suites enabled **28 passed, 0 skipped** plus identity **44 passed**; frontend unit **58 passed**, typecheck/lint clean, production build passed. Genuine defects found by first clean DB apply (migration 0014 role privilege) and first E2E run (services workspace access endpoint) were fixed and re-verified. PR CI remains the mandatory merge gate.
+
 ## Project structure
 
 ```text
@@ -360,6 +370,9 @@ docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /mi
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0009_oidc_transaction_prune_skip_locked.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0010_member_removed_status.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0011_asset_transfers.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0012_oidc_logout_hint.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0013_control_plane_tenant_registry.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0014_service_monitoring.sql
 ```
 
 The API must connect with `opspilot_app` and `opspilot_auth_login`, never the migration/admin role. See [database setup](infra/db/README.md).

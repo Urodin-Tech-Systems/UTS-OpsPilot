@@ -219,3 +219,26 @@ Production remediation and autonomous production actions remain excluded; any fu
 - Authentication and server-side organization authorization pass the defined automated checks.
 - Known limitations and any deferred Should items are recorded in the release notes or follow-up backlog.
 - Product/stakeholder approval remains pending until explicitly recorded by an authorized reviewer.
+
+## Amendment — MVP 1 merged and MVP 2A scope (2026-12-15)
+
+This is a dated amendment; the historical Release 0.1/0.2 mapping above is
+preserved unchanged.
+
+- **MVP 1 (complete, merged):** identity/sessions, member administration,
+  Inventory Core, asset transfers, audit viewer/export — plus SEC-001
+  per-tenant PostgreSQL isolation (ADR-010) — integrated into `main` by
+  PR #3 (merge `d02f21e`); milestone tag `v0.3.0-mvp1-internal.1` at
+  `b16494b`. Classification recorded in
+  [PHASE-1-MVP-READINESS.md](../release/PHASE-1-MVP-READINESS.md):
+  demo-ready and internally verified; **not** production-approved.
+  G-13/G-14/G-15 independent reviews and G-16 acceptance remain deferred.
+- **MVP 2A — Service Registry and Monitoring Foundation (this branch):**
+  organisation-scoped service registry linked to existing members, sites
+  and assets; token-authenticated monitoring-event ingestion with
+  idempotent replay; derived health (healthy/degraded/unavailable/
+  unknown/stale — absence of events is never "healthy"); tenant-scoped
+  workspace UI and audit. See
+  [SERVICE-REGISTRY-MONITORING.md](SERVICE-REGISTRY-MONITORING.md).
+  No incidents workflow, worker, alerting, auto-remediation or AI actions
+  are in scope yet.
