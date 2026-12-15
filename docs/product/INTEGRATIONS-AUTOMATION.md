@@ -59,7 +59,12 @@ write; viewer may read. Enforced server-side on every route.
 - No third-party product integrations exist; only generic webhook
   foundations. No marketplace, workflow engine, or AI actions.
 - Outbound delivery runs when an authorised user invokes process-due
-  (or a future scheduler); there is no background worker yet.
+  (or a future scheduler); there is no background worker yet. This is
+  an API-driven processing model: deliveries only progress when
+  process-due is invoked, so unattended/timely production delivery must
+  not be claimed for MVP 2. MVP 3 or MVP 4 must add a scheduled worker
+  that periodically claims due deliveries, honours bounded backoff and
+  records attempts/outcomes without user invocation.
 - DNS-rebinding TOCTOU residual risk as noted above.
 - Database integration and browser E2E suites run in CI against
   disposable PostgreSQL; local verification covered unit, lint,

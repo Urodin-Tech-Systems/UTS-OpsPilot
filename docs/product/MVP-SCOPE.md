@@ -276,3 +276,18 @@ not `main`):
 - Narrow automation rules (trigger + conditions -> create_incident/notify_admins) with idempotent, auditable execution history and loop prevention. No workflow engine, arbitrary code/HTTP, marketplace or third-party integrations.
 - Permissions: integrations.read/integrations.write, automations.read/automations.write (viewer read-only).
 - Schema: migration 0017_integrations_automation.sql plus per-tenant tenant_schema_0005_integrations.sql. See docs/product/INTEGRATIONS-AUTOMATION.md.
+
+## Amendment - MVP 2 Integrated Verification (2026-12-16)
+
+Final integrated verification on the MVP 2D branch (PR #7, stacked on
+PR #6/PR #5/PR #4): a cross-feature lifecycle test exercises service
+registration, monitoring ingestion/health, single-active-incident
+association and escalation, incident lifecycle, notifications and
+preferences, reporting period boundaries, inbound integration mapping,
+automation idempotency, signed outbound delivery with retry, failure
+isolation for disabled integrations, and audit evidence. See
+QA-ACCEPTANCE-MATRIX M2I-QA-01..11. Recommendation recorded there is
+pending the PR #7 CI database and browser suites. G-13/G-14/G-15 and
+G-16 remain deferred; production readiness is not claimed. Outbound
+delivery remains process-due API-driven; a background worker is an
+MVP 3/4 requirement.

@@ -119,3 +119,27 @@ Independent reviews G-13/G-14/G-15 and G-16 acceptance remain deferred. Email de
 | M2D-QA-08 | Frontend workspace + proxy allowlist (inbound ingestion never proxied) | `apps/web/src/lib/mvp2d.unit.spec.ts`, `route.unit.spec.ts`, `e2e/mvp2d.spec.ts` |
 
 Database and browser suites run in CI on disposable PostgreSQL; locally unverified (no PostgreSQL/Docker in the dev environment). No third-party integration or production delivery is claimed.
+
+## MVP 2 Integrated verification rows (2026-12-16)
+
+Base: MVP 2D branch feat/mvp2d-integrations-automation, PR #7 stacked on PR #6 (2C) / #5 (2B) / #4 (2A). No merge performed. G-13/G-14/G-15 independent reviews and G-16 formal acceptance remain DEFERRED. Production readiness is NOT claimed.
+
+| ID | Scenario | Expected outcome | Evidence | Result |
+|---|---|---|---|---|
+| M2I-QA-01 | Service registration, monitoring source, event ingestion and derived health | Warning degrades health, critical escalates, ok restores healthy without resolving the incident | tests/test_mvp2_integrated_database.py::test_mvp2_full_operational_lifecycle; apps/web/e2e/mvp2-integrated.spec.ts (E2E-2I-001) | Local: collect-only (2 skipped, no PostgreSQL locally). CI disposable-PostgreSQL verification required on PR #7 |
+| M2I-QA-02 | Monitoring idempotency, single active incident, severity escalation-only | Replay is a duplicate with no new incident/severity change; new critical event associates with the same incident and escalates severity | test_mvp2_full_operational_lifecycle | Local collect-only; CI verification required |
+| M2I-QA-03 | Incident lifecycle acknowledge/investigate/assign/resolve/close, invalid transition and viewer/foreign-assignee denial | Valid transitions succeed in order; viewer write and cross-organisation assignee rejected; acknowledge after resolve rejected as conflict | test_mvp2_full_operational_lifecycle; E2E-2I-001 browser lifecycle | Local collect-only; CI verification required |
+| M2I-QA-04 | Notifications generation, recipient scoping, mark-read scoping, preference suppression | Owner audience and assignee notified; cross-recipient mark-read is invisible (404-class); disabled incidents preference suppresses owner notification on resolve while assignee still receives it | test_mvp2_full_operational_lifecycle; E2E-2I-001 notifications page | Local collect-only; CI verification required |
+| M2I-QA-05 | Reporting period boundaries and export | Created/resolved counted in [from,to) window; empty prior window counts zero; export returns the incident reference | test_mvp2_full_operational_lifecycle; E2E-2I-001 reports page | Local collect-only; CI verification required |
+| M2I-QA-06 | Inbound integration authentication, signed mapping into monitoring/incident, replay idempotency | Bad signature rejected; valid signed monitoring.event processed via existing services (monitoring + automation incidents); replay returns duplicate and creates no new incident/execution | tests/test_mvp2_integrated_database.py::test_mvp2_integration_automation_outbound_lifecycle; E2E-2I-001 signed inbound POST + replay | Local collect-only; CI verification required |
+| M2I-QA-07 | Automation permitted actions only, idempotent execution | Critical rule executes exactly once (create_incident); replay and retries create no duplicate incidents or executions | test_mvp2_integration_automation_outbound_lifecycle | Local collect-only; CI verification required |
+| M2I-QA-08 | Outbound delivery signing, failure, manual retry, duplicate prevention; SSRF rejection | 500 marks deliveries failed with signed requests; retry then succeeds; delivered rows never resent; private-network destination URL rejected at configuration | test_mvp2_integration_automation_outbound_lifecycle | Local collect-only; CI verification required |
+| M2I-QA-09 | Disabled integration failure isolation; secret non-exposure; cross-tenant denial | Disabled inbound token rejected while direct monitoring ingestion and ordinary incident listing keep working; secret absent from record/config serialisation; viewer writes and outsider reads denied | test_mvp2_integration_automation_outbound_lifecycle | Local collect-only; CI verification required |
+| M2I-QA-10 | Audit trail across increments | incident.* audit actions recorded for acknowledge/investigate/assign/resolve/close and integration.* management actions | test_mvp2_full_operational_lifecycle; test_mvp2_integration_automation_outbound_lifecycle; E2E-2I-001 audit count check | Local collect-only; CI verification required |
+| M2I-QA-11 | Fresh provisioning / migration fan-out 0014-0017, tenant schemas 0002-0005, forced RLS | Existing migration + provisioning CI steps and tenant-isolation suites pass unchanged | CI Backend checks job (provision roles, apply migrations, verify ledger, DB suites) | CI verification required on PR #7 |
+
+Operational limitation (explicit): outbound delivery is processed through the
+process-due API, not a continuously running background worker. A scheduled
+worker that periodically claims due deliveries, honours bounded backoff and
+records outcomes is required in MVP 3 or MVP 4 before unattended production
+delivery can be claimed. No queue infrastructure was added in this increment.
