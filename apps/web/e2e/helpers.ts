@@ -43,6 +43,10 @@ export const SERVICES = {
   serviceActive: "a3000000-0000-4000-8000-000000000001",
 } as const;
 
+export const INCIDENTS = {
+  incidentSeeded: "a4000000-0000-4000-8000-000000000001",
+} as const;
+
 export type SessionState = {
   authenticated: boolean;
   account_id?: string;
@@ -59,6 +63,12 @@ export function servicesPath(
   organisationId: string = ORGANISATIONS.a,
 ): string {
   return `/organisations/${organisationId}/services`;
+}
+
+export function incidentsPath(
+  organisationId: string = ORGANISATIONS.a,
+): string {
+  return `/organisations/${organisationId}/incidents`;
 }
 
 export function psql(sql: string): string {
@@ -107,6 +117,12 @@ export function resetDatabase(): void {
 
     -- Service/monitoring rows first: their composite FKs (RESTRICT) would
     -- otherwise block the asset/site cleanup below.
+    DELETE FROM incident_activity
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM incident_events
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM incidents
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
     DELETE FROM monitoring_events
      WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
     DELETE FROM service_assets
@@ -156,6 +172,20 @@ export function resetDatabase(): void {
     VALUES (
       '${ORGANISATIONS.a}', '${SERVICES.serviceActive}', '${INVENTORY.assetActive}'
     );
+    -- Synthetic seeded incident (MVP 2B) for viewer/queue checks. The
+    -- sequence is parked high so UI-created incidents never collide
+    -- with the seeded INC-000001 reference.
+    INSERT INTO incidents (
+      id, organisation_id, reference, title, description, severity, status,
+      service_id, site_id, source, creator_member_id
+    )
+    VALUES (
+      '${INCIDENTS.incidentSeeded}', '${ORGANISATIONS.a}', 'INC-000001',
+      'E2E seeded incident', 'Synthetic seeded incident', 'high', 'open',
+      '${SERVICES.serviceActive}', '${INVENTORY.siteActive}', 'manual',
+      '10000000-0000-4000-8000-000000000001'
+    );
+    SELECT setval('incidents_reference_seq', 1000);
   `);
 }
 

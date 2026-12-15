@@ -216,6 +216,42 @@ test.describe("proxy service registry allowlist", () => {
   }
 });
 
+// MVP 2B: browser incident shapes pass, including create-from-event
+// under the service record path; lookalikes do not pass.
+test.describe("proxy incident allowlist", () => {
+  const org = "c0000000-0000-4000-8000-000000000001";
+  const svc = "d0000000-0000-4000-8000-000000000002";
+  const incident = "e0000000-0000-4000-8000-000000000003";
+  const allowed: string[][] = [
+    ["organisations", org, "incidents"],
+    ["organisations", org, "incidents", "access"],
+    ["organisations", org, "incidents", incident],
+    ["organisations", org, "incidents", incident, "acknowledge"],
+    ["organisations", org, "incidents", incident, "resolve"],
+    ["organisations", org, "incidents", incident, "notes"],
+    ["organisations", org, "services", svc, "monitoring-events", incident, "incidents"],
+  ];
+  for (const path of allowed) {
+    test(`forwards ${path.join("/")}`, async () => {
+      const response = await proxyGetPath(path);
+      expect(response.status).toBe(200);
+    });
+  }
+  const rejected: string[][] = [
+    ["organisations", org, "incidents", "access", "extra"],
+    ["organisations", org, "incidents", incident, "delete"],
+    ["organisations", org, "incidents", incident, "resolve", "extra"],
+    ["organisations", org, "services", svc, "monitoring-events", incident],
+    ["organisations", "not-a-uuid", "incidents", "access"],
+  ];
+  for (const path of rejected) {
+    test(`rejects ${path.join("/")}`, async () => {
+      const response = await proxyGetPath(path);
+      expect(response.status).toBe(404);
+    });
+  }
+});
+
 test.describe("proxy Set-Cookie forwarding", () => {
   test("forwards multiple independent cookies without combining or dropping", async () => {
     const response = await proxyGet([

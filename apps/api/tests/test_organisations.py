@@ -104,6 +104,12 @@ class FakeTenantStore:
             raise self.error
         return self.result
 
+    def get_incidents_access(self, *, account_id, organisation_id):
+        self.requested.append((account_id, organisation_id))
+        if self.error is not None:
+            raise self.error
+        return self.result
+
 
 def membership_row(*, role="member", organisation_id=None, membership_status="active"):
     return {
@@ -244,6 +250,44 @@ def test_services_access_returns_safe_member_metadata(client) -> None:
         "slug": "synthetic-organisation",
         "role": "viewer",
         "permissions": ["services.read"],
+    }
+    assert store.requested == [(account_id, organisation_id)]
+
+
+def test_incidents_access_requires_authentication(client) -> None:
+    _install(None, FakeTenantStore())
+    response = client.get(f"/api/v1/organisations/{uuid4()}/incidents/access")
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "UNAUTHENTICATED"
+
+
+def test_incidents_access_returns_safe_member_metadata(client) -> None:
+    account_id = uuid4()
+    organisation_id = uuid4()
+
+    from opspilot_api.tenant_store import InventoryAccess
+
+    store = FakeTenantStore(
+        InventoryAccess(
+            organisation_id=organisation_id,
+            name="Synthetic Organisation",
+            slug="synthetic-organisation",
+            role="viewer",
+            permissions=("incidents.read",),
+        )
+    )
+    _install(principal(account_id), store)
+
+    response = client.get(f"/api/v1/organisations/{organisation_id}/incidents/access")
+
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "organisation_id": str(organisation_id),
+        "name": "Synthetic Organisation",
+        "slug": "synthetic-organisation",
+        "role": "viewer",
+        "permissions": ["incidents.read"],
     }
     assert store.requested == [(account_id, organisation_id)]
 

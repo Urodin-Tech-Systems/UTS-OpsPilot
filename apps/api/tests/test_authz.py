@@ -131,9 +131,29 @@ def test_inventory_permission_matrix_matches_md_approval() -> None:
     assert "inventory.write" in permissions_for_role("member")
     assert "inventory.manage" not in permissions_for_role("member")
     assert permissions_for_role("viewer") == frozenset(
-        {"organisation.read", "operations.read", "inventory.read", "services.read"}
+        {
+            "organisation.read",
+            "operations.read",
+            "inventory.read",
+            "services.read",
+            "incidents.read",
+        }
     )
     assert "inventory.read" not in permissions_for_role("unknown")
+
+
+def test_incidents_permission_matrix() -> None:
+    # MVP 2B Incident Management: read for every role (incl. viewer), write
+    # (create/ack/assign/note/resolve/reopen) for member+, manage
+    # (severity change, closure) for owner/admin only.
+    assert "incidents.read" in permissions_for_role("viewer")
+    assert "incidents.write" not in permissions_for_role("viewer")
+    assert "incidents.manage" not in permissions_for_role("viewer")
+    assert "incidents.write" in permissions_for_role("member")
+    assert "incidents.manage" not in permissions_for_role("member")
+    assert "incidents.manage" in permissions_for_role("admin")
+    assert "incidents.manage" in permissions_for_role("owner")
+    assert "incidents.read" not in permissions_for_role("unknown")
 
 
 def test_services_permission_matrix() -> None:
