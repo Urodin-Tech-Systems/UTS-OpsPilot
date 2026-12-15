@@ -97,4 +97,45 @@ def services_access(
     )
 
 
+class IncidentsAccessResponse(BaseModel):
+    organisation_id: str
+    name: str
+    slug: str
+    role: str
+    permissions: list[str]
+
+
+@router.get(
+    "/organisations/{organisation_id}/incidents/access",
+    response_model=IncidentsAccessResponse,
+)
+def incidents_access(
+    organisation_id: UUID,
+    principal: RequiredPrincipalDep,
+    tenant_store: TenantStoreDep,
+    response: Response,
+) -> IncidentsAccessResponse:
+    """Return the validated tenant's incidents access metadata only."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        access = tenant_store.get_incidents_access(
+            account_id=principal.account_id,
+            organisation_id=organisation_id,
+        )
+    except SQLAlchemyError:
+        logger.warning("incidents_access_lookup_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "TENANT_UNAVAILABLE"},
+        ) from None
+
+    return IncidentsAccessResponse(
+        organisation_id=str(access.organisation_id),
+        name=access.name,
+        slug=access.slug,
+        role=access.role,
+        permissions=list(access.permissions),
+    )
+
+
 __all__ = ["router"]

@@ -13,6 +13,12 @@ from .auth import router as auth_router
 from .authz import TenantAuthorizationError
 from .config import get_settings
 from .health import router as health_router
+from .incidents import router as incidents_router
+from .incidents_store import (
+    IncidentsConflict,
+    IncidentsNotFound,
+    IncidentsValidationError,
+)
 from .inventory import router as inventory_router
 from .inventory_store import InventoryConflict, InventoryNotFound, InventoryValidationError
 from .logging_config import configure_logging
@@ -151,6 +157,32 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.exception_handler(IncidentsNotFound)
+    async def _incidents_not_found(_request: Request, _exc: IncidentsNotFound) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "NOT_FOUND"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IncidentsConflict)
+    async def _incidents_conflict(_request: Request, exc: IncidentsConflict) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IncidentsValidationError)
+    async def _incidents_validation(
+        _request: Request, exc: IncidentsValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @application.exception_handler(IngestionAuthError)
     async def _ingestion_auth(_request: Request, _exc: IngestionAuthError) -> JSONResponse:
         return JSONResponse(
@@ -187,6 +219,7 @@ def create_app() -> FastAPI:
     application.include_router(transfers_router, prefix=settings.api_v1_prefix)
     application.include_router(audit_router, prefix=settings.api_v1_prefix)
     application.include_router(services_router, prefix=settings.api_v1_prefix)
+    application.include_router(incidents_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

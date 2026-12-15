@@ -163,6 +163,19 @@ class TenantStore:
             prefix="services.",
         )
 
+    def get_incidents_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="incidents.read",
+            prefix="incidents.",
+        )
+
     def _get_access(
         self,
         *,

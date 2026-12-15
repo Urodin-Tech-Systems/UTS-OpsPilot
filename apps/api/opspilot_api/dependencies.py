@@ -15,6 +15,7 @@ from .audit_store import AuditStore
 from .auth_store import AuthStore
 from .config import Settings, get_settings
 from .db import get_auth_session_factory, get_session_factory
+from .incidents_store import IncidentsStore
 from .inventory_store import InventoryStore
 from .members_store import MembersStore
 from .oidc import OidcConfigurationError, OidcProvider
@@ -83,6 +84,12 @@ def get_services_store() -> ServicesStore:
     if get_settings().tenant_isolation_mode == "per_tenant_database":
         return ServicesStore(tenant_resolver=get_tenant_resolver())
     return ServicesStore(get_session_factory())
+
+
+def get_incidents_store() -> IncidentsStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return IncidentsStore(tenant_resolver=get_tenant_resolver())
+    return IncidentsStore(get_session_factory())
 
 
 def get_oidc_provider(request: Request) -> OidcProvider:
@@ -195,6 +202,7 @@ __all__ = [
     "TenantStoreDep",
     "get_auth_store",
     "get_inventory_store",
+    "get_incidents_store",
     "get_oidc_provider",
     "get_optional_principal",
     "get_services_store",
