@@ -6,7 +6,11 @@ on:
       - main
       - "release/**"
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - feat/mvp2-service-monitoring-core
+      - feat/mvp2b-incident-management
+      - feat/mvp2c-notifications-reporting
   workflow_dispatch:
 
 permissions:
@@ -152,13 +156,14 @@ jobs:
           RUN_TENANT_ISOLATION_INTEGRATION: "1"
           RUN_SERVICES_DATABASE_INTEGRATION: "1"
           RUN_INCIDENTS_DATABASE_INTEGRATION: "1"
+          RUN_MVP2C_DATABASE_INTEGRATION: "1"
           TENANT_ISOLATION_ADMIN_URL: postgresql+psycopg://postgres:ci_admin_password_2026@127.0.0.1:5432/opspilot
           DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
         run: |
           set -euo pipefail
           uv run pytest tests/test_database_rls.py tests/test_identity_database.py \
             tests/test_inventory_database.py tests/test_tenant_isolation_database.py \
-            tests/test_services_database.py tests/test_incidents_database.py -q -rs | tee /tmp/database-tests.out
+            tests/test_services_database.py tests/test_incidents_database.py tests/test_mvp2c_database.py -q -rs | tee /tmp/database-tests.out
           if grep -Eq '[0-9]+ skipped' /tmp/database-tests.out; then
             echo "Database integration tests were skipped; failing CI." >&2
             exit 1
