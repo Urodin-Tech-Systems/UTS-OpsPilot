@@ -129,3 +129,14 @@ database, and parallel runs race on role/transfer state.
 - Status: IMPLEMENTED / locally DB- and unit-tested on
   `feat/mvp2-service-monitoring-core`; pending PR CI. G-13/G-14/G-15 and
   G-16 remain deferred; not production-approved.
+
+## MVP 2B — Incident Management (2026-12-15)
+
+- Schema: migration `0015_incident_management.sql` and per-tenant
+  `tenant_schema_0003_incidents.sql`; provisioning/migration extended.
+- Tests: `apps/api/tests/test_incidents.py`, `tests/test_incidents_database.py`
+  (4 passed on disposable PostgreSQL), `apps/web/e2e/incidents.spec.ts`,
+  `apps/web/src/lib/incidents.unit.spec.ts`. Counts in QA matrix `M2B-QA-*`.
+- Status: IMPLEMENTED / locally unit- and DB-tested on
+  `feat/mvp2b-incident-management` (dependent on PR #4 / MVP 2A branch);
+  pending PR CI. G-13/G-14/G-15/G-16 remain deferred; not production-approved.

@@ -242,3 +242,23 @@ preserved unchanged.
   [SERVICE-REGISTRY-MONITORING.md](SERVICE-REGISTRY-MONITORING.md).
   No incidents workflow, worker, alerting, auto-remediation or AI actions
   are in scope yet.
+
+## Amendment — MVP 2B Incident Management (2026-12-15)
+
+Built on the MVP 2A PR #4 head (`a14552d`) on branch
+`feat/mvp2b-incident-management` (separate PR targeting the MVP 2A branch,
+not `main`):
+
+- **MVP 2B — Incident Management:** incident lifecycle
+  `open -> acknowledged -> investigating -> resolved -> closed` with
+  reopen (`resolved -> investigating`); manual creation and creation from
+  monitoring events; one active incident per service (repeat
+  warning/critical events associate with the existing incident and only
+  escalate severity upward); `ok` events are recorded as recovery signals
+  but never auto-resolve an incident. Investigation notes, assignment,
+  severity change, resolution summary, activity history and audit events
+  in the same transaction. Permissions: viewer `incidents.read`; member
+  adds `incidents.write`; owner/admin add `incidents.manage`.
+- Schema: migration `0015_incident_management.sql` plus per-tenant
+  `tenant_schema_0003_incidents.sql`, applied by provisioning.
+- No auto-remediation, shell execution, AI actions or clinical data.

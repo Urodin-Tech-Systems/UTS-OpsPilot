@@ -10,6 +10,10 @@ Monitoring Foundation. MVP 1 classification: **demo-ready and internally
 verified; not production-approved.** G-13/G-14/G-15 reviews and G-16
 acceptance remain deferred.
 
+On `feat/mvp2b-incident-management` (stacked on the MVP 2A branch, PR #4):
+MVP 2B Incident Management — lifecycle, monitoring-event association,
+investigation activity and audit. Status and evidence: QA matrix `M2B-QA-*`.
+
 ## Documentation rules
 
 1. **One status authority per claim.** A design document does not approve an

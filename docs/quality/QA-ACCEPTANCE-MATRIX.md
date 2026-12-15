@@ -72,3 +72,21 @@ no tablet-viewport project, no load/concurrency run beyond the existing
 tenant-isolation DB suite, ingestion rate limiting limited to body-size
 cap + token binding. CI on the PR is the mandatory gate before merge;
 this branch must not be merged on local evidence alone.
+
+## MVP 2B — Incident Management (2026-12-15)
+
+Base: MVP 2A PR #4 head `a14552d`; branch `feat/mvp2b-incident-management`.
+G-13/G-14/G-15 and G-16 remain **DEFERRED**; production readiness not claimed.
+
+| ID | Criterion | Evidence | Result |
+|---|---|---|---|
+| M2B-QA-01 | Backend default suite | `.venv\Scripts\python.exe -m pytest -q` | **PASS — 354 passed, 76 skipped** (opt-in DB suites run in M2B-QA-03) |
+| M2B-QA-02 | Ruff | `.venv\Scripts\python.exe -m ruff check apps/api` | **PASS — all checks passed** |
+| M2B-QA-03 | Incident DB integration | Disposable `opspilot-mvp2b-db` (127.0.0.1:55446), `RUN_INCIDENTS_DATABASE_INTEGRATION=1`: `pytest tests/test_incidents_database.py -q` | **PASS — 4 passed** |
+| M2B-QA-04 | Frontend unit + TypeScript + ESLint | `npm run test:unit` **72 passed**; `npm run typecheck` clean; `npm run lint` clean | **PASS** |
+| M2B-QA-05 | Lifecycle / RBAC / cross-tenant adversarial | `apps/api/tests/test_incidents.py` + DB suite: invalid transitions rejected, viewer read-only, member write, admin manage-only severity/close, cross-tenant incident/service/event/assignee denied, one active incident per service with severity escalation-only, `ok` never auto-resolves, audit+activity in same transaction | **PASS (unit + DB-tested)** |
+| M2B-QA-06 | Browser E2E incl. `incidents.spec.ts` (E2E-INC-001..005) | `scripts/e2e/run-e2e.ps1` disposable stack, final run 2026-12-15 | **PASS — 58 passed, 8 skipped (demo-stack-gated), 0 failed.** Defects found/fixed during verification: (1) seeded active incident correctly absorbs the INC-005 critical event (single-active-per-service design) — test now resolves the seeded incident via UI first, then proves auto-creation; (2) resolution-draft race: incidents workspace `loadDetail` reset the resolution draft, so a background reload after typing re-disabled Resolve — drafts now cleared only on successful submit (mirrors notes pattern), unit/typecheck re-verified; (3) two strict-mode locator fixes in specs |
+| M2B-QA-07 | Live demo-stack role checks | Demo volumes not touched | **NOT VERIFIED on live demo stack** |
+
+Honest limitations: no live demo verification, no load/concurrency run
+beyond existing suites. CI on the dependent PR is the mandatory gate.

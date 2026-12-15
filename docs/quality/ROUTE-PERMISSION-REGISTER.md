@@ -130,3 +130,28 @@ Permissions mirror inventory: `services.read` (all roles incl. viewer),
 Browser-proxy allowlist covers the session-authenticated service shapes
 only; the token ingestion route is intentionally absent from
 `apps/web/src/app/api/v1/[...path]/route.ts`.
+
+## MVP 2B — Incident Management routes (2026-12-15)
+
+Permissions: `incidents.read` (all roles incl. viewer), `incidents.write`
+(owner/admin/member: create, acknowledge, assign, investigate, note,
+resolve, reopen), `incidents.manage` (owner/admin: severity change, close).
+Lifecycle `open -> acknowledged -> investigating -> resolved -> closed`,
+reopen `resolved -> investigating`. Monitoring-event creation reuses the
+single active incident per service and never auto-resolves on `ok`.
+
+| Method | Route | Auth | Permission | Tenant boundary | Tests | Status |
+|---|---|---|---|---|---|---|
+| GET | `/api/v1/organisations/{id}/incidents` | Session | `incidents.read` | Validated tenant only; search/status/severity/assignee filters, bounded pagination, summary counts | `test_incidents.py`; DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/incidents` | Session; Origin+CSRF | `incidents.write` | Validated tenant; service/assignee same-tenant | `test_incidents.py`; DB suite; E2E-INC-* | Implemented |
+| POST | `/api/v1/organisations/{id}/services/{sid}/monitoring-events/{eid}/incidents` | Session; Origin+CSRF | `incidents.write` | Validated tenant; event must belong to service in same tenant | `test_incidents.py`; DB suite | Implemented |
+| GET | `/api/v1/organisations/{id}/incidents/{iid}` | Session | `incidents.read` | Validated tenant only; detail + activity + linked events | `test_incidents.py`; DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/incidents/{iid}/acknowledge` | Session; Origin+CSRF | `incidents.write` | Validated tenant | `test_incidents.py`; DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/incidents/{iid}/start-investigation` | Session; Origin+CSRF | `incidents.write` | Validated tenant | `test_incidents.py` | Implemented |
+| POST | `/api/v1/organisations/{id}/incidents/{iid}/assign` | Session; Origin+CSRF | `incidents.write` | Assignee must be active same-tenant member | `test_incidents.py`; DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/incidents/{iid}/severity` | Session; Origin+CSRF | `incidents.manage` | Validated tenant | `test_incidents.py` | Implemented |
+| POST | `/api/v1/organisations/{id}/incidents/{iid}/notes` | Session; Origin+CSRF | `incidents.write` | Validated tenant | `test_incidents.py`; DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/incidents/{iid}/resolve` | Session; Origin+CSRF | `incidents.write` | Validated tenant; resolution summary required | `test_incidents.py`; DB suite | Implemented |
+| POST | `/api/v1/organisations/{id}/incidents/{iid}/reopen` | Session; Origin+CSRF | `incidents.write` | Validated tenant; only from resolved | `test_incidents.py` | Implemented |
+| POST | `/api/v1/organisations/{id}/incidents/{iid}/close` | Session; Origin+CSRF | `incidents.manage` | Validated tenant; only from resolved | `test_incidents.py` | Implemented |
+| GET | `/organisations/{id}/incidents` (web page) | Session (web); upstream enforces | `incidents.read` (upstream) | Validated tenant only | `e2e/incidents.spec.ts` | Implemented |
