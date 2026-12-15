@@ -26,6 +26,13 @@ from .members_store import (
 from .oidc import OidcConfigurationError, OidcProvider
 from .organisations import router as organisations_router
 from .request_context import request_context_middleware
+from .services import router as services_router
+from .services_store import (
+    IngestionAuthError,
+    ServicesConflict,
+    ServicesNotFound,
+    ServicesValidationError,
+)
 from .transfers import router as transfers_router
 
 
@@ -71,9 +78,7 @@ def create_app() -> FastAPI:
         )
 
     @application.exception_handler(InventoryNotFound)
-    async def _inventory_not_found(
-        _request: Request, _exc: InventoryNotFound
-    ) -> JSONResponse:
+    async def _inventory_not_found(_request: Request, _exc: InventoryNotFound) -> JSONResponse:
         return JSONResponse(
             status_code=404,
             content={"detail": {"code": "NOT_FOUND"}},
@@ -81,9 +86,7 @@ def create_app() -> FastAPI:
         )
 
     @application.exception_handler(InventoryConflict)
-    async def _inventory_conflict(
-        _request: Request, exc: InventoryConflict
-    ) -> JSONResponse:
+    async def _inventory_conflict(_request: Request, exc: InventoryConflict) -> JSONResponse:
         return JSONResponse(
             status_code=409,
             content={"detail": {"code": exc.code.upper()}},
@@ -101,9 +104,7 @@ def create_app() -> FastAPI:
         )
 
     @application.exception_handler(MembersNotFound)
-    async def _members_not_found(
-        _request: Request, _exc: MembersNotFound
-    ) -> JSONResponse:
+    async def _members_not_found(_request: Request, _exc: MembersNotFound) -> JSONResponse:
         return JSONResponse(
             status_code=404,
             content={"detail": {"code": "NOT_FOUND"}},
@@ -111,9 +112,7 @@ def create_app() -> FastAPI:
         )
 
     @application.exception_handler(MembersConflict)
-    async def _members_conflict(
-        _request: Request, exc: MembersConflict
-    ) -> JSONResponse:
+    async def _members_conflict(_request: Request, exc: MembersConflict) -> JSONResponse:
         return JSONResponse(
             status_code=409,
             content={"detail": {"code": exc.code.upper()}},
@@ -121,19 +120,47 @@ def create_app() -> FastAPI:
         )
 
     @application.exception_handler(MembersValidationError)
-    async def _members_validation(
-        _request: Request, exc: MembersValidationError
-    ) -> JSONResponse:
+    async def _members_validation(_request: Request, exc: MembersValidationError) -> JSONResponse:
         return JSONResponse(
             status_code=422,
             content={"detail": {"code": exc.code.upper()}},
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.exception_handler(ServicesNotFound)
+    async def _services_not_found(_request: Request, _exc: ServicesNotFound) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "NOT_FOUND"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(ServicesConflict)
+    async def _services_conflict(_request: Request, exc: ServicesConflict) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(ServicesValidationError)
+    async def _services_validation(_request: Request, exc: ServicesValidationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IngestionAuthError)
+    async def _ingestion_auth(_request: Request, _exc: IngestionAuthError) -> JSONResponse:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": {"code": "UNAUTHORIZED"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @application.exception_handler(SQLAlchemyError)
-    async def _database_unavailable(
-        _request: Request, _exc: SQLAlchemyError
-    ) -> JSONResponse:
+    async def _database_unavailable(_request: Request, _exc: SQLAlchemyError) -> JSONResponse:
         structlog.get_logger(__name__).warning("database_operation_failed")
         return JSONResponse(
             status_code=503,
@@ -142,9 +169,7 @@ def create_app() -> FastAPI:
         )
 
     @application.exception_handler(AuditValidationError)
-    async def _audit_validation(
-        _request: Request, exc: AuditValidationError
-    ) -> JSONResponse:
+    async def _audit_validation(_request: Request, exc: AuditValidationError) -> JSONResponse:
         return JSONResponse(
             status_code=422,
             content={"detail": {"code": exc.code.upper()}},
@@ -161,6 +186,7 @@ def create_app() -> FastAPI:
     application.include_router(members_router, prefix=settings.api_v1_prefix)
     application.include_router(transfers_router, prefix=settings.api_v1_prefix)
     application.include_router(audit_router, prefix=settings.api_v1_prefix)
+    application.include_router(services_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

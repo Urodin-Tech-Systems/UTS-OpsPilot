@@ -56,4 +56,45 @@ def inventory_access(
     )
 
 
+class ServicesAccessResponse(BaseModel):
+    organisation_id: str
+    name: str
+    slug: str
+    role: str
+    permissions: list[str]
+
+
+@router.get(
+    "/organisations/{organisation_id}/services/access",
+    response_model=ServicesAccessResponse,
+)
+def services_access(
+    organisation_id: UUID,
+    principal: RequiredPrincipalDep,
+    tenant_store: TenantStoreDep,
+    response: Response,
+) -> ServicesAccessResponse:
+    """Return the validated tenant's services access metadata only."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        access = tenant_store.get_services_access(
+            account_id=principal.account_id,
+            organisation_id=organisation_id,
+        )
+    except SQLAlchemyError:
+        logger.warning("services_access_lookup_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "TENANT_UNAVAILABLE"},
+        ) from None
+
+    return ServicesAccessResponse(
+        organisation_id=str(access.organisation_id),
+        name=access.name,
+        slug=access.slug,
+        role=access.role,
+        permissions=list(access.permissions),
+    )
+
+
 __all__ = ["router"]

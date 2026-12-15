@@ -24,6 +24,9 @@ PERMISSION_MATRIX: dict[str, frozenset[str]] = {
             "inventory.read",
             "inventory.write",
             "inventory.manage",
+            "services.read",
+            "services.write",
+            "services.manage",
             "members.read",
             "members.invite",
             "members.manage",
@@ -40,6 +43,9 @@ PERMISSION_MATRIX: dict[str, frozenset[str]] = {
             "inventory.read",
             "inventory.write",
             "inventory.manage",
+            "services.read",
+            "services.write",
+            "services.manage",
             "members.read",
             "members.invite",
             "members.manage",
@@ -53,9 +59,13 @@ PERMISSION_MATRIX: dict[str, frozenset[str]] = {
             "operations.write",
             "inventory.read",
             "inventory.write",
+            "services.read",
+            "services.write",
         }
     ),
-    "viewer": frozenset({"organisation.read", "operations.read", "inventory.read"}),
+    "viewer": frozenset(
+        {"organisation.read", "operations.read", "inventory.read", "services.read"}
+    ),
 }
 
 

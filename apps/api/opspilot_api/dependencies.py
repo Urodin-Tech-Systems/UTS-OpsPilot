@@ -25,6 +25,7 @@ from .security import (
     is_trusted_origin,
     verify_csrf_token,
 )
+from .services_store import ServicesStore
 from .tenant_routing import get_tenant_resolver
 from .tenant_store import TenantStore
 from .transfers_store import TransfersStore
@@ -76,6 +77,12 @@ def get_audit_store() -> AuditStore:
     if get_settings().tenant_isolation_mode == "per_tenant_database":
         return AuditStore(tenant_resolver=get_tenant_resolver())
     return AuditStore(get_session_factory())
+
+
+def get_services_store() -> ServicesStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return ServicesStore(tenant_resolver=get_tenant_resolver())
+    return ServicesStore(get_session_factory())
 
 
 def get_oidc_provider(request: Request) -> OidcProvider:
@@ -184,11 +191,13 @@ __all__ = [
     "RequiredPrincipalDep",
     "SessionPrincipal",
     "SettingsDep",
+    "ServicesStore",
     "TenantStoreDep",
     "get_auth_store",
     "get_inventory_store",
     "get_oidc_provider",
     "get_optional_principal",
+    "get_services_store",
     "get_tenant_store",
     "require_csrf",
     "require_principal",
