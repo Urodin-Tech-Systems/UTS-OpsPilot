@@ -182,6 +182,40 @@ test.describe("proxy audit viewer allowlist", () => {
   }
 });
 
+// MVP 2A: browser service-registry shapes pass; the token ingestion
+// route has no organisations prefix and is never proxied, and lookalike
+// or record-level service paths do not pass.
+test.describe("proxy service registry allowlist", () => {
+  const org = "c0000000-0000-4000-8000-000000000001";
+  const svc = "d0000000-0000-4000-8000-000000000002";
+  const allowed: string[][] = [
+    ["organisations", org, "services"],
+    ["organisations", org, "services", "access"],
+    ["organisations", org, "services", svc],
+    ["organisations", org, "services", svc, "monitoring-events"],
+    ["organisations", org, "services", svc, "ingestion-sources"],
+  ];
+  for (const path of allowed) {
+    test(`forwards ${path.join("/")}`, async () => {
+      const response = await proxyGetPath(path);
+      expect(response.status).toBe(200);
+    });
+  }
+  const rejected: string[][] = [
+    ["services", svc, "monitoring-events"],
+    ["organisations", org, "services", "access", "extra"],
+    ["organisations", org, "services", svc, "monitoring-events", "extra"],
+    ["organisations", org, "services", svc, "ingestion-sources", svc],
+    ["organisations", "not-a-uuid", "services", "access"],
+  ];
+  for (const path of rejected) {
+    test(`rejects ${path.join("/")}`, async () => {
+      const response = await proxyGetPath(path);
+      expect(response.status).toBe(404);
+    });
+  }
+});
+
 test.describe("proxy Set-Cookie forwarding", () => {
   test("forwards multiple independent cookies without combining or dropping", async () => {
     const response = await proxyGet([

@@ -166,6 +166,13 @@ const CODE_MESSAGES: Record<string, string> = {
     "Choose a different custodian or site. This transfer would not change anything.",
   INVALID_FILTER: "One of the audit filters is not valid. Check the values and try again.",
   INVALID_DATE_RANGE: "The starting date must be before the ending date.",
+  DUPLICATE_IDENTIFIER: "A service with this identifier already exists in this organisation.",
+  INVALID_IDENTIFIER: "Use lowercase letters, digits and hyphens (2-63 characters).",
+  INVALID_OWNER: "Choose an active member of this organisation as the service owner.",
+  INVALID_ASSET: "Choose assets that belong to this organisation.",
+  INVALID_ENVIRONMENT: "That environment is not supported.",
+  INVALID_CRITICALITY: "That criticality is not supported.",
+  SOURCE_REVOKED: "That monitoring source has been revoked.",
 };
 
 type ErrorPayload = {
@@ -611,6 +618,276 @@ export function cancelTransfer(
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return "Something went wrong. Try again shortly.";
+}
+
+// ------------------------------------------------------------ service registry (MVP 2A)
+
+export function fetchServicesAccess(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<InventoryAccess> {
+  return request<InventoryAccess>(
+    organisationPath(organisationId, "services/access"),
+    { signal },
+  );
+}
+
+export type ServiceStatus = "active" | "archived";
+export type ServiceEnvironment = "production" | "staging" | "development";
+export type ServiceCriticality = "critical" | "high" | "medium" | "low";
+export type ServiceHealth = "healthy" | "degraded" | "unavailable" | "unknown" | "stale";
+
+export type Service = {
+  id: string;
+  organisation_id: string;
+  identifier: string;
+  name: string;
+  description: string | null;
+  category: string;
+  environment: ServiceEnvironment;
+  criticality: ServiceCriticality;
+  owner_member_id: string | null;
+  owner_label: string | null;
+  primary_site_id: string | null;
+  primary_site_name: string | null;
+  status: ServiceStatus;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+  asset_ids: string[];
+  asset_count: number;
+  health_status: ServiceHealth;
+  last_severity: string | null;
+  last_event_type: string | null;
+  last_occurred_at: string | null;
+  last_received_at: string | null;
+  event_count: number;
+};
+
+export type ServiceInput = {
+  identifier: string;
+  name: string;
+  description?: string | null;
+  category: string;
+  environment: ServiceEnvironment;
+  criticality: ServiceCriticality;
+  owner_member_id?: string | null;
+  primary_site_id?: string | null;
+  asset_ids?: string[];
+};
+
+export type ServicePatch = Partial<ServiceInput>;
+
+export type ServiceAssetsReplace = { asset_ids: string[] };
+
+export type MonitoringSource = {
+  id: string;
+  organisation_id: string;
+  service_id: string;
+  label: string;
+  status: "active" | "revoked";
+  created_at: string;
+  updated_at: string;
+  last_used_at: string | null;
+};
+
+export type MonitoringSourceCreated = MonitoringSource & { token: string };
+export type MonitoringSourceInput = { label: string };
+
+export type MonitoringEvent = {
+  id: string;
+  organisation_id: string;
+  service_id: string;
+  asset_id: string | null;
+  source_id: string;
+  source_event_id: string;
+  event_type: "alert" | "heartbeat" | "status_change";
+  severity: "ok" | "warning" | "critical";
+  message: string | null;
+  occurred_at: string;
+  received_at: string;
+};
+
+export type MonitoringEventListResponse = ListResponse<MonitoringEvent> & { total: number };
+export type ServiceListResponse = ListResponse<Service> & { total: number };
+
+export function listServices(
+  organisationId: string,
+  params: {
+    status?: ServiceStatus;
+    environment?: ServiceEnvironment;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<ServiceListResponse> {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.environment) query.set("environment", params.environment);
+  const search = params.search?.trim();
+  if (search) query.set("search", search);
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<ServiceListResponse>(
+    `${organisationPath(organisationId, "services")}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function getService(
+  organisationId: string,
+  serviceId: string,
+  signal?: AbortSignal,
+): Promise<Service> {
+  return request<Service>(
+    organisationPath(organisationId, `services/${encodeURIComponent(serviceId)}`),
+    { signal },
+  );
+}
+
+export function createService(
+  organisationId: string,
+  input: ServiceInput,
+  csrf: string,
+): Promise<Service> {
+  return request<Service>(organisationPath(organisationId, "services"), {
+    method: "POST",
+    body: input,
+    csrf,
+  });
+}
+
+export function updateService(
+  organisationId: string,
+  serviceId: string,
+  input: ServicePatch,
+  csrf: string,
+): Promise<Service> {
+  return request<Service>(
+    organisationPath(organisationId, `services/${encodeURIComponent(serviceId)}`),
+    { method: "PATCH", body: input, csrf },
+  );
+}
+
+export function archiveService(
+  organisationId: string,
+  serviceId: string,
+  csrf: string,
+): Promise<Service> {
+  return request<Service>(
+    organisationPath(organisationId, `services/${encodeURIComponent(serviceId)}/archive`),
+    { method: "POST", csrf },
+  );
+}
+
+export function restoreService(
+  organisationId: string,
+  serviceId: string,
+  csrf: string,
+): Promise<Service> {
+  return request<Service>(
+    organisationPath(organisationId, `services/${encodeURIComponent(serviceId)}/restore`),
+    { method: "POST", csrf },
+  );
+}
+
+export function replaceServiceAssets(
+  organisationId: string,
+  serviceId: string,
+  input: ServiceAssetsReplace,
+  csrf: string,
+): Promise<Service> {
+  return request<Service>(
+    organisationPath(organisationId, `services/${encodeURIComponent(serviceId)}/assets`),
+    { method: "POST", body: input, csrf },
+  );
+}
+
+export function listMonitoringEvents(
+  organisationId: string,
+  serviceId: string,
+  params: { limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<MonitoringEventListResponse> {
+  const query = new URLSearchParams();
+  query.set("limit", String(params.limit ?? 20));
+  query.set("offset", String(params.offset ?? 0));
+  return request<MonitoringEventListResponse>(
+    `${organisationPath(organisationId, `services/${encodeURIComponent(serviceId)}/monitoring-events`)}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function listIngestionSources(
+  organisationId: string,
+  serviceId: string,
+  signal?: AbortSignal,
+): Promise<MonitoringSource[]> {
+  return request<MonitoringSource[]>(
+    organisationPath(organisationId, `services/${encodeURIComponent(serviceId)}/ingestion-sources`),
+    { signal },
+  );
+}
+
+export function createIngestionSource(
+  organisationId: string,
+  serviceId: string,
+  input: MonitoringSourceInput,
+  csrf: string,
+): Promise<MonitoringSourceCreated> {
+  return request<MonitoringSourceCreated>(
+    organisationPath(organisationId, `services/${encodeURIComponent(serviceId)}/ingestion-sources`),
+    { method: "POST", body: input, csrf },
+  );
+}
+
+export function rotateIngestionSource(
+  organisationId: string,
+  serviceId: string,
+  sourceId: string,
+  csrf: string,
+): Promise<MonitoringSourceCreated> {
+  return request<MonitoringSourceCreated>(
+    organisationPath(organisationId, `services/${encodeURIComponent(serviceId)}/ingestion-sources/${encodeURIComponent(sourceId)}/rotate`),
+    { method: "POST", csrf },
+  );
+}
+
+export function revokeIngestionSource(
+  organisationId: string,
+  serviceId: string,
+  sourceId: string,
+  csrf: string,
+): Promise<MonitoringSource> {
+  return request<MonitoringSource>(
+    organisationPath(organisationId, `services/${encodeURIComponent(serviceId)}/ingestion-sources/${encodeURIComponent(sourceId)}/revoke`),
+    { method: "POST", csrf },
+  );
+}
+
+export const HEALTH_LABELS: Record<ServiceHealth, string> = {
+  healthy: "Healthy",
+  degraded: "Degraded",
+  unavailable: "Unavailable",
+  unknown: "Not monitored",
+  stale: "Stale",
+};
+
+export const HEALTH_CLASSES: Record<ServiceHealth, string> = {
+  healthy: "inventory-badge-active",
+  degraded: "inventory-badge-maintenance",
+  unavailable: "inventory-badge-archived",
+  unknown: "inventory-badge-invited",
+  stale: "inventory-badge-suspended",
+};
+
+export function healthLabel(health: ServiceHealth): string {
+  return HEALTH_LABELS[health];
+}
+
+export function healthClass(health: ServiceHealth): string {
+  return HEALTH_CLASSES[health];
 }
 
 // ------------------------------------------------------------ audit viewer
