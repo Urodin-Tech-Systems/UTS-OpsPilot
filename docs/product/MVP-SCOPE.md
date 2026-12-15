@@ -268,3 +268,11 @@ not `main`):
 - In-app notification centre: per-recipient notifications for incident creation, acknowledgement, assignment/reassignment, severity escalation, resolution, reopening, closure, and significant service-health transitions. Unread badge/count, mark read / mark all read, user preferences (incidents/assignments/health, default on), deduplication by unique key, outbox delivery rows (`in_app` delivered; `email` only when SMTP configured — email delivery NOT verified, no provider configured).
 - Operational reporting workspace: current-state metrics (services total/monitored, health distribution derived from valid events, active incidents, by severity/status, unassigned) kept distinct from period metrics (created/resolved in `[from,to)`, resolution duration, daily trend, per-service counts). Server-side validated filters (date range max 366 days, service, site, severity, status) and CSV export (1000-row cap, formula-injection sanitisation). See `docs/product/NOTIFICATIONS-REPORTING.md`.
 - Permissions: `notifications.read`/`notifications.write` all roles; `reports.read` all roles; `reports.export` owner/administrator/member (viewer denied).
+
+## MVP 2D - Integrations & Automation Foundations (implemented, stacked on MVP 2C)
+
+- Tenant-scoped integration registry (inbound/outbound webhooks) with one-time secrets, hash/Fernet-protected storage, rotation, enable/disable, health timestamps and audit.
+- Secure inbound ingestion (token + optional HMAC signature, size/content-type/timestamp checks, idempotent dedupe) mapped into existing monitoring/incident services; signed outbound delivery outbox with bounded retries and SSRF protection.
+- Narrow automation rules (trigger + conditions -> create_incident/notify_admins) with idempotent, auditable execution history and loop prevention. No workflow engine, arbitrary code/HTTP, marketplace or third-party integrations.
+- Permissions: integrations.read/integrations.write, automations.read/automations.write (viewer read-only).
+- Schema: migration 0017_integrations_automation.sql plus per-tenant tenant_schema_0005_integrations.sql. See docs/product/INTEGRATIONS-AUTOMATION.md.

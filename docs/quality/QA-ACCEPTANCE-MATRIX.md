@@ -104,3 +104,18 @@ beyond existing suites. CI on the dependent PR is the mandatory gate.
 | M2C-QA-07 | Frontend notification centre + reports workspace unit tests | `apps/web/src/lib/mvp2c.unit.spec.ts` |
 
 Independent reviews G-13/G-14/G-15 and G-16 acceptance remain deferred. Email delivery is unverified (no real provider).
+
+## MVP 2D QA rows
+
+| ID | Check | Evidence |
+| --- | --- | --- |
+| M2D-QA-01 | Integration CRUD/lifecycle, secret shown once, rotation revokes old secret | `apps/api/tests/test_integrations.py`, `tests/test_mvp2d_database.py` |
+| M2D-QA-02 | Role permissions + cross-tenant denial (registry, rules, deliveries) | `test_integrations.py`, `test_mvp2d_database.py`, `apps/web/e2e/mvp2d.spec.ts` |
+| M2D-QA-03 | Inbound auth/signature, oversized/non-JSON rejection, replay duplicate handling | `test_integrations.py`, `test_mvp2d_database.py` |
+| M2D-QA-04 | Outbound signing, bounded retry, duplicate prevention, delivery history | `test_integrations.py`, `test_mvp2d_database.py` |
+| M2D-QA-05 | SSRF/unsafe URL rejection (loopback/private/mixed DNS/http by default) | `test_integrations.py`, `test_mvp2d_database.py` |
+| M2D-QA-06 | Automation trigger/condition/action, idempotent execution, loop prevention | `test_mvp2d_database.py` |
+| M2D-QA-07 | Event mapping into monitoring/incident/notification via existing services | `test_mvp2d_database.py` |
+| M2D-QA-08 | Frontend workspace + proxy allowlist (inbound ingestion never proxied) | `apps/web/src/lib/mvp2d.unit.spec.ts`, `route.unit.spec.ts`, `e2e/mvp2d.spec.ts` |
+
+Database and browser suites run in CI on disposable PostgreSQL; locally unverified (no PostgreSQL/Docker in the dev environment). No third-party integration or production delivery is claimed.

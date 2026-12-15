@@ -289,6 +289,53 @@ class TenantDatabaseResolver:
                 },
             )
 
+    def resolve_integration_token(self, token_hash: str) -> tuple[UUID, UUID] | None:
+        """Resolve an inbound integration token hash to (org, integration)."""
+        with self._control_session_factory() as session, session.begin():
+            row = (
+                session.execute(
+                    text(
+                        "SELECT organisation_id, integration_id "
+                        "FROM control.integration_token_index "
+                        "WHERE token_hash = :hash AND status = 'active'"
+                    ),
+                    {"hash": token_hash},
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            return None
+        return (UUID(str(row["organisation_id"])), UUID(str(row["integration_id"])))
+
+    def sync_integration_token(
+        self,
+        *,
+        token_hash: str,
+        organisation_id: UUID,
+        integration_id: UUID,
+        status: str,
+    ) -> None:
+        """Upsert/revoke an inbound integration token in the control index."""
+        with self._control_session_factory() as session, session.begin():
+            session.execute(
+                text(
+                    "INSERT INTO control.integration_token_index "
+                    "  (token_hash, organisation_id, integration_id, status) "
+                    "VALUES (:hash, :org, :integration, :status) "
+                    "ON CONFLICT (token_hash) DO UPDATE SET "
+                    "  organisation_id = EXCLUDED.organisation_id, "
+                    "  integration_id = EXCLUDED.integration_id, "
+                    "  status = EXCLUDED.status, updated_at = now()"
+                ),
+                {
+                    "hash": token_hash,
+                    "org": str(organisation_id),
+                    "integration": str(integration_id),
+                    "status": status,
+                },
+            )
+
     def _engine_for(
         self, organisation_id: UUID, db_name: str, db_role: str, password: str
     ) -> Engine:
@@ -368,6 +415,12 @@ class SharedTenantResolver:
         return None
 
     def sync_monitoring_token(self, **_kwargs: Any) -> None:
+        return None
+
+    def resolve_integration_token(self, token_hash: str) -> tuple[UUID, UUID] | None:
+        return None
+
+    def sync_integration_token(self, **_kwargs: Any) -> None:
         return None
 
     def tenant_ids_for_account(self, account_id: UUID) -> list[UUID]:

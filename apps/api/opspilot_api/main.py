@@ -19,6 +19,13 @@ from .incidents_store import (
     IncidentsNotFound,
     IncidentsValidationError,
 )
+from .integrations import router as integrations_router
+from .integrations_store import (
+    IntegrationsConfigError,
+    IntegrationsConflict,
+    IntegrationsNotFound,
+    IntegrationsValidationError,
+)
 from .inventory import router as inventory_router
 from .inventory_store import InventoryConflict, InventoryNotFound, InventoryValidationError
 from .logging_config import configure_logging
@@ -137,6 +144,42 @@ def create_app() -> FastAPI:
     async def _members_validation(_request: Request, exc: MembersValidationError) -> JSONResponse:
         return JSONResponse(
             status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IntegrationsNotFound)
+    async def _integrations_not_found(
+        _request: Request, _exc: IntegrationsNotFound
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "NOT_FOUND"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IntegrationsConflict)
+    async def _integrations_conflict(_request: Request, exc: IntegrationsConflict) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IntegrationsValidationError)
+    async def _integrations_validation(
+        _request: Request, exc: IntegrationsValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IntegrationsConfigError)
+    async def _integrations_config(_request: Request, exc: IntegrationsConfigError) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
             content={"detail": {"code": exc.code.upper()}},
             headers={"Cache-Control": "no-store"},
         )
@@ -268,6 +311,7 @@ def create_app() -> FastAPI:
     application.include_router(incidents_router, prefix=settings.api_v1_prefix)
     application.include_router(notifications_router, prefix=settings.api_v1_prefix)
     application.include_router(reports_router, prefix=settings.api_v1_prefix)
+    application.include_router(integrations_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

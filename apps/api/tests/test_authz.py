@@ -140,6 +140,8 @@ def test_inventory_permission_matrix_matches_md_approval() -> None:
             "notifications.read",
             "notifications.write",
             "reports.read",
+            "integrations.read",
+            "automations.read",
         }
     )
     assert "inventory.read" not in permissions_for_role("unknown")
@@ -183,6 +185,21 @@ def test_services_permission_matrix() -> None:
     assert "services.manage" in permissions_for_role("admin")
     assert "services.manage" in permissions_for_role("owner")
     assert "services.read" not in permissions_for_role("unknown")
+
+
+def test_mvp2d_permission_matrix() -> None:
+    # MVP 2D: integrations/automations readable by all roles; writes for
+    # member+ only (viewer read-only), unknown roles deny all.
+    for role in ("owner", "admin", "member", "viewer"):
+        assert "integrations.read" in permissions_for_role(role)
+        assert "automations.read" in permissions_for_role(role)
+    for role in ("owner", "admin", "member"):
+        assert "integrations.write" in permissions_for_role(role)
+        assert "automations.write" in permissions_for_role(role)
+    assert "integrations.write" not in permissions_for_role("viewer")
+    assert "automations.write" not in permissions_for_role("viewer")
+    assert "integrations.read" not in permissions_for_role("unknown")
+    assert "automations.write" not in permissions_for_role("unknown")
 
 
 def test_tenant_authorization_errors_map_to_forbidden() -> None:

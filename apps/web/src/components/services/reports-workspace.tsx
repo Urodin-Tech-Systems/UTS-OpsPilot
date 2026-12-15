@@ -195,6 +195,7 @@ export function ReportsWorkspace({ organisationId }: { organisationId: string })
           <Link className="secondary-button" href={`/organisations/${organisationId}/services`}>Services</Link>
           <Link className="secondary-button" href={`/organisations/${organisationId}/incidents`}>Incidents</Link>
           <Link className="secondary-button" href={`/organisations/${organisationId}/notifications`}>Notifications</Link>
+          <Link className="secondary-button" href={`/organisations/${organisationId}/integrations`}>Integrations</Link>
           {canExport ? (
             <button type="button" className="primary-button" onClick={() => void handleExport()} disabled={exportBusy}>Export incidents CSV</button>
           ) : null}

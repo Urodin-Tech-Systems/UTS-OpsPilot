@@ -457,3 +457,7 @@ when SMTP is configured — not yet verified with a real provider) and
 operational reporting (current-state vs period metrics, validated filters,
 CSV export) are implemented on `feat/mvp2c-notifications-reporting`, stacked
 on MVP 2B. See `docs/product/NOTIFICATIONS-REPORTING.md`.
+
+## MVP 2D
+
+Integrations & automation foundations (webhook registry with one-time secrets, secure inbound ingestion, signed outbound delivery with SSRF protection, narrow automation rules) are implemented on feat/mvp2d-integrations-automation, stacked on MVP 2C. See docs/product/INTEGRATIONS-AUTOMATION.md. Outbound integrations require OPSPILOT_INTEGRATION_KEY (Fernet key) in the API environment.

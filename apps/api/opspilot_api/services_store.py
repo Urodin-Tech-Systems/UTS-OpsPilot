@@ -189,6 +189,19 @@ def _apply_monitoring_incident(
                 service_id=service_id,
                 dedupe_key=f"incident:{active['id']}:severity:{active['severity']}->{mapped}:{event['id']}",
             )
+            _emit_ops(
+                session,
+                organisation_id=organisation_id,
+                event_type="incident.severity_changed",
+                payload={
+                    "incident_id": str(active["id"]),
+                    "reference": active["reference"],
+                    "severity": mapped,
+                    "status": "active",
+                    "service_id": str(service_id),
+                },
+                dedupe_ref=f"incident:{active['id']}:severity:{mapped}:{event['id']}",
+            )
         return
     if event["severity"] == "ok":
         return  # No active incident: a healthy event creates nothing.
@@ -267,6 +280,44 @@ def _apply_monitoring_incident(
         service_id=service_id,
         dedupe_key=f"incident:{incident_id}:created",
     )
+    _emit_ops(
+        session,
+        organisation_id=organisation_id,
+        event_type="incident.created",
+        payload={
+            "incident_id": str(incident_id),
+            "reference": f"INC-{int(reference_value):06d}",
+            "severity": mapped,
+            "status": "open",
+            "service_id": str(service_id),
+        },
+        dedupe_ref=f"incident:{incident_id}:created",
+    )
+
+
+def _emit_ops(
+    session: Session,
+    *,
+    organisation_id: UUID,
+    event_type: str,
+    payload: dict[str, Any],
+    dedupe_ref: str,
+) -> None:
+    """MVP 2D: fan out to outbound webhooks/automation (best effort)."""
+    try:
+        from .integrations_store import emit_ops_event
+
+        with session.begin_nested():
+            emit_ops_event(
+                session,
+                organisation_id=organisation_id,
+                event_type=event_type,
+                payload=payload,
+                source="monitoring",
+                dedupe_ref=dedupe_ref,
+            )
+    except Exception:
+        pass
 
 
 class ServicesNotFound(Exception):
@@ -1482,6 +1533,18 @@ class ServicesStore:
                         message=f"Derived health changed from {prev_health} to {new_health}.",
                         service_id=service_id,
                         dedupe_key=f"service:{service_id}:health:{prev_health}->{new_health}:{row['id']}",
+                    )
+                    _emit_ops(
+                        session,
+                        organisation_id=organisation_id,
+                        event_type="service.health_changed",
+                        payload={
+                            "service_id": str(service_id),
+                            "severity": new_health,
+                            "status": new_health,
+                            "previous_health": prev_health,
+                        },
+                        dedupe_ref=f"service:{service_id}:health:{row['id']}",
                     )
         event = MonitoringEventRecord(
             id=row["id"],

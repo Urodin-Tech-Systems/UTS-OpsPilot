@@ -150,3 +150,15 @@ database, and parallel runs race on role/transfer state.
 | Backend tests | `apps/api/tests/test_notifications.py`, `apps/api/tests/test_reports.py` |
 | Database tests | `tests/test_mvp2c_database.py` (opt-in `RUN_MVP2C_DATABASE_INTEGRATION=1`) |
 | Frontend tests | `apps/web/src/lib/mvp2c.unit.spec.ts` |
+
+## MVP 2D evidence
+
+| Artefact | Location |
+| --- | --- |
+| Product design | `docs/product/INTEGRATIONS-AUTOMATION.md` |
+| Migrations | `infra/db/migrations/0017_integrations_automation.sql`, `infra/db/tenant/tenant_schema_0005_integrations.sql` |
+| Backend tests | `apps/api/tests/test_integrations.py` |
+| Database tests | `tests/test_mvp2d_database.py` (opt-in `RUN_MVP2D_DATABASE_INTEGRATION=1`; CI gate) |
+| Frontend tests | `apps/web/src/lib/mvp2d.unit.spec.ts`, proxy `route.unit.spec.ts` MVP 2D block |
+| Browser E2E | `apps/web/e2e/mvp2d.spec.ts` (CI) |
+| Local verification (2026-12-15) | Backend pytest 384 passed (apps/api/tests + project contracts, incl. authz updates), ruff clean; frontend typecheck + lint clean, frontend unit 84 passed. PostgreSQL/Docker unavailable locally, so DB/E2E evidence is CI-only and must not be reported as locally verified. |

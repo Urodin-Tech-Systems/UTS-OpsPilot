@@ -171,3 +171,28 @@ single active incident per service and never auto-resolves on `ok`.
 | GET | `/organisations/{id}/reports/access` | reports.read |
 
 All writes require CSRF/Origin validation. Tenant/organisation resolved server-side from session + active membership; notification reads scoped to the authenticated member.
+
+## MVP 2D routes (integrations & automation)
+
+| Method | Route | Permission |
+| --- | --- | --- |
+| GET | `/organisations/{id}/integrations/access` | integrations.read |
+| GET/POST | `/organisations/{id}/integrations` | integrations.read / integrations.write |
+| GET/PUT | `/organisations/{id}/integrations/{integration_id}` | integrations.read / integrations.write |
+| POST | `/organisations/{id}/integrations/{integration_id}/enable` | integrations.write |
+| POST | `/organisations/{id}/integrations/{integration_id}/disable` | integrations.write |
+| POST | `/organisations/{id}/integrations/{integration_id}/rotate-secret` | integrations.write |
+| GET | `/organisations/{id}/integrations/deliveries/inbound` | integrations.read |
+| GET | `/organisations/{id}/integrations/deliveries/outbound` | integrations.read |
+| POST | `/organisations/{id}/integrations/deliveries/outbound/process` | integrations.write |
+| POST | `/organisations/{id}/integrations/deliveries/outbound/{delivery_id}/retry` | integrations.write |
+| GET | `/organisations/{id}/automations/access` | automations.read |
+| GET/POST | `/organisations/{id}/automations` | automations.read / automations.write |
+| PUT | `/organisations/{id}/automations/{rule_id}` | automations.write |
+| POST | `/organisations/{id}/automations/{rule_id}/enable` | automations.write |
+| POST | `/organisations/{id}/automations/{rule_id}/disable` | automations.write |
+| GET | `/organisations/{id}/automations/executions` | automations.read |
+| GET | `/organisations/{id}/automations/{rule_id}/executions` | automations.read |
+| POST | `/integrations/inbound` | Bearer integration token (+ optional HMAC signature); **not proxied** |
+
+All session writes require CSRF/Origin validation. Secrets are returned exactly once (create/rotate) and never in list/get responses.

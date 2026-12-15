@@ -198,6 +198,7 @@ export function NotificationsWorkspace({ organisationId }: { organisationId: str
         <nav className="inventory-header-actions" aria-label="Workspace">
           <Link className="secondary-button" href={`/organisations/${organisationId}/incidents`}>Incidents</Link>
           <Link className="secondary-button" href={`/organisations/${organisationId}/reports`}>Reports</Link>
+          <Link className="secondary-button" href={`/organisations/${organisationId}/integrations`}>Integrations</Link>
           <button type="button" className="primary-button" onClick={handleReadAll} disabled={busy || unreadTotal === 0}>Mark all read</button>
         </nav>
       </header>

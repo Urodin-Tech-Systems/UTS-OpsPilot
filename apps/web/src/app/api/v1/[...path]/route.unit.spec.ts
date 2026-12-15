@@ -372,3 +372,43 @@ test.describe("MVP 2C notification and report proxy paths", () => {
     }
   });
 });
+
+test.describe("MVP 2D integration and automation proxy paths", () => {
+  const org = "c0000000-0000-4000-8000-000000000001";
+  const id = "d0000000-0000-4000-8000-000000000002";
+
+  test("allows browser management routes", async () => {
+    for (const path of [
+      ["organisations", org, "integrations"],
+      ["organisations", org, "integrations", "access"],
+      ["organisations", org, "integrations", id],
+      ["organisations", org, "integrations", id, "enable"],
+      ["organisations", org, "integrations", id, "rotate-secret"],
+      ["organisations", org, "integrations", "deliveries", "inbound"],
+      ["organisations", org, "integrations", "deliveries", "outbound"],
+      ["organisations", org, "integrations", "deliveries", "outbound", "process"],
+      ["organisations", org, "integrations", "deliveries", "outbound", id, "retry"],
+      ["organisations", org, "automations"],
+      ["organisations", org, "automations", "access"],
+      ["organisations", org, "automations", "executions"],
+      ["organisations", org, "automations", id, "executions"],
+    ]) {
+      const response = await proxyGetPath(path);
+      expect(response.status, path.join("/")).toBe(200);
+    }
+  });
+
+  test("never proxies the token-authenticated inbound ingestion route", async () => {
+    for (const path of [
+      ["integrations", "inbound"],
+      ["organisations", org, "integrations", id, "secret"],
+      ["organisations", org, "integrations", "deliveries"],
+      ["organisations", org, "integrations", "deliveries", "outbound", id],
+      ["organisations", org, "automations", id, "trigger"],
+      ["organisations", org, "automations", "executions", id],
+    ]) {
+      const response = await proxyGetPath(path);
+      expect(response.status, path.join("/")).toBe(404);
+    }
+  });
+});

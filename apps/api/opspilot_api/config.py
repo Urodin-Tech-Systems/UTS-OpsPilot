@@ -103,6 +103,13 @@ class Settings(BaseSettings):
     smtp_from: str | None = None
     smtp_username: str | None = None
     smtp_password: str | None = Field(default=None, repr=False)
+    # MVP 2D: Fernet key encrypting outbound webhook signing secrets at
+    # rest. Unset disables outbound integration creation/rotation (503);
+    # never committed or logged.
+    opspilot_integration_key: str | None = Field(default=None, repr=False)
+    # Allow plain-HTTP outbound webhook destinations (development only
+    # semantics; SSRF IP checks still apply). Default false.
+    opspilot_allow_insecure_webhook_urls: bool = False
 
     @model_validator(mode="after")
     def validate_auth_configuration(self) -> "Settings":
@@ -188,9 +195,7 @@ class Settings(BaseSettings):
 
         mode = self.tenant_isolation_mode.strip().lower()
         if mode not in {"shared", "per_tenant_database"}:
-            raise ValueError(
-                "TENANT_ISOLATION_MODE must be 'shared' or 'per_tenant_database'"
-            )
+            raise ValueError("TENANT_ISOLATION_MODE must be 'shared' or 'per_tenant_database'")
         self.tenant_isolation_mode = mode
         if not self.tenant_db_host.strip():
             raise ValueError("TENANT_DB_HOST must not be empty")
@@ -198,8 +203,7 @@ class Settings(BaseSettings):
             raise ValueError("TENANT_DB_PORT must be between 1 and 65535")
         if mode == "per_tenant_database" and not self.control_database_url:
             raise ValueError(
-                "CONTROL_DATABASE_URL is required when "
-                "TENANT_ISOLATION_MODE=per_tenant_database"
+                "CONTROL_DATABASE_URL is required when TENANT_ISOLATION_MODE=per_tenant_database"
             )
         if not development and mode != "per_tenant_database":
             # SEC-001: the shared GUC-keyed layout is not a production tenant

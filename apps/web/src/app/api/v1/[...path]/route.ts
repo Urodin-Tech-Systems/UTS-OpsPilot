@@ -77,6 +77,17 @@ const tenantReportPath = new RegExp(
   `^organisations/${uuid}/reports(/access|/summary|/incidents\\.csv)$`,
   "i",
 );
+// Integrations & automation (MVP 2D): browser management routes only.
+// The token/signature-authenticated inbound ingestion route
+// (/integrations/inbound) is intentionally NOT proxied.
+const tenantIntegrationPath = new RegExp(
+  `^organisations/${uuid}/integrations(/access|/deliveries/(inbound|outbound(/process|/${uuid}/retry)?)|/${uuid}(/(enable|disable|rotate-secret))?)?$`,
+  "i",
+);
+const tenantAutomationPath = new RegExp(
+  `^organisations/${uuid}/automations(/access|/executions|/${uuid}(/(enable|disable|executions))?)?$`,
+  "i",
+);
 const allowedMethods = new Set(["GET", "POST", "PATCH", "PUT"]);
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -99,6 +110,8 @@ function isAllowedPath(route: string): boolean {
     tenantIncidentFromEventPath.test(route) ||
     tenantNotificationPath.test(route) ||
     tenantReportPath.test(route)
+    || tenantIntegrationPath.test(route)
+    || tenantAutomationPath.test(route)
   );
 }
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];

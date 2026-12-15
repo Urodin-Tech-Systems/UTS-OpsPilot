@@ -202,6 +202,32 @@ class TenantStore:
             prefix="reports.",
         )
 
+    def get_integrations_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="integrations.read",
+            prefix="integrations.",
+        )
+
+    def get_automations_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="automations.read",
+            prefix="automations.",
+        )
+
     def _get_access(
         self,
         *,

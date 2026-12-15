@@ -220,4 +220,76 @@ def reports_access(
     )
 
 
+class IntegrationsAccessResponse(BaseModel):
+    organisation_id: str
+    name: str
+    slug: str
+    role: str
+    permissions: list[str]
+
+
+@router.get(
+    "/organisations/{organisation_id}/integrations/access",
+    response_model=IntegrationsAccessResponse,
+)
+def integrations_access(
+    organisation_id: UUID,
+    principal: RequiredPrincipalDep,
+    tenant_store: TenantStoreDep,
+    response: Response,
+) -> IntegrationsAccessResponse:
+    """Return validated tenant integrations access metadata only."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        access = tenant_store.get_integrations_access(
+            account_id=principal.account_id,
+            organisation_id=organisation_id,
+        )
+    except SQLAlchemyError:
+        logger.warning("integrations_access_lookup_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "TENANT_UNAVAILABLE"},
+        ) from None
+    return IntegrationsAccessResponse(
+        organisation_id=str(access.organisation_id),
+        name=access.name,
+        slug=access.slug,
+        role=access.role,
+        permissions=list(access.permissions),
+    )
+
+
+@router.get(
+    "/organisations/{organisation_id}/automations/access",
+    response_model=IntegrationsAccessResponse,
+)
+def automations_access(
+    organisation_id: UUID,
+    principal: RequiredPrincipalDep,
+    tenant_store: TenantStoreDep,
+    response: Response,
+) -> IntegrationsAccessResponse:
+    """Return validated tenant automations access metadata only."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        access = tenant_store.get_automations_access(
+            account_id=principal.account_id,
+            organisation_id=organisation_id,
+        )
+    except SQLAlchemyError:
+        logger.warning("automations_access_lookup_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "TENANT_UNAVAILABLE"},
+        ) from None
+    return IntegrationsAccessResponse(
+        organisation_id=str(access.organisation_id),
+        name=access.name,
+        slug=access.slug,
+        role=access.role,
+        permissions=list(access.permissions),
+    )
+
+
 __all__ = ["router"]

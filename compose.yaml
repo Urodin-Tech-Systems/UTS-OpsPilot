@@ -80,6 +80,8 @@ services:
       OIDC_STATE_SECRET: ${OIDC_STATE_SECRET:-demo-oidc-state-secret-local-only-32b}
       SESSION_CSRF_SECRET: ${SESSION_CSRF_SECRET:-demo-session-csrf-secret-local-only32b}
       SESSION_COOKIE_SECURE: "true"
+      OPSPILOT_INTEGRATION_KEY: ${OPSPILOT_INTEGRATION_KEY:-}
+      OPSPILOT_ALLOW_INSECURE_WEBHOOK_URLS: ${OPSPILOT_ALLOW_INSECURE_WEBHOOK_URLS:-false}
       PUBLIC_WEB_ORIGIN: https://localhost:${NGINX_HTTPS_PORT:-8443}
       TRUSTED_ORIGINS: https://localhost:${NGINX_HTTPS_PORT:-8443}
     # The API resolves the configured localhost issuer from inside the demo

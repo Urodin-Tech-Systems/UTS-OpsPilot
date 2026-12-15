@@ -277,3 +277,7 @@ idempotent notification generation. Provisioning applies 0004 after
 0001–0003 and verifies tables, RLS and orphan checks. Existing tenants
 receive the tables via the normal admin migration fan-out; no in-place
 rewrite of existing data is performed.
+
+## Migrations 0017 / tenant schema 0005 (MVP 2D)
+
+0017_integrations_automation.sql (shared/history) and tenant_schema_0005_integrations.sql (per-tenant provisioning) create integrations, inbound_deliveries, outbound_deliveries, automation_rules and automation_executions with forced RLS, composite tenant foreign keys, indexes and dedupe uniques ((organisation_id, integration_id, dedupe_key) for deliveries, (organisation_id, rule_id, dedupe_key) for executions). The control schema gains control.integration_token_index. 0017 also adds the narrow integration_token_lookup(text) SECURITY DEFINER function for shared-mode tenant location (mirrors monitoring_source_lookup). Provisioning applies 0005 after 0001-0004, verifies the new tables and ledger version, and migrate_tenant_data orphan checks cover creator, integration, service, incident and rule references. Existing tenants receive the tables via the normal admin migration fan-out.

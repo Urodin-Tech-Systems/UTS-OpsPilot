@@ -34,6 +34,10 @@ PERMISSION_MATRIX: dict[str, frozenset[str]] = {
             "notifications.write",
             "reports.read",
             "reports.export",
+            "integrations.read",
+            "integrations.write",
+            "automations.read",
+            "automations.write",
             "members.read",
             "members.invite",
             "members.manage",
@@ -60,6 +64,10 @@ PERMISSION_MATRIX: dict[str, frozenset[str]] = {
             "notifications.write",
             "reports.read",
             "reports.export",
+            "integrations.read",
+            "integrations.write",
+            "automations.read",
+            "automations.write",
             "members.read",
             "members.invite",
             "members.manage",
@@ -81,6 +89,10 @@ PERMISSION_MATRIX: dict[str, frozenset[str]] = {
             "notifications.write",
             "reports.read",
             "reports.export",
+            "integrations.read",
+            "integrations.write",
+            "automations.read",
+            "automations.write",
         }
     ),
     "viewer": frozenset(
@@ -93,6 +105,8 @@ PERMISSION_MATRIX: dict[str, frozenset[str]] = {
             "notifications.read",
             "notifications.write",
             "reports.read",
+            "integrations.read",
+            "automations.read",
         }
     ),
 }

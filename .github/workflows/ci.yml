@@ -11,6 +11,7 @@ on:
       - feat/mvp2-service-monitoring-core
       - feat/mvp2b-incident-management
       - feat/mvp2c-notifications-reporting
+      - feat/mvp2d-integrations-automation
   workflow_dispatch:
 
 permissions:
@@ -157,6 +158,7 @@ jobs:
           RUN_SERVICES_DATABASE_INTEGRATION: "1"
           RUN_INCIDENTS_DATABASE_INTEGRATION: "1"
           RUN_MVP2C_DATABASE_INTEGRATION: "1"
+          RUN_MVP2D_DATABASE_INTEGRATION: "1"
           TENANT_ISOLATION_ADMIN_URL: postgresql+psycopg://postgres:ci_admin_password_2026@127.0.0.1:5432/opspilot
           DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
         run: |
@@ -164,6 +166,7 @@ jobs:
           uv run pytest tests/test_database_rls.py tests/test_identity_database.py \
             tests/test_inventory_database.py tests/test_tenant_isolation_database.py \
             tests/test_services_database.py tests/test_incidents_database.py tests/test_mvp2c_database.py -q -rs | tee /tmp/database-tests.out
+          uv run pytest tests/test_mvp2d_database.py -q -rs | tee -a /tmp/database-tests.out
           if grep -Eq '[0-9]+ skipped' /tmp/database-tests.out; then
             echo "Database integration tests were skipped; failing CI." >&2
             exit 1
@@ -235,6 +238,8 @@ jobs:
       OIDC_STATE_SECRET: e2e-oidc-state-secret-0123456789abcdef
       SESSION_CSRF_SECRET: e2e-session-csrf-secret-0123456789abcdef
       SESSION_COOKIE_SECURE: "false"
+      # Synthetic CI-only Fernet key for outbound signing-secret encryption.
+      OPSPILOT_INTEGRATION_KEY: "Qz9WXIJyJfvhejdQDi4TaTuYd9oOP55BrD6Iir2vWoU="
       PUBLIC_WEB_ORIGIN: http://localhost:3000
       OIDC_TOKEN_AUTH_METHOD: client_secret_basic
       OPSPILOT_API_BASE_URL: http://localhost:8000

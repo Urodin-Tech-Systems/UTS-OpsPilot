@@ -171,3 +171,7 @@ preferences, outbox delivery, reporting calculations, permissions and CSV
 export for MVP 2C (branch `feat/mvp2c-notifications-reporting`, stacked on
 MVP 2B / PR #5). Email delivery remains unverified without a configured
 SMTP provider.
+
+## MVP 2D
+
+docs/product/INTEGRATIONS-AUTOMATION.md - integration registry, inbound/outbound webhook foundations, event mapping and narrow automation rules for MVP 2D (branch feat/mvp2d-integrations-automation, stacked on MVP 2C / PR #6). No third-party integrations are claimed.

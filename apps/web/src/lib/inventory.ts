@@ -1526,3 +1526,377 @@ export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
 export function notificationEventLabel(eventType: string): string {
   return NOTIFICATION_EVENT_LABELS[eventType] ?? eventType;
 }
+
+// Integrations & Automation (MVP 2D)
+
+export type IntegrationType = "inbound_webhook" | "outbound_webhook";
+export type IntegrationStatus = "enabled" | "disabled";
+
+export type Integration = {
+  id: string;
+  organisation_id: string;
+  name: string;
+  description: string;
+  type: IntegrationType;
+  status: IntegrationStatus;
+  config: Record<string, unknown>;
+  secret_hint: string | null;
+  has_secret: boolean;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  last_error_code: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreatedIntegration = Integration & {
+  secret: string | null;
+};
+
+export type InboundDelivery = {
+  id: string;
+  integration_id: string;
+  provider_event_id: string;
+  status: string;
+  service_id: string | null;
+  incident_id: string | null;
+  monitoring_event_id: string | null;
+  error_code: string | null;
+  received_at: string;
+  processed_at: string | null;
+};
+
+export type OutboundDelivery = {
+  id: string;
+  integration_id: string;
+  event_type: string;
+  dedupe_key: string;
+  status: string;
+  attempts: number;
+  max_attempts: number;
+  next_attempt_at: string;
+  last_response_status: number | null;
+  last_error: string | null;
+  delivered_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ProcessDueSummary = {
+  attempted: number;
+  delivered: number;
+  failed: number;
+  dead: number;
+};
+
+export type AutomationRule = {
+  id: string;
+  organisation_id: string;
+  name: string;
+  description: string;
+  trigger_event_type: string;
+  conditions: Record<string, unknown>;
+  action_type: string;
+  action_config: Record<string, unknown>;
+  status: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AutomationExecution = {
+  id: string;
+  rule_id: string;
+  trigger_event_type: string;
+  trigger_ref: string;
+  status: string;
+  detail: string | null;
+  error_code: string | null;
+  incident_id: string | null;
+  executed_at: string;
+};
+
+export type IntegrationsListResponse = ListResponse<Integration> & { total: number };
+export type InboundDeliveriesListResponse = { items: InboundDelivery[]; total: number };
+export type OutboundDeliveriesListResponse = ListResponse<OutboundDelivery> & { total: number };
+export type RulesListResponse = ListResponse<AutomationRule> & { total: number };
+export type ExecutionsListResponse = ListResponse<AutomationExecution> & { total: number };
+
+export function fetchIntegrationsAccess(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<InventoryAccess> {
+  return request<InventoryAccess>(
+    organisationPath(organisationId, "integrations/access"),
+    { signal },
+  );
+}
+
+export function fetchAutomationsAccess(
+  organisationId: string,
+  signal?: AbortSignal,
+): Promise<InventoryAccess> {
+  return request<InventoryAccess>(
+    organisationPath(organisationId, "automations/access"),
+    { signal },
+  );
+}
+
+export function listIntegrations(
+  organisationId: string,
+  params: {
+    search?: string;
+    status?: IntegrationStatus;
+    type?: IntegrationType;
+    limit?: number;
+    offset?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<IntegrationsListResponse> {
+  const query = new URLSearchParams();
+  if (params.search) query.set("search", params.search);
+  if (params.status) query.set("status_filter", params.status);
+  if (params.type) query.set("type_filter", params.type);
+  query.set("limit", String(params.limit ?? 50));
+  query.set("offset", String(params.offset ?? 0));
+  return request<IntegrationsListResponse>(
+    `${organisationPath(organisationId, "integrations")}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function createIntegration(
+  organisationId: string,
+  input: {
+    name: string;
+    description?: string;
+    type: IntegrationType;
+    config?: Record<string, unknown>;
+  },
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<CreatedIntegration> {
+  return request<CreatedIntegration>(
+    organisationPath(organisationId, "integrations"),
+    { method: "POST", body: input, csrf, signal },
+  );
+}
+
+export function getIntegration(
+  organisationId: string,
+  integrationId: string,
+  signal?: AbortSignal,
+): Promise<Integration> {
+  return request<Integration>(
+    organisationPath(organisationId, `integrations/${integrationId}`),
+    { signal },
+  );
+}
+
+export function updateIntegration(
+  organisationId: string,
+  integrationId: string,
+  input: { name?: string; description?: string; config?: Record<string, unknown> },
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<Integration> {
+  return request<Integration>(
+    organisationPath(organisationId, `integrations/${integrationId}`),
+    { method: "PUT", body: input, csrf, signal },
+  );
+}
+
+export function enableIntegration(
+  organisationId: string,
+  integrationId: string,
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<Integration> {
+  return request<Integration>(
+    organisationPath(organisationId, `integrations/${integrationId}/enable`),
+    { method: "POST", csrf, signal },
+  );
+}
+
+export function disableIntegration(
+  organisationId: string,
+  integrationId: string,
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<Integration> {
+  return request<Integration>(
+    organisationPath(organisationId, `integrations/${integrationId}/disable`),
+    { method: "POST", csrf, signal },
+  );
+}
+
+export function rotateIntegrationSecret(
+  organisationId: string,
+  integrationId: string,
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<CreatedIntegration> {
+  return request<CreatedIntegration>(
+    organisationPath(organisationId, `integrations/${integrationId}/rotate-secret`),
+    { method: "POST", csrf, signal },
+  );
+}
+
+export function listInboundDeliveries(
+  organisationId: string,
+  params: { integrationId?: string; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<InboundDeliveriesListResponse> {
+  const query = new URLSearchParams();
+  if (params.integrationId) query.set("integration_id", params.integrationId);
+  query.set("limit", String(params.limit ?? 50));
+  query.set("offset", String(params.offset ?? 0));
+  return request<InboundDeliveriesListResponse>(
+    `${organisationPath(organisationId, "integrations/deliveries/inbound")}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function listOutboundDeliveries(
+  organisationId: string,
+  params: { integrationId?: string; status?: string; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<OutboundDeliveriesListResponse> {
+  const query = new URLSearchParams();
+  if (params.integrationId) query.set("integration_id", params.integrationId);
+  if (params.status) query.set("status_filter", params.status);
+  query.set("limit", String(params.limit ?? 50));
+  query.set("offset", String(params.offset ?? 0));
+  return request<OutboundDeliveriesListResponse>(
+    `${organisationPath(organisationId, "integrations/deliveries/outbound")}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function processOutboundDeliveries(
+  organisationId: string,
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<ProcessDueSummary> {
+  return request<ProcessDueSummary>(
+    organisationPath(organisationId, "integrations/deliveries/outbound/process"),
+    { method: "POST", csrf, signal },
+  );
+}
+
+export function retryOutboundDelivery(
+  organisationId: string,
+  deliveryId: string,
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<OutboundDelivery> {
+  return request<OutboundDelivery>(
+    organisationPath(organisationId, `integrations/deliveries/outbound/${deliveryId}/retry`),
+    { method: "POST", csrf, signal },
+  );
+}
+
+export function listAutomationRules(
+  organisationId: string,
+  params: { limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<RulesListResponse> {
+  const query = new URLSearchParams();
+  query.set("limit", String(params.limit ?? 50));
+  query.set("offset", String(params.offset ?? 0));
+  return request<RulesListResponse>(
+    `${organisationPath(organisationId, "automations")}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function createAutomationRule(
+  organisationId: string,
+  input: {
+    name: string;
+    description?: string;
+    trigger_event_type: string;
+    conditions?: Record<string, unknown>;
+    action_type: string;
+    action_config?: Record<string, unknown>;
+  },
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<AutomationRule> {
+  return request<AutomationRule>(
+    organisationPath(organisationId, "automations"),
+    { method: "POST", body: input, csrf, signal },
+  );
+}
+
+export function updateAutomationRule(
+  organisationId: string,
+  ruleId: string,
+  input: {
+    name?: string;
+    description?: string;
+    trigger_event_type?: string;
+    conditions?: Record<string, unknown>;
+    action_type?: string;
+    action_config?: Record<string, unknown>;
+  },
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<AutomationRule> {
+  return request<AutomationRule>(
+    organisationPath(organisationId, `automations/${ruleId}`),
+    { method: "PUT", body: input, csrf, signal },
+  );
+}
+
+export function enableAutomationRule(
+  organisationId: string,
+  ruleId: string,
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<AutomationRule> {
+  return request<AutomationRule>(
+    organisationPath(organisationId, `automations/${ruleId}/enable`),
+    { method: "POST", csrf, signal },
+  );
+}
+
+export function disableAutomationRule(
+  organisationId: string,
+  ruleId: string,
+  csrf: string,
+  signal?: AbortSignal,
+): Promise<AutomationRule> {
+  return request<AutomationRule>(
+    organisationPath(organisationId, `automations/${ruleId}/disable`),
+    { method: "POST", csrf, signal },
+  );
+}
+
+export function listRuleExecutions(
+  organisationId: string,
+  ruleId: string,
+  params: { limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<ExecutionsListResponse> {
+  const query = new URLSearchParams();
+  query.set("limit", String(params.limit ?? 50));
+  query.set("offset", String(params.offset ?? 0));
+  return request<ExecutionsListResponse>(
+    `${organisationPath(organisationId, `automations/${ruleId}/executions`)}?${query.toString()}`,
+    { signal },
+  );
+}
+
+export function listAllAutomationExecutions(
+  organisationId: string,
+  params: { limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<ExecutionsListResponse> {
+  const query = new URLSearchParams();
+  query.set("limit", String(params.limit ?? 50));
+  query.set("offset", String(params.offset ?? 0));
+  return request<ExecutionsListResponse>(
+    `${organisationPath(organisationId, "automations/executions")}?${query.toString()}`,
+    { signal },
+  );
+}

@@ -117,6 +117,18 @@ export function resetDatabase(): void {
 
     -- Service/monitoring rows first: their composite FKs (RESTRICT) would
     -- otherwise block the asset/site cleanup below.
+    DELETE FROM automation_executions
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM inbound_deliveries
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM outbound_deliveries
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM automation_rules
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM integrations
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM control.integration_token_index
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
     DELETE FROM incident_activity
      WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
     DELETE FROM incident_events

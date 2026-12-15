@@ -286,6 +286,42 @@ class IncidentsStore:
             exclude_member_id=actor_member_id,
         )
 
+
+    @staticmethod
+    def _emit_ops(
+        session: Session,
+        *,
+        organisation_id: UUID,
+        event_type: str,
+        incident_id: UUID,
+        reference: str,
+        severity: str,
+        status: str,
+        service_id: UUID,
+        dedupe_ref: str,
+    ) -> None:
+        """MVP 2D: fan out to outbound webhooks/automation (best effort)."""
+        try:
+            from .integrations_store import emit_ops_event
+
+            with session.begin_nested():
+                emit_ops_event(
+                    session,
+                    organisation_id=organisation_id,
+                    event_type=event_type,
+                    payload={
+                        "incident_id": str(incident_id),
+                        "reference": reference,
+                        "severity": severity,
+                        "status": status,
+                        "service_id": str(service_id),
+                    },
+                    source="user",
+                    dedupe_ref=dedupe_ref,
+                )
+        except Exception:
+            pass
+
     @staticmethod
     def _activity(
         session: Session,
@@ -706,6 +742,16 @@ class IncidentsStore:
                 incident_id=record.id, service_id=record.service_id,
                 dedupe_key=f"incident:{record.id}:created",
             )
+            self._emit_ops(
+                session, organisation_id=org,
+                event_type="incident.created",
+                incident_id=record.id,
+                reference=record.reference,
+                severity=severity,
+                status="open",
+                service_id=record.service_id,
+                dedupe_ref=f"incident:{record.id}:created",
+            )
         return record
 
     def create_incident_from_event(
@@ -830,6 +876,16 @@ class IncidentsStore:
                 incident_id=record.id, service_id=record.service_id,
                 dedupe_key=f"incident:{record.id}:created",
             )
+            self._emit_ops(
+                session, organisation_id=org,
+                event_type="incident.created",
+                incident_id=record.id,
+                reference=record.reference,
+                severity=target_severity,
+                status="open",
+                service_id=record.service_id,
+                dedupe_ref=f"incident:{record.id}:created",
+            )
         return record, True
 
     @staticmethod
@@ -939,6 +995,16 @@ class IncidentsStore:
                 incident_id=incident.id, service_id=incident.service_id,
                 dedupe_key=f"incident:{incident.id}:severity:{incident.severity}->{mapped}:{event_id}",
             )
+            self._emit_ops(
+                session, organisation_id=organisation_id,
+                event_type="incident.severity_changed",
+                incident_id=incident.id,
+                reference=incident.reference,
+                severity=mapped,
+                status=incident.status,
+                service_id=incident.service_id,
+                dedupe_ref=f"incident:{incident.id}:severity:{mapped}:{event_id}",
+            )
 
     # ---------------------------------------------------------- lifecycle
     def _transition(
@@ -992,6 +1058,16 @@ class IncidentsStore:
                 title=f"Incident {record.reference} acknowledged",
                 message=record.title, incident_id=record.id, service_id=record.service_id,
                 dedupe_key=f"incident:{record.id}:acknowledged:{record.updated_at.isoformat()}",
+            )
+            self._emit_ops(
+                session, organisation_id=org,
+                event_type="incident.acknowledged",
+                incident_id=record.id,
+                reference=record.reference,
+                severity=record.severity,
+                status="acknowledged",
+                service_id=record.service_id,
+                dedupe_ref=f"incident:{record.id}:acknowledged:{record.updated_at.isoformat()}",
             )
 
         return self._transition(
@@ -1071,6 +1147,16 @@ class IncidentsStore:
                 message=cleaned, incident_id=record.id, service_id=record.service_id,
                 dedupe_key=f"incident:{record.id}:resolved:{record.updated_at.isoformat()}",
             )
+            self._emit_ops(
+                session, organisation_id=org,
+                event_type="incident.resolved",
+                incident_id=record.id,
+                reference=record.reference,
+                severity=record.severity,
+                status="resolved",
+                service_id=record.service_id,
+                dedupe_ref=f"incident:{record.id}:resolved:{record.updated_at.isoformat()}",
+            )
 
         return self._transition(
             account_id=account_id, organisation_id=organisation_id, incident_id=incident_id,
@@ -1118,6 +1204,16 @@ class IncidentsStore:
                 message=record.title, incident_id=record.id, service_id=record.service_id,
                 dedupe_key=f"incident:{record.id}:reopened:{record.updated_at.isoformat()}",
             )
+            self._emit_ops(
+                session, organisation_id=org,
+                event_type="incident.reopened",
+                incident_id=record.id,
+                reference=record.reference,
+                severity=record.severity,
+                status="investigating",
+                service_id=record.service_id,
+                dedupe_ref=f"incident:{record.id}:reopened:{record.updated_at.isoformat()}",
+            )
 
         return self._transition(
             account_id=account_id, organisation_id=organisation_id, incident_id=incident_id,
@@ -1154,6 +1250,16 @@ class IncidentsStore:
                 title=f"Incident {record.reference} closed",
                 message=record.title, incident_id=record.id, service_id=record.service_id,
                 dedupe_key=f"incident:{record.id}:closed:{record.updated_at.isoformat()}",
+            )
+            self._emit_ops(
+                session, organisation_id=org,
+                event_type="incident.closed",
+                incident_id=record.id,
+                reference=record.reference,
+                severity=record.severity,
+                status="closed",
+                service_id=record.service_id,
+                dedupe_ref=f"incident:{record.id}:closed:{record.updated_at.isoformat()}",
             )
 
         return self._transition(
@@ -1215,6 +1321,16 @@ class IncidentsStore:
                     message=record.title, incident_id=record.id, service_id=record.service_id,
                     dedupe_key=f"incident:{record.id}:assigned:{assignee_member_id}:{record.updated_at.isoformat()}",
                 )
+                self._emit_ops(
+                    session, organisation_id=org,
+                    event_type="incident.assigned",
+                    incident_id=record.id,
+                    reference=record.reference,
+                    severity=record.severity,
+                    status=record.status,
+                    service_id=record.service_id,
+                    dedupe_ref=f"incident:{record.id}:assigned:{assignee_member_id}:{record.updated_at.isoformat()}",
+                )
 
         return self._transition(
             account_id=account_id, organisation_id=organisation_id, incident_id=incident_id,
@@ -1260,6 +1376,16 @@ class IncidentsStore:
                     title=f"Incident {record.reference} severity {record.severity} -> {severity}",
                     message=record.title, incident_id=record.id, service_id=record.service_id,
                     dedupe_key=f"incident:{record.id}:severity:{record.severity}->{severity}:{record.updated_at.isoformat()}",
+                )
+                self._emit_ops(
+                    session, organisation_id=org,
+                    event_type="incident.severity_changed",
+                    incident_id=record.id,
+                    reference=record.reference,
+                    severity=severity,
+                    status=record.status,
+                    service_id=record.service_id,
+                    dedupe_ref=f"incident:{record.id}:severity:{severity}:{record.updated_at.isoformat()}",
                 )
 
         return self._transition(
