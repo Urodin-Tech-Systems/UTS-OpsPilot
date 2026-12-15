@@ -40,7 +40,7 @@ test.describe("mvp2d integrations and automation", () => {
       page.getByRole("heading", { name: "Integrations & automation" }),
     ).toBeVisible();
 
-    await page.getByLabel("Name", { exact: true }).fill("Inbound E2E");
+    await page.getByLabel("Name", { exact: true }).first().fill("Inbound E2E");
     await page.getByLabel("Type").selectOption("inbound_webhook");
     await page.getByRole("button", { name: "Create integration" }).click();
 

@@ -1,4 +1,4 @@
-﻿-- Tenant schema upgrade 0005: Integrations & Automation (MVP 2D).
+-- Tenant schema upgrade 0005: Integrations & Automation (MVP 2D).
 -- Mirrors 0017 tenant tables; control token index NOT created here.
 -- Ledger-guarded by tenant_provisioning.py (tenant_schema_0005).
 
