@@ -27,6 +27,10 @@ TENANT_SCHEMA_0002_PATH = REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema
 LEDGER_VERSION_0002 = "tenant_schema_0002"
 TENANT_SCHEMA_0003_PATH = REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0003_incidents.sql"
 LEDGER_VERSION_0003 = "tenant_schema_0003"
+TENANT_SCHEMA_0004_PATH = (
+    REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0004_notifications.sql"
+)
+LEDGER_VERSION_0004 = "tenant_schema_0004"
 
 
 class ProvisioningError(RuntimeError):
@@ -206,6 +210,23 @@ def provision_tenant(
                 c.exec_driver_sql("SET ROLE opspilot_migrator")
                 c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
                 c.exec_driver_sql("RESET ROLE")
+            # MVP 2C (tenant_schema_0004): notifications & operational reporting.
+            applied_0004 = (
+                has_ledger
+                and c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0004},
+                ).first()
+                is not None
+            )
+            if not applied_0004:
+                upgrade_sql = TENANT_SCHEMA_0004_PATH.read_text(encoding="utf-8")
+                if "__TENANT_ROLE__" not in upgrade_sql:
+                    raise ProvisioningError("tenant_schema_template_invalid")
+                upgrade_sql = upgrade_sql.replace("__TENANT_ROLE__", names.db_role)
+                c.exec_driver_sql("SET ROLE opspilot_migrator")
+                c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
+                c.exec_driver_sql("RESET ROLE")
         # Sync membership index from tenant DB
         with eng.connect() as c:
             members = (
@@ -291,6 +312,14 @@ def verify_tenant(*, admin_url: str, organisation_id: UUID, password: str) -> bo
                 c.execute(
                     text("SELECT 1 FROM schema_migrations WHERE version=:v"),
                     {"v": LEDGER_VERSION_0003},
+                ).first()
+                is None
+            ):
+                raise ProvisioningError("tenant_schema_missing")
+            if (
+                c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0004},
                 ).first()
                 is None
             ):
@@ -542,6 +571,52 @@ TABLES: list[tuple[str, list[str]]] = [
             "created_at",
         ],
     ),
+    # MVP 2C notifications & operational reporting (tenant 0004).
+    # Order: notifications/preferences/outbox have no inter-table FKs beyond
+    # organisation_members, so they can follow incidents.
+    (
+        "notifications",
+        [
+            "id",
+            "organisation_id",
+            "recipient_member_id",
+            "category",
+            "event_type",
+            "title",
+            "message",
+            "incident_id",
+            "service_id",
+            "dedupe_key",
+            "read_at",
+            "created_at",
+        ],
+    ),
+    (
+        "notification_preferences",
+        [
+            "organisation_id",
+            "member_id",
+            "incidents_enabled",
+            "assignments_enabled",
+            "health_enabled",
+            "updated_at",
+        ],
+    ),
+    (
+        "notification_outbox",
+        [
+            "id",
+            "organisation_id",
+            "notification_id",
+            "channel",
+            "status",
+            "recipient_email",
+            "attempts",
+            "last_error",
+            "created_at",
+            "updated_at",
+        ],
+    ),
 ]
 
 # service_assets has a composite primary key; every other migrated table
@@ -550,6 +625,7 @@ TABLES: list[tuple[str, list[str]]] = [
 CONFLICT_TARGETS: dict[str, str] = {
     "service_assets": "service_id, asset_id",
     "incident_events": "incident_id, event_id",
+    "notification_preferences": "organisation_id, member_id",
 }
 
 
@@ -585,6 +661,11 @@ def migrate_tenant_data(*, source_url: str, tenant_admin_url: str, organisation_
                 "incident_event_incident_orphans": "SELECT count(*) FROM incident_events x LEFT JOIN incidents i ON i.id=x.incident_id WHERE x.organisation_id=:o AND i.id IS NULL",  # noqa: E501
                 "incident_event_event_orphans": "SELECT count(*) FROM incident_events x LEFT JOIN monitoring_events e ON e.id=x.event_id WHERE x.organisation_id=:o AND e.id IS NULL",  # noqa: E501
                 "incident_activity_incident_orphans": "SELECT count(*) FROM incident_activity a LEFT JOIN incidents i ON i.id=a.incident_id WHERE a.organisation_id=:o AND i.id IS NULL",  # noqa: E501
+                "notification_recipient_orphans": "SELECT count(*) FROM notifications n LEFT JOIN organisation_members m ON m.id=n.recipient_member_id AND m.organisation_id=n.organisation_id WHERE n.organisation_id=:o AND m.id IS NULL",  # noqa: E501
+                "notification_incident_orphans": "SELECT count(*) FROM notifications n LEFT JOIN incidents i ON i.id=n.incident_id AND i.organisation_id=n.organisation_id WHERE n.organisation_id=:o AND i.id IS NULL",  # noqa: E501
+                "notification_service_orphans": "SELECT count(*) FROM notifications n LEFT JOIN services s ON s.id=n.service_id AND s.organisation_id=n.organisation_id WHERE n.organisation_id=:o AND s.id IS NULL",  # noqa: E501
+                "notification_outbox_notification_orphans": "SELECT count(*) FROM notification_outbox o LEFT JOIN notifications n ON n.id=o.notification_id AND n.organisation_id=o.notification_id WHERE o.organisation_id=:o AND n.id IS NULL",  # noqa: E501
+                "notification_preference_member_orphans": "SELECT count(*) FROM notification_preferences p LEFT JOIN organisation_members m ON m.id=p.member_id AND m.organisation_id=p.organisation_id WHERE p.organisation_id=:o AND m.id IS NULL",  # noqa: E501
             }
             for name, sql in checks.items():
                 val = c.execute(text(sql), {"o": org}).scalar()

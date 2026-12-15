@@ -265,3 +265,15 @@ The existing tenant RLS tests remain separately opt-in with
   reconciliation, reference-sequence reset post-migration).
 - Verified on disposable PostgreSQL: `tests/test_incidents_database.py`
   4 passed (2026-12-15).
+
+## Migrations 0016 / tenant schema 0004 (MVP 2C)
+
+`0016_notifications_reporting.sql` (shared/history) and
+`tenant_schema_0004_notifications.sql` (per-tenant provisioning) create
+`notifications`, `notification_preferences` and `notification_outbox` with
+forced RLS, composite foreign keys, indexes and the
+`(organisation_id, recipient_member_id, dedupe_key)` uniqueness used for
+idempotent notification generation. Provisioning applies 0004 after
+0001–0003 and verifies tables, RLS and orphan checks. Existing tenants
+receive the tables via the normal admin migration fan-out; no in-place
+rewrite of existing data is performed.
