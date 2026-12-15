@@ -365,7 +365,9 @@ def test_automation_rule_executes_once(engines) -> None:
     assert total == 0  # rule skipped; monitoring pipeline itself made an incident
     assert incident_count(admin, org) == 1  # from the warning event, not the rule
 
-    # Critical event: monitoring incident + exactly one rule execution.
+    # Critical event: the monitoring pipeline associates it with the
+    # still-open warning incident for this service (no duplicate), and
+    # the rule creates exactly one automation incident.
     result = ingest(store, inbound.secret, event_payload(service, "crit-1"))
     assert result.status == "processed"
     executions, total = store.list_executions(account_id=owner, organisation_id=org)
@@ -374,14 +376,23 @@ def test_automation_rule_executes_once(engines) -> None:
     rule_exec = [e for e in executions if e.rule_id == rule.id]
     assert len(rule_exec) == 1 and rule_exec[0].status == "succeeded"
     assert rule_exec[0].incident_id is not None
-    assert incident_count(admin, org) == 3  # warning + critical + automation
+    assert incident_count(admin, org) == 2  # warning (critical associated) + automation
+    with admin.connect() as connection:
+        automation_incidents = connection.execute(
+            text(
+                "SELECT count(*) FROM incidents "
+                "WHERE organisation_id=:org AND source='automation'"
+            ),
+            {"org": org},
+        ).scalar_one()
+    assert automation_incidents == 1
 
     # Replay is idempotent at every layer.
     replay = ingest(store, inbound.secret, event_payload(service, "crit-1"))
     assert replay.status == "duplicate"
     executions, total = store.list_executions(account_id=owner, organisation_id=org)
     assert total == 1
-    assert incident_count(admin, org) == 3
+    assert incident_count(admin, org) == 2
     assert by_trigger  # executions are observable with trigger refs
 
     # Disabled rules stop executing.
