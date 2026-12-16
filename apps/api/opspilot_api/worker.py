@@ -91,7 +91,11 @@ class CompositeProcessor:
                 limit=limit,
             )
             for claimed in rows:
-                reference = getattr(claimed, "delivery_id", None) or claimed.outbox_id
+                reference = getattr(claimed, "delivery_id", None) or getattr(
+                    claimed, "outbox_id", None
+                )
+                if reference is None:
+                    raise TypeError("claim is missing a delivery reference")
                 routed.append(
                     RoutedClaim(
                         processor=processor,
@@ -113,6 +117,20 @@ class CompositeProcessor:
                 claimed.claimed, defer_seconds=defer_seconds
             )
         raise TypeError("unrouted claim")
+
+    def record_worker_heartbeat(self, **kwargs: Any) -> None:
+        for processor in self._processors:
+            recorder = getattr(processor, "record_worker_heartbeat", None)
+            if not callable(recorder):
+                continue
+            try:
+                recorder(**kwargs)
+            except Exception as error:
+                logger.warning(
+                    "worker_heartbeat_failed",
+                    organisation_id=str(kwargs.get("organisation_id")),
+                    error_type=type(error).__name__,
+                )
 
 
 @dataclass(frozen=True)
@@ -198,6 +216,50 @@ class BackgroundWorker:
         self._last_success_at: datetime | None = None
         self._running = False
         self._executor: ThreadPoolExecutor | None = None
+        self._seen_tenants: set[UUID] = set()
+    def _record_heartbeat(
+        self,
+        organisation_id: UUID,
+        *,
+        status: str,
+        success: bool = False,
+        error_type: str | None = None,
+    ) -> None:
+        recorder = getattr(self._processor, "record_worker_heartbeat", None)
+        if not callable(recorder):
+            return
+        snapshot = self.status()
+        payload: dict[str, Any] = {
+            "organisation_id": organisation_id,
+            "worker_id": self.worker_id,
+            "status": status,
+            "started_at": self._started_at or datetime.now(UTC),
+            "last_poll_at": self._last_poll_at or datetime.now(UTC),
+            "last_success_at": (
+                datetime.now(UTC) if success else self._last_success_at
+            ),
+            "counts": {
+                "polls": snapshot["polls"],
+                "claimed": snapshot["claimed"],
+                "delivered": snapshot["delivered"],
+                "failed": snapshot["failed"],
+                "dead": snapshot["dead"],
+                "lost_lease": snapshot["lost_lease"],
+                "released": snapshot["released"],
+                "tenant_failures": snapshot["tenant_failures"],
+                "discovery_failures": snapshot["discovery_failures"],
+            },
+            "last_error_type": error_type,
+        }
+        try:
+            recorder(**payload)
+        except Exception as error:
+            logger.warning(
+                "worker_heartbeat_failed",
+                organisation_id=str(organisation_id),
+                error_type=type(error).__name__,
+            )
+
     def status(self) -> dict[str, Any]:
         with self._lock:
             counters = _Counters(**vars(self._counters))
@@ -284,6 +346,7 @@ class BackgroundWorker:
         for organisation_id in tenants:
             if self._stop.is_set():
                 break
+            self._seen_tenants.add(organisation_id)
             try:
                 claimed_rows = self._processor.claim_due_deliveries(
                     organisation_id=organisation_id,
@@ -298,6 +361,11 @@ class BackgroundWorker:
                 logger.warning(
                     "worker_tenant_unavailable",
                     organisation_id=str(organisation_id),
+                    error_type=type(error).__name__,
+                )
+                self._record_heartbeat(
+                    organisation_id,
+                    status="error",
                     error_type=type(error).__name__,
                 )
                 continue
@@ -329,6 +397,13 @@ class BackgroundWorker:
                     else "failed"
                 )
                 self._record_outcome(recorded)
+            self._record_heartbeat(
+                organisation_id,
+                status="stopped" if self._stop.is_set() else (
+                    "running" if self._running else "idle"
+                ),
+                success=True,
+            )
         with self._lock:
             self._last_success_at = datetime.now(UTC)
         logger.info("worker_poll_complete", **summary.as_dict())
@@ -351,6 +426,8 @@ class BackgroundWorker:
         finally:
             with self._lock:
                 self._running = False
+            for organisation_id in list(self._seen_tenants):
+                self._record_heartbeat(organisation_id, status="stopped")
             if self._executor is not None:
                 self._executor.shutdown(wait=True, cancel_futures=True)
                 self._executor = None
@@ -366,11 +443,17 @@ class BackgroundWorker:
 def build_worker(settings: Any | None = None) -> BackgroundWorker:
     """Wire the production worker from settings (control-plane discovery)."""
     from .config import get_settings
-    from .dependencies import get_email_store, get_integrations_store
+    from .dependencies import (
+        get_email_store,
+        get_integrations_store,
+        get_scheduled_reports_store,
+    )
     from .tenant_routing import get_tenant_resolver
     resolved = settings or get_settings()
     resolver = get_tenant_resolver()
-    processor = CompositeProcessor([get_integrations_store(), get_email_store()])
+    processor = CompositeProcessor(
+        [get_integrations_store(), get_email_store(), get_scheduled_reports_store()]
+    )
     config = WorkerConfig.from_settings(resolved)
     def on_dispose() -> None:
         dispose = getattr(resolver, "dispose_all", None)

@@ -8,6 +8,7 @@ in ``PLATFORM_ADMIN_ACCOUNT_IDS``; an empty list fails closed.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -29,7 +30,9 @@ from .store import (
     EmailProviderRecord,
     EmailStore,
     EmailTemplateRecord,
+    OperationsOverview,
     RoutingPolicyRecord,
+    WorkerHeartbeatRecord,
     resolve_platform_provider,
 )
 
@@ -67,6 +70,7 @@ class ProviderCreate(BaseModel):
     sender_name: str | None = Field(default=None, max_length=120)
     sender_address: str = Field(min_length=3, max_length=320)
     reply_to_address: str | None = Field(default=None, max_length=320)
+    priority: int = Field(default=100, ge=0, le=1000)
 
 
 class ProviderUpdate(BaseModel):
@@ -77,6 +81,7 @@ class ProviderUpdate(BaseModel):
     sender_address: str | None = Field(default=None, max_length=320)
     reply_to_address: str | None = Field(default=None, max_length=320)
     clear_reply_to: bool = False
+    priority: int | None = Field(default=None, ge=0, le=1000)
 
 
 class ProviderResponse(BaseModel):
@@ -85,6 +90,8 @@ class ProviderResponse(BaseModel):
     name: str
     type: str
     status: str
+    health: str
+    priority: int
     config: dict[str, Any]
     credentials_hint: str | None
     has_credentials: bool
@@ -101,6 +108,17 @@ class ProviderResponse(BaseModel):
 class ProviderVerifyResponse(BaseModel):
     provider: ProviderResponse
     verification_ok: bool
+    error_code: str | None
+    response_status: int | None
+
+
+class ProviderTestSendRequest(BaseModel):
+    recipient_email: str = Field(min_length=3, max_length=320)
+
+
+class ProviderTestSendResponse(BaseModel):
+    provider: ProviderResponse
+    delivered: bool
     error_code: str | None
     response_status: int | None
 
@@ -277,7 +295,51 @@ class PlatformVerifyResponse(BaseModel):
     response_status: int | None
 
 
+class WorkerHeartbeatResponse(BaseModel):
+    worker_id: str
+    status: str
+    started_at: str | None
+    last_poll_at: str
+    last_success_at: str | None
+    polls: int
+    claimed: int
+    delivered: int
+    failed: int
+    dead: int
+    lost_lease: int
+    released: int
+    tenant_failures: int
+    discovery_failures: int
+    last_error_type: str | None
+
+
+class OperationsOverviewResponse(BaseModel):
+    server_time: str
+    outbox_counts: dict[str, int]
+    outbox_due: int
+    outbox_oldest_pending_at: str | None
+    delivered_24h: int
+    failed_24h: int
+    worker_jobs_counts: dict[str, int]
+    worker_jobs_by_type: dict[str, int]
+    scheduled_enabled: int
+    scheduled_due: int
+    scheduled_by_last_status: dict[str, int]
+    provider_counts: dict[str, int]
+    workers: list[WorkerHeartbeatResponse]
+
+
 # ------------------------------------------------------------------ mappers
+def _provider_health(status: str) -> str:
+    if status == "verified":
+        return "healthy"
+    if status == "error":
+        return "error"
+    if status == "disabled":
+        return "disabled"
+    return "unverified"
+
+
 def _provider_response(record: EmailProviderRecord) -> ProviderResponse:
     return ProviderResponse(
         id=str(record.id),
@@ -285,6 +347,8 @@ def _provider_response(record: EmailProviderRecord) -> ProviderResponse:
         name=record.name,
         type=record.type,
         status=record.status,
+        health=_provider_health(record.status),
+        priority=record.priority,
         config=record.config,
         credentials_hint=record.credentials_hint,
         has_credentials=record.has_credentials,
@@ -379,6 +443,44 @@ def _outbox_response(record: EmailOutboxRecord) -> OutboxResponse:
         last_attempt_at=_ts(record.last_attempt_at),
         fallback_used=record.fallback_used,
         fallback_reason=record.fallback_reason,
+    )
+
+
+def _heartbeat_response(record: WorkerHeartbeatRecord) -> WorkerHeartbeatResponse:
+    return WorkerHeartbeatResponse(
+        worker_id=record.worker_id,
+        status=record.status,
+        started_at=_ts(record.started_at),
+        last_poll_at=str(record.last_poll_at),
+        last_success_at=_ts(record.last_success_at),
+        polls=record.polls,
+        claimed=record.claimed,
+        delivered=record.delivered,
+        failed=record.failed,
+        dead=record.dead,
+        lost_lease=record.lost_lease,
+        released=record.released,
+        tenant_failures=record.tenant_failures,
+        discovery_failures=record.discovery_failures,
+        last_error_type=record.last_error_type,
+    )
+
+
+def _operations_response(overview: OperationsOverview) -> OperationsOverviewResponse:
+    return OperationsOverviewResponse(
+        server_time=str(overview.server_time),
+        outbox_counts=overview.outbox_counts,
+        outbox_due=overview.outbox_due,
+        outbox_oldest_pending_at=_ts(overview.outbox_oldest_pending_at),
+        delivered_24h=overview.delivered_24h,
+        failed_24h=overview.failed_24h,
+        worker_jobs_counts=overview.worker_jobs_counts,
+        worker_jobs_by_type=overview.worker_jobs_by_type,
+        scheduled_enabled=overview.scheduled_enabled,
+        scheduled_due=overview.scheduled_due,
+        scheduled_by_last_status=overview.scheduled_by_last_status,
+        provider_counts=overview.provider_counts,
+        workers=[_heartbeat_response(worker) for worker in overview.workers],
     )
 
 
@@ -500,6 +602,7 @@ def create_email_provider(
         sender_name=payload.sender_name,
         sender_address=payload.sender_address,
         reply_to_address=payload.reply_to_address,
+        priority=payload.priority,
     )
     return _provider_response(record)
 
@@ -551,6 +654,7 @@ def update_email_provider(
         sender_address=payload.sender_address,
         reply_to_address=payload.reply_to_address,
         clear_reply_to=payload.clear_reply_to,
+        priority=payload.priority,
     )
     return _provider_response(record)
 
@@ -576,6 +680,59 @@ def disable_email_provider(
         provider_id=provider_id,
     )
     return _provider_response(record)
+
+
+@router.post(
+    "/organisations/{organisation_id}/email/providers/{provider_id}/enable",
+    response_model=ProviderResponse,
+)
+def enable_email_provider(
+    organisation_id: UUID,
+    provider_id: UUID,
+    request: Request,
+    response: Response,
+    settings: SettingsDep,
+    principal: RequiredPrincipalDep,
+    store: EmailStoreDep,
+) -> ProviderResponse:
+    require_csrf(request, principal, settings)
+    response.headers["Cache-Control"] = "no-store"
+    record = store.enable_provider(
+        account_id=principal.account_id,
+        organisation_id=organisation_id,
+        provider_id=provider_id,
+    )
+    return _provider_response(record)
+
+
+@router.post(
+    "/organisations/{organisation_id}/email/providers/{provider_id}/test-send",
+    response_model=ProviderTestSendResponse,
+)
+def test_send_email_provider(
+    organisation_id: UUID,
+    provider_id: UUID,
+    payload: ProviderTestSendRequest,
+    request: Request,
+    response: Response,
+    settings: SettingsDep,
+    principal: RequiredPrincipalDep,
+    store: EmailStoreDep,
+) -> ProviderTestSendResponse:
+    require_csrf(request, principal, settings)
+    response.headers["Cache-Control"] = "no-store"
+    record, result = store.test_send_provider(
+        account_id=principal.account_id,
+        organisation_id=organisation_id,
+        provider_id=provider_id,
+        recipient_email=payload.recipient_email,
+    )
+    return ProviderTestSendResponse(
+        provider=_provider_response(record),
+        delivered=result.delivered,
+        error_code=result.error_code,
+        response_status=result.response_status,
+    )
 
 
 @router.post(
@@ -837,6 +994,10 @@ def list_email_outbox(
     store: EmailStoreDep,
     status_filter: Annotated[str | None, Query(max_length=20, alias="status")] = None,
     category: Annotated[str | None, Query(max_length=64)] = None,
+    provider_id: UUID | None = None,
+    recipient: Annotated[str | None, Query(max_length=200)] = None,
+    created_from: Annotated[datetime | None, Query(alias="from")] = None,
+    created_to: Annotated[datetime | None, Query(alias="to")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> OutboxListResponse:
@@ -846,6 +1007,10 @@ def list_email_outbox(
         organisation_id=organisation_id,
         status=status_filter,
         category=category,
+        provider_id=provider_id,
+        recipient=recipient,
+        created_from=created_from,
+        created_to=created_to,
         limit=limit,
         offset=offset,
     )
@@ -879,6 +1044,23 @@ def get_email_outbox_message(
         **base.model_dump(),
         attempts_detail=[_attempt_response(a) for a in attempts],
     )
+
+
+@router.get(
+    "/organisations/{organisation_id}/email/operations",
+    response_model=OperationsOverviewResponse,
+)
+def get_email_operations(
+    organisation_id: UUID,
+    response: Response,
+    principal: RequiredPrincipalDep,
+    store: EmailStoreDep,
+) -> OperationsOverviewResponse:
+    response.headers["Cache-Control"] = "no-store"
+    overview = store.operations_overview(
+        account_id=principal.account_id, organisation_id=organisation_id
+    )
+    return _operations_response(overview)
 
 
 @router.post(

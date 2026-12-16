@@ -292,4 +292,44 @@ def automations_access(
     )
 
 
+class EmailAccessResponse(BaseModel):
+    organisation_id: str
+    name: str
+    slug: str
+    role: str
+    permissions: list[str]
+
+
+@router.get(
+    "/organisations/{organisation_id}/email/access",
+    response_model=EmailAccessResponse,
+)
+def email_access(
+    organisation_id: UUID,
+    principal: RequiredPrincipalDep,
+    tenant_store: TenantStoreDep,
+    response: Response,
+) -> EmailAccessResponse:
+    """Return validated tenant email/operations access metadata only."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        access = tenant_store.get_email_access(
+            account_id=principal.account_id,
+            organisation_id=organisation_id,
+        )
+    except SQLAlchemyError:
+        logger.warning("email_access_lookup_failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "TENANT_UNAVAILABLE"},
+        ) from None
+    return EmailAccessResponse(
+        organisation_id=str(access.organisation_id),
+        name=access.name,
+        slug=access.slug,
+        role=access.role,
+        permissions=list(access.permissions),
+    )
+
+
 __all__ = ["router"]

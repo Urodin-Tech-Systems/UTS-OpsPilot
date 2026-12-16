@@ -33,6 +33,17 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# Ephemeral test-only key for encrypting synthetic outbound integration secrets.
+$IntegrationKeyBytes = New-Object byte[] 32
+$IntegrationKeyRng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $IntegrationKeyRng.GetBytes($IntegrationKeyBytes)
+}
+finally {
+    $IntegrationKeyRng.Dispose()
+}
+$IntegrationKey = [Convert]::ToBase64String($IntegrationKeyBytes)
+
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Network = "opspilot-e2e"
 $DbContainer = "opspilot-e2e-db"
@@ -214,6 +225,7 @@ Invoke-Docker -DockerArgs @(
     "-e", "OIDC_STATE_SECRET=$OidcStateSecret",
     "-e", "SESSION_CSRF_SECRET=$SessionCsrfSecret",
     "-e", "SESSION_COOKIE_SECURE=false",
+    "-e", "OPSPILOT_INTEGRATION_KEY=$IntegrationKey",
     "-e", "PUBLIC_WEB_ORIGIN=http://localhost:${WebPort}",
     "-e", "OIDC_TOKEN_AUTH_METHOD=client_secret_basic",
     "-e", "OIDC_STUB_HOST=0.0.0.0",

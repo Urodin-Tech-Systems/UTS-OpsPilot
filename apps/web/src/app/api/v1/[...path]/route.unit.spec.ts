@@ -398,6 +398,31 @@ test.describe("MVP 2D integration and automation proxy paths", () => {
     }
   });
 
+  test("allows email administration and scheduled report routes", async () => {
+    for (const path of [
+      ["organisations", org, "email", "access"],
+      ["organisations", org, "email", "providers"],
+      ["organisations", org, "email", "providers", id],
+      ["organisations", org, "email", "providers", id, "enable"],
+      ["organisations", org, "email", "providers", id, "verify"],
+      ["organisations", org, "email", "providers", id, "test-send"],
+      ["organisations", org, "email", "routing"],
+      ["organisations", org, "email", "routing", "scheduled_report"],
+      ["organisations", org, "email", "outbox"],
+      ["organisations", org, "email", "outbox", id],
+      ["organisations", org, "email", "outbox", id, "retry"],
+      ["organisations", org, "email", "operations"],
+      ["organisations", org, "email", "process-due"],
+      ["organisations", org, "scheduled-reports"],
+      ["organisations", org, "scheduled-reports", "executions"],
+      ["organisations", org, "scheduled-reports", id],
+      ["organisations", org, "scheduled-reports", id, "run"],
+    ]) {
+      const response = await proxyGetPath(path);
+      expect(response.status, path.join("/")).toBe(200);
+    }
+  });
+
   test("never proxies the token-authenticated inbound ingestion route", async () => {
     for (const path of [
       ["integrations", "inbound"],
@@ -406,6 +431,10 @@ test.describe("MVP 2D integration and automation proxy paths", () => {
       ["organisations", org, "integrations", "deliveries", "outbound", id],
       ["organisations", org, "automations", id, "trigger"],
       ["organisations", org, "automations", "executions", id],
+      ["organisations", org, "email", "providers", id, "secret"],
+      ["organisations", org, "email", "messages"],
+      ["organisations", org, "scheduled-reports", id, "extra"],
+      ["email", "platform"],
     ]) {
       const response = await proxyGetPath(path);
       expect(response.status, path.join("/")).toBe(404);

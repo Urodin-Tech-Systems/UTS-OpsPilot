@@ -54,6 +54,7 @@ from .organisations import router as organisations_router
 from .reports import router as reports_router
 from .reports_store import ReportsValidationError
 from .request_context import request_context_middleware
+from .scheduled_reports import router as scheduled_reports_router
 from .services import router as services_router
 from .services_store import (
     IngestionAuthError,
@@ -352,6 +353,7 @@ def create_app() -> FastAPI:
     application.include_router(reports_router, prefix=settings.api_v1_prefix)
     application.include_router(integrations_router, prefix=settings.api_v1_prefix)
     application.include_router(email_router, prefix=settings.api_v1_prefix)
+    application.include_router(scheduled_reports_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

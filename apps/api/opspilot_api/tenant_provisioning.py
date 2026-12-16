@@ -51,6 +51,10 @@ TENANT_SCHEMA_0009_PATH = (
     REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0009_email_delivery_pipeline.sql"
 )
 LEDGER_VERSION_0009 = "tenant_schema_0009"
+TENANT_SCHEMA_0010_PATH = (
+    REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0010_operations_email_admin.sql"
+)
+LEDGER_VERSION_0010 = "tenant_schema_0010"
 
 
 class ProvisioningError(RuntimeError):
@@ -288,6 +292,7 @@ def provision_tenant(
                 (TENANT_SCHEMA_0007_PATH, LEDGER_VERSION_0007),
                 (TENANT_SCHEMA_0008_PATH, LEDGER_VERSION_0008),
                 (TENANT_SCHEMA_0009_PATH, LEDGER_VERSION_0009),
+                (TENANT_SCHEMA_0010_PATH, LEDGER_VERSION_0010),
             ):
                 applied_version = (
                     has_ledger
@@ -416,6 +421,7 @@ def verify_tenant(*, admin_url: str, organisation_id: UUID, password: str) -> bo
                 LEDGER_VERSION_0007,
                 LEDGER_VERSION_0008,
                 LEDGER_VERSION_0009,
+                LEDGER_VERSION_0010,
             ):
                 if (
                     c.execute(

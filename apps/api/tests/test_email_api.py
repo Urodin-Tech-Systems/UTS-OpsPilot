@@ -14,7 +14,7 @@ from opspilot_api.dependencies import (
     get_email_store,
     get_optional_principal,
 )
-from opspilot_api.email.provider import VerificationResult
+from opspilot_api.email.provider import DeliveryResult, VerificationResult
 from opspilot_api.email.store import (
     BrandingRecord,
     EmailConflict,
@@ -22,7 +22,9 @@ from opspilot_api.email.store import (
     EmailOutboxRecord,
     EmailProviderRecord,
     EmailValidationError,
+    OperationsOverview,
     RoutingPolicyRecord,
+    WorkerHeartbeatRecord,
 )
 from opspilot_api.main import app
 from opspilot_api.security import derive_csrf_token
@@ -65,6 +67,7 @@ def provider_record(organisation_id, **overrides) -> EmailProviderRecord:
         name="Primary SMTP",
         type="smtp",
         status="verified",
+        priority=100,
         config={"host": "mail.example.com", "port": 587},
         credentials_hint="username:ops",
         has_credentials=True,
@@ -142,12 +145,62 @@ class FakeEmailStore:
             type=kwargs["type"],
             status="configured",
             sender_address=kwargs["sender_address"],
+            priority=kwargs.get("priority", 100),
         )
 
     def verify_provider(self, **kwargs):
         self.calls.append(("verify_provider", kwargs))
         self._maybe_raise()
         return provider_record(kwargs["organisation_id"]), VerificationResult(ok=True)
+
+    def enable_provider(self, **kwargs):
+        self.calls.append(("enable_provider", kwargs))
+        self._maybe_raise()
+        return provider_record(kwargs["organisation_id"])
+
+    def test_send_provider(self, **kwargs):
+        self.calls.append(("test_send_provider", kwargs))
+        self._maybe_raise()
+        return provider_record(kwargs["organisation_id"]), DeliveryResult(
+            delivered=True, response_status=202
+        )
+
+    def operations_overview(self, **kwargs):
+        self.calls.append(("operations_overview", kwargs))
+        self._maybe_raise()
+        return OperationsOverview(
+            server_time=NOW,
+            outbox_counts={"pending": 2, "delivered": 3},
+            outbox_due=1,
+            outbox_oldest_pending_at=NOW,
+            delivered_24h=3,
+            failed_24h=0,
+            worker_jobs_counts={"pending": 1},
+            worker_jobs_by_type={"generate_report": 1},
+            scheduled_enabled=1,
+            scheduled_due=0,
+            scheduled_by_last_status={"success": 1},
+            provider_counts={"verified": 1},
+            workers=[
+                WorkerHeartbeatRecord(
+                    worker_id="worker-1",
+                    status="running",
+                    started_at=NOW,
+                    last_poll_at=NOW,
+                    last_success_at=NOW,
+                    polls=4,
+                    claimed=2,
+                    delivered=2,
+                    failed=0,
+                    dead=0,
+                    lost_lease=0,
+                    released=0,
+                    tenant_failures=0,
+                    discovery_failures=0,
+                    last_error_type=None,
+                )
+            ],
+        )
 
     def list_routing_policies(self, **kwargs):
         self.calls.append(("list_routing_policies", kwargs))
@@ -241,9 +294,79 @@ def test_list_providers_never_returns_credentials(client) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body[0]["credentials_hint"] == "username:ops"
+    assert body[0]["health"] == "healthy"
+    assert body[0]["priority"] == 100
     assert "credentials" not in body[0]
     assert "credentials_enc" not in body[0]
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_provider_priority_enable_and_test_send(client) -> None:
+    store = FakeEmailStore()
+    install(store)
+    org = uuid4()
+    provider_id = uuid4()
+    payload = {
+        "name": "SMTP",
+        "type": "smtp",
+        "config": {},
+        "credentials": {},
+        "sender_address": "ops@example.com",
+        "priority": 10,
+    }
+    created = client.post(
+        f"/api/v1/organisations/{org}/email/providers",
+        json=payload,
+        headers=unsafe_headers(),
+    )
+    assert created.status_code == 201
+    assert store.calls[-1][1]["priority"] == 10
+
+    enabled = client.post(
+        f"/api/v1/organisations/{org}/email/providers/{provider_id}/enable",
+        headers=unsafe_headers(),
+    )
+    assert enabled.status_code == 200
+    assert store.calls[-1][0] == "enable_provider"
+
+    tested = client.post(
+        f"/api/v1/organisations/{org}/email/providers/{provider_id}/test-send",
+        json={"recipient_email": "ops@example.com"},
+        headers=unsafe_headers(),
+    )
+    assert tested.status_code == 200
+    assert tested.json()["delivered"] is True
+    assert tested.json()["provider"]["health"] == "healthy"
+    assert store.calls[-1][1]["recipient_email"] == "ops@example.com"
+
+
+def test_outbox_filters_and_operations_overview(client) -> None:
+    store = FakeEmailStore()
+    install(store)
+    org = uuid4()
+    provider_id = uuid4()
+    listed = client.get(
+        f"/api/v1/organisations/{org}/email/outbox",
+        params={
+            "provider_id": str(provider_id),
+            "recipient": "alex",
+            "from": NOW.isoformat(),
+            "to": NOW.isoformat(),
+        },
+    )
+    assert listed.status_code == 200
+    forwarded = store.calls[-1][1]
+    assert forwarded["provider_id"] == provider_id
+    assert forwarded["recipient"] == "alex"
+    assert forwarded["created_from"] is not None
+    assert forwarded["created_to"] is not None
+
+    overview = client.get(f"/api/v1/organisations/{org}/email/operations")
+    assert overview.status_code == 200
+    body = overview.json()
+    assert body["outbox_due"] == 1
+    assert body["workers"][0]["worker_id"] == "worker-1"
+    assert overview.headers["cache-control"] == "no-store"
 
 
 def test_create_provider_requires_csrf_and_auth(client) -> None:
