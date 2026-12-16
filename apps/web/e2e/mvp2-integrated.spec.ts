@@ -133,7 +133,9 @@ test.describe("mvp2 integrated operational journey", () => {
 
     await page.getByLabel("Name", { exact: true }).first().fill("Integrated Outbound");
     await page.getByLabel("Type").selectOption("outbound_webhook");
-    await page.getByLabel("Destination URL").fill("https://example.com/hooks/opspilot");
+    // Use a public IP literal so the disposable E2E container does not depend
+    // on external DNS availability merely to validate outbound URL handling.
+    await page.getByLabel("Destination URL").fill("https://1.1.1.1/hooks/opspilot");
     await page.getByLabel("incident.created").check();
     await page.getByLabel("monitoring.event").check();
     await page.getByLabel("integration.event").check();

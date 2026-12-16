@@ -88,7 +88,17 @@ const tenantAutomationPath = new RegExp(
   `^organisations/${uuid}/automations(/access|/executions|/${uuid}(/(enable|disable|executions))?)?$`,
   "i",
 );
-const allowedMethods = new Set(["GET", "POST", "PATCH", "PUT"]);
+// Email administration and operational visibility (MVP 3.4): tenant-scoped
+// provider, routing, outbox, operations and scheduled-report routes only.
+const tenantEmailPath = new RegExp(
+  `^organisations/${uuid}/email(/access|/providers(/${uuid}(/(enable|verify|test-send))?)?|/routing(/(broadcast|[a-z_]+))?|/outbox(/process|/${uuid}(/retry)?)?|/operations|/process-due)$`,
+  "i",
+);
+const tenantScheduledReportPath = new RegExp(
+  `^organisations/${uuid}/scheduled-reports(/executions|/${uuid}(/run)?)?$`,
+  "i",
+);
+const allowedMethods = new Set(["GET", "POST", "PATCH", "PUT", "DELETE"]);
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 
 function resolveRequestId(request: NextRequest): string {
@@ -112,6 +122,8 @@ function isAllowedPath(route: string): boolean {
     tenantReportPath.test(route)
     || tenantIntegrationPath.test(route)
     || tenantAutomationPath.test(route)
+    || tenantEmailPath.test(route)
+    || tenantScheduledReportPath.test(route)
   );
 }
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];
@@ -240,3 +252,4 @@ export const GET = proxy;
 export const POST = proxy;
 export const PATCH = proxy;
 export const PUT = proxy;
+export const DELETE = proxy;

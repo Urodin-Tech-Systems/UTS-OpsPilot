@@ -229,6 +229,24 @@ class TenantStore:
             prefix="automations.",
         )
 
+    def get_email_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="email.read",
+            prefix="email.",
+            extra_permissions=(
+                "worker.read",
+                "scheduled_reports.read",
+                "scheduled_reports.manage",
+            ),
+        )
+
     def _get_access(
         self,
         *,

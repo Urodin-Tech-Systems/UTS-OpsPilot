@@ -61,6 +61,9 @@ from .templates import (
 
 READ = "email.read"
 MANAGE = "email.manage"
+HISTORY_READ = "email.history.read"
+RETRY = "email.retry"
+WORKER_READ = "worker.read"
 
 CATEGORIES = frozenset(MESSAGE_CATEGORIES)
 TENANT_PROVIDER_TYPES = frozenset(
@@ -102,6 +105,7 @@ class EmailProviderRecord:
     name: str
     type: str
     status: str
+    priority: int
     config: dict[str, Any]
     credentials_hint: str | None
     has_credentials: bool
@@ -232,6 +236,42 @@ class ClaimedEmail:
     fallback_provider_id: UUID | None
     fallback_policy: str
     fallback_used: bool
+
+
+@dataclass(frozen=True)
+class WorkerHeartbeatRecord:
+    worker_id: str
+    status: str
+    started_at: datetime | None
+    last_poll_at: datetime
+    last_success_at: datetime | None
+    polls: int
+    claimed: int
+    delivered: int
+    failed: int
+    dead: int
+    lost_lease: int
+    released: int
+    tenant_failures: int
+    discovery_failures: int
+    last_error_type: str | None
+
+
+@dataclass(frozen=True)
+class OperationsOverview:
+    server_time: datetime
+    outbox_counts: dict[str, int]
+    outbox_due: int
+    outbox_oldest_pending_at: datetime | None
+    delivered_24h: int
+    failed_24h: int
+    worker_jobs_counts: dict[str, int]
+    worker_jobs_by_type: dict[str, int]
+    scheduled_enabled: int
+    scheduled_due: int
+    scheduled_by_last_status: dict[str, int]
+    provider_counts: dict[str, int]
+    workers: list[WorkerHeartbeatRecord]
 
 
 @dataclass(frozen=True)
@@ -385,6 +425,7 @@ def _provider_record(row: Any) -> EmailProviderRecord:
         name=row["name"],
         type=str(row["type"]),
         status=row["status"],
+        priority=int(row["priority"]),
         config=_load_json(row["config"]),
         credentials_hint=row["credentials_hint"],
         has_credentials=bool(row["credentials_enc"]),
@@ -645,7 +686,7 @@ class EmailStore:
                 session.execute(
                     text(
                         "SELECT * FROM email_providers WHERE organisation_id = :org "
-                        "ORDER BY created_at, id"
+                        "ORDER BY priority, created_at, id"
                     ),
                     {"org": str(context.organisation_id)},
                 )
@@ -697,8 +738,11 @@ class EmailStore:
         sender_name: str | None = None,
         sender_address: str,
         reply_to_address: str | None = None,
+        priority: int = 100,
     ) -> EmailProviderRecord:
         provider_type = (type or "").strip().lower()
+        if not isinstance(priority, int) or not 0 <= priority <= 1000:
+            raise EmailValidationError("invalid_priority")
         if provider_type not in TENANT_PROVIDER_TYPES:
             if provider_type == EmailProviderType.PLATFORM.value:
                 raise EmailValidationError("platform_provider_managed_centrally")
@@ -739,11 +783,11 @@ class EmailStore:
                             "INSERT INTO email_providers "
                             "  (id, organisation_id, name, type, config, credentials_enc, "
                             "   credentials_hint, sender_name, sender_address, "
-                            "   reply_to_address, status, created_by_member_id) "
+                            "   reply_to_address, status, priority, created_by_member_id) "
                             "VALUES "
                             "  (:id, :org, :name, CAST(:type AS email_provider_type), "
                             "   CAST(:config AS jsonb), :enc, :hint, :sender_name, "
-                            "   :sender_address, :reply_to, 'configured', :member) "
+                            "   :sender_address, :reply_to, 'configured', :priority, :member) "
                             "RETURNING *"
                         ),
                         {
@@ -757,6 +801,7 @@ class EmailStore:
                             "sender_name": sender[:120],
                             "sender_address": sender_address,
                             "reply_to": reply_to_address,
+                            "priority": priority,
                             "member": str(context.membership_id),
                         },
                     )
@@ -772,7 +817,7 @@ class EmailStore:
                 action="email_provider.created",
                 entity_type="email_provider",
                 entity_id=provider_id,
-                details={"name": clean_name, "type": provider_type},
+                details={"name": clean_name, "type": provider_type, "priority": priority},
             )
             return _provider_record(row)
 
@@ -789,7 +834,10 @@ class EmailStore:
         sender_address: str | None = None,
         reply_to_address: str | None = None,
         clear_reply_to: bool = False,
+        priority: int | None = None,
     ) -> EmailProviderRecord:
+        if priority is not None and (not isinstance(priority, int) or not 0 <= priority <= 1000):
+            raise EmailValidationError("invalid_priority")
         with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
                 session, account_id=account_id, organisation_id=organisation_id, permission=MANAGE
@@ -858,8 +906,12 @@ class EmailStore:
                         "  name = :name, config = CAST(:config AS jsonb), "
                         "  credentials_enc = :enc, credentials_hint = :hint, "
                         "  sender_name = :sender_name, sender_address = :sender_address, "
-                        "  reply_to_address = :reply_to, status = 'configured', "
-                        "  verified_at = NULL, verification_error = NULL, updated_at = now() "
+                        "  reply_to_address = :reply_to, priority = :priority, "
+                        "  status = CASE WHEN status = 'disabled' THEN 'disabled' "
+                        "               ELSE 'configured' END, "
+                        "  verified_at = CASE WHEN status = 'disabled' THEN verified_at "
+                        "                      ELSE NULL END, "
+                        "  verification_error = NULL, updated_at = now() "
                         " WHERE organisation_id = :org AND id = :pid RETURNING *"
                     ),
                     {
@@ -870,6 +922,7 @@ class EmailStore:
                         "sender_name": new_sender_name,
                         "sender_address": new_sender_address,
                         "reply_to": new_reply_to,
+                        "priority": existing.priority if priority is None else priority,
                         "org": str(org),
                         "pid": str(provider_id),
                     },
@@ -884,7 +937,11 @@ class EmailStore:
                 action="email_provider.updated",
                 entity_type="email_provider",
                 entity_id=provider_id,
-                details={"name": new_name, "credentials_rotated": bool(credentials)},
+                details={
+                    "name": new_name,
+                    "credentials_rotated": bool(credentials),
+                    "priority": existing.priority if priority is None else priority,
+                },
             )
             return _provider_record(row)
 
@@ -919,6 +976,138 @@ class EmailStore:
                 details={},
             )
             return _provider_record(row)
+
+    def enable_provider(
+        self, *, account_id: UUID, organisation_id: UUID, provider_id: UUID
+    ) -> EmailProviderRecord:
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
+            context = self._authorize(
+                session, account_id=account_id, organisation_id=organisation_id, permission=MANAGE
+            )
+            org = context.organisation_id
+            row = (
+                session.execute(
+                    text(
+                        "UPDATE email_providers SET "
+                        "  status = CASE WHEN verified_at IS NOT NULL THEN 'verified' "
+                        "               ELSE 'configured' END, "
+                        "  verification_error = NULL, updated_at = now() "
+                        " WHERE organisation_id = :org AND id = :pid RETURNING *"
+                    ),
+                    {"org": str(org), "pid": str(provider_id)},
+                )
+                .mappings()
+                .first()
+            )
+            if row is None:
+                raise EmailNotFound("provider_not_found")
+            self._audit(
+                session,
+                organisation_id=org,
+                membership_id=context.membership_id,
+                action="email_provider.enabled",
+                entity_type="email_provider",
+                entity_id=provider_id,
+                details={},
+            )
+            return _provider_record(row)
+
+    def test_send_provider(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+        provider_id: UUID,
+        recipient_email: str,
+    ) -> tuple[EmailProviderRecord, DeliveryResult]:
+        if not email_address_valid(recipient_email):
+            raise EmailValidationError("invalid_recipient_email")
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
+            context = self._authorize(
+                session, account_id=account_id, organisation_id=organisation_id, permission=MANAGE
+            )
+            row = (
+                session.execute(
+                    text(
+                        "SELECT * FROM email_providers WHERE organisation_id = :org AND id = :pid"
+                    ),
+                    {"org": str(context.organisation_id), "pid": str(provider_id)},
+                )
+                .mappings()
+                .first()
+            )
+            if row is None:
+                raise EmailNotFound("provider_not_found")
+            provider = _provider_record(row)
+            if provider.status == "disabled":
+                raise EmailConflict("provider_disabled")
+            credentials_enc = row["credentials_enc"]
+        try:
+            credentials = decrypt_credentials(credentials_enc)
+            adapter = self._adapter_factory(provider.type)
+            result = adapter.send(
+                OutboundEmail(
+                    recipient_email=recipient_email,
+                    recipient_name="Test recipient",
+                    sender_name=provider.sender_name or "Organisation",
+                    sender_address=provider.sender_address,
+                    reply_to_address=provider.reply_to_address,
+                    subject="[OpsPilot] Test email",
+                    html_body=(
+                        "<p>This is a test email from OpsPilot. "
+                        "No action is required.</p>"
+                    ),
+                    text_body=(
+                        "This is a test email from OpsPilot. No action is required."
+                    ),
+                ),
+                provider.config,
+                credentials,
+            )
+        except EmailConfigError as error:
+            result = DeliveryResult(
+                delivered=False, error_code=error.code, permanent=False
+            )
+        except Exception:
+            result = DeliveryResult(
+                delivered=False, error_code="adapter_error", permanent=False
+            )
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
+            context = self._authorize(
+                session, account_id=account_id, organisation_id=organisation_id, permission=MANAGE
+            )
+            org = context.organisation_id
+            updated = (
+                session.execute(
+                    text(
+                        "UPDATE email_providers SET "
+                        "  last_used_at = CASE WHEN :ok THEN now() ELSE last_used_at END, "
+                        "  updated_at = now() "
+                        " WHERE organisation_id = :org AND id = :pid RETURNING *"
+                    ),
+                    {"ok": result.delivered, "org": str(org), "pid": str(provider_id)},
+                )
+                .mappings()
+                .one()
+            )
+            self._audit(
+                session,
+                organisation_id=org,
+                membership_id=context.membership_id,
+                action=(
+                    "email_provider.test_sent"
+                    if result.delivered
+                    else "email_provider.test_failed"
+                ),
+                entity_type="email_provider",
+                entity_id=provider_id,
+                details={
+                    "ok": result.delivered,
+                    "error_code": result.error_code,
+                    "response_status": result.response_status,
+                },
+            )
+            return _provider_record(updated), result
 
     def verify_provider(
         self, *, account_id: UUID, organisation_id: UUID, provider_id: UUID
@@ -1475,7 +1664,7 @@ class EmailStore:
                 text(
                     "SELECT * FROM email_providers "
                     " WHERE organisation_id = :org AND status = 'verified' "
-                    " ORDER BY created_at, id LIMIT 1"
+                    " ORDER BY priority, created_at, id LIMIT 1"
                 ),
                 {"org": str(organisation_id)},
             )
@@ -1751,6 +1940,10 @@ class EmailStore:
         organisation_id: UUID,
         status: str | None = None,
         category: str | None = None,
+        provider_id: UUID | None = None,
+        recipient: str | None = None,
+        created_from: datetime | None = None,
+        created_to: datetime | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[EmailOutboxRecord], int]:
@@ -1764,16 +1957,34 @@ class EmailStore:
             raise EmailValidationError("invalid_status")
         if category is not None and category not in CATEGORIES:
             raise EmailValidationError("invalid_category")
+        if created_from is not None and created_to is not None and created_from > created_to:
+            raise EmailValidationError("invalid_date_range")
+        recipient = (recipient or "").strip()[:200] or None
         limit = max(1, min(200, int(limit)))
         offset = max(0, int(offset))
         with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
-                session, account_id=account_id, organisation_id=organisation_id, permission=READ
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission=HISTORY_READ,
             )
             params: dict[str, Any] = {
                 "org": str(context.organisation_id),
                 "status": status,
                 "category": category,
+                "provider_id": str(provider_id) if provider_id else None,
+                "recipient": (
+                    "%"
+                    + recipient.replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_")
+                    + "%"
+                    if recipient
+                    else None
+                ),
+                "created_from": created_from,
+                "created_to": created_to,
                 "limit": limit,
                 "offset": offset,
             }
@@ -1781,7 +1992,15 @@ class EmailStore:
                 "organisation_id = :org "
                 "AND (CAST(:status AS text) IS NULL OR status = :status) "
                 "AND (CAST(:category AS text) IS NULL OR category = "
-                "     CAST(:category AS email_message_category))"
+                "     CAST(:category AS email_message_category)) "
+                "AND (CAST(:provider_id AS uuid) IS NULL "
+                "     OR provider_id = CAST(:provider_id AS uuid)) "
+                "AND (CAST(:recipient AS text) IS NULL "
+                "     OR recipient_email ILIKE :recipient ESCAPE '\\') "
+                "AND (CAST(:created_from AS timestamptz) IS NULL "
+                "     OR created_at >= CAST(:created_from AS timestamptz)) "
+                "AND (CAST(:created_to AS timestamptz) IS NULL "
+                "     OR created_at <= CAST(:created_to AS timestamptz))"
             )
             total = int(
                 session.execute(
@@ -1807,7 +2026,10 @@ class EmailStore:
     ) -> tuple[EmailOutboxRecord, list[EmailAttemptRecord]]:
         with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
-                session, account_id=account_id, organisation_id=organisation_id, permission=READ
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission=HISTORY_READ,
             )
             org = context.organisation_id
             row = (
@@ -1839,7 +2061,10 @@ class EmailStore:
     ) -> EmailOutboxRecord:
         with self._factory_for(account_id, organisation_id)() as session, session.begin():
             context = self._authorize(
-                session, account_id=account_id, organisation_id=organisation_id, permission=MANAGE
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission=RETRY,
             )
             org = context.organisation_id
             row = (
@@ -1883,6 +2108,202 @@ class EmailStore:
                 details={},
             )
             return _outbox_record(updated)
+
+    # ----------------------------------------------------------- operations
+    def operations_overview(
+        self, *, account_id: UUID, organisation_id: UUID
+    ) -> OperationsOverview:
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
+            context = self._authorize(
+                session,
+                account_id=account_id,
+                organisation_id=organisation_id,
+                permission=WORKER_READ,
+            )
+            org = str(context.organisation_id)
+            server_time = session.execute(text("SELECT now()")).scalar_one()
+
+            def grouped(table: str, column: str, where: str = "") -> dict[str, int]:
+                rows = session.execute(
+                    text(
+                        f"SELECT {column}::text AS name, count(*) AS count "
+                        f"FROM {table} WHERE organisation_id = :org {where} GROUP BY 1"
+                    ),
+                    {"org": org},
+                ).all()
+                return {str(row[0]): int(row[1]) for row in rows}
+
+            outbox_counts = {
+                key: 0 for key in ("pending", "processing", "delivered", "failed", "dead")
+            }
+            outbox_counts.update(grouped("email_outbox", "status"))
+            provider_counts = {
+                key: 0 for key in ("configured", "verified", "disabled", "error")
+            }
+            provider_counts.update(grouped("email_providers", "status"))
+            job_counts = {
+                key: 0
+                for key in ("pending", "processing", "completed", "failed", "dead")
+            }
+            job_counts.update(grouped("worker_jobs", "status"))
+            by_type = grouped("worker_jobs", "job_type")
+            schedule_status = {
+                key: 0 for key in ("success", "partial", "failed")
+            }
+            schedule_status.update(
+                grouped(
+                    "scheduled_reports",
+                    "last_run_status",
+                    "AND last_run_status IS NOT NULL",
+                )
+            )
+            outbox_totals = (
+                session.execute(
+                    text(
+                        "SELECT "
+                        "  count(*) FILTER (WHERE status IN ('pending','failed') "
+                        "    AND next_attempt_at <= now()) AS due, "
+                        "  min(created_at) FILTER (WHERE status IN ('pending','failed')) "
+                        "    AS oldest_pending, "
+                        "  count(*) FILTER (WHERE status = 'delivered' "
+                        "    AND sent_at >= now() - interval '24 hours') AS delivered_24h, "
+                        "  count(*) FILTER (WHERE status IN ('failed','dead') "
+                        "    AND updated_at >= now() - interval '24 hours') AS failed_24h "
+                        "FROM email_outbox WHERE organisation_id = :org"
+                    ),
+                    {"org": org},
+                )
+                .mappings()
+                .one()
+            )
+            schedule_totals = (
+                session.execute(
+                    text(
+                        "SELECT "
+                        "  count(*) FILTER (WHERE enabled) AS enabled, "
+                        "  count(*) FILTER (WHERE enabled AND next_run_at <= now()) AS due "
+                        "FROM scheduled_reports WHERE organisation_id = :org"
+                    ),
+                    {"org": org},
+                )
+                .mappings()
+                .one()
+            )
+            worker_rows = (
+                session.execute(
+                    text(
+                        "SELECT * FROM worker_heartbeats WHERE organisation_id = :org "
+                        "ORDER BY last_poll_at DESC, worker_id LIMIT 20"
+                    ),
+                    {"org": org},
+                )
+                .mappings()
+                .all()
+            )
+            workers = [
+                WorkerHeartbeatRecord(
+                    worker_id=row["worker_id"],
+                    status=row["status"],
+                    started_at=row["started_at"],
+                    last_poll_at=row["last_poll_at"],
+                    last_success_at=row["last_success_at"],
+                    polls=int(row["polls"]),
+                    claimed=int(row["claimed"]),
+                    delivered=int(row["delivered"]),
+                    failed=int(row["failed"]),
+                    dead=int(row["dead"]),
+                    lost_lease=int(row["lost_lease"]),
+                    released=int(row["released"]),
+                    tenant_failures=int(row["tenant_failures"]),
+                    discovery_failures=int(row["discovery_failures"]),
+                    last_error_type=row["last_error_type"],
+                )
+                for row in worker_rows
+            ]
+            return OperationsOverview(
+                server_time=server_time,
+                outbox_counts=outbox_counts,
+                outbox_due=int(outbox_totals["due"] or 0),
+                outbox_oldest_pending_at=outbox_totals["oldest_pending"],
+                delivered_24h=int(outbox_totals["delivered_24h"] or 0),
+                failed_24h=int(outbox_totals["failed_24h"] or 0),
+                worker_jobs_counts=job_counts,
+                worker_jobs_by_type=by_type,
+                scheduled_enabled=int(schedule_totals["enabled"] or 0),
+                scheduled_due=int(schedule_totals["due"] or 0),
+                scheduled_by_last_status=schedule_status,
+                provider_counts=provider_counts,
+                workers=workers,
+            )
+
+    def record_worker_heartbeat(
+        self,
+        *,
+        organisation_id: UUID,
+        worker_id: str,
+        status: str = "running",
+        started_at: datetime | None = None,
+        last_poll_at: datetime | None = None,
+        last_success_at: datetime | None = None,
+        counts: dict[str, Any] | None = None,
+        last_error_type: str | None = None,
+    ) -> None:
+        if status not in {"running", "idle", "stopped", "error"}:
+            raise EmailValidationError("invalid_worker_status")
+        worker_id = (worker_id or "").strip()[:128]
+        if not worker_id:
+            raise EmailValidationError("invalid_worker_id")
+        now = datetime.now(UTC)
+        counts = counts or {}
+        error_type = str(last_error_type or "")[:100] or None
+        with self._factory_for_organisation(organisation_id)() as session, session.begin():
+            set_tenant_context(session, organisation_id)
+            session.execute(
+                text(
+                    "INSERT INTO worker_heartbeats "
+                    "  (organisation_id, worker_id, status, started_at, last_poll_at, "
+                    "   last_success_at, polls, claimed, delivered, failed, dead, "
+                    "   lost_lease, released, tenant_failures, discovery_failures, "
+                    "   last_error_type, updated_at) "
+                    "VALUES "
+                    "  (:org, :worker, :status, :started, :polled, :succeeded, "
+                    "   :polls, :claimed, :delivered, :failed, :dead, :lost, :released, "
+                    "   :tenant_failures, :discovery_failures, :error, now()) "
+                    "ON CONFLICT (organisation_id, worker_id) DO UPDATE SET "
+                    "  status = EXCLUDED.status, "
+                    "  started_at = COALESCE(EXCLUDED.started_at, worker_heartbeats.started_at), "
+                    "  last_poll_at = EXCLUDED.last_poll_at, "
+                    "  last_success_at = COALESCE(EXCLUDED.last_success_at, "
+                    "    worker_heartbeats.last_success_at), "
+                    "  polls = EXCLUDED.polls, claimed = EXCLUDED.claimed, "
+                    "  delivered = EXCLUDED.delivered, failed = EXCLUDED.failed, "
+                    "  dead = EXCLUDED.dead, lost_lease = EXCLUDED.lost_lease, "
+                    "  released = EXCLUDED.released, "
+                    "  tenant_failures = EXCLUDED.tenant_failures, "
+                    "  discovery_failures = EXCLUDED.discovery_failures, "
+                    "  last_error_type = EXCLUDED.last_error_type, updated_at = now()"
+                ),
+                {
+                    "org": str(organisation_id),
+                    "worker": worker_id,
+                    "status": status,
+                    "started": started_at,
+                    "polled": last_poll_at or now,
+                    "succeeded": last_success_at,
+                    "polls": max(0, int(counts.get("polls", 0) or 0)),
+                    "claimed": max(0, int(counts.get("claimed", 0) or 0)),
+                    "delivered": max(0, int(counts.get("delivered", 0) or 0)),
+                    "failed": max(0, int(counts.get("failed", 0) or 0)),
+                    "dead": max(0, int(counts.get("dead", 0) or 0)),
+                    "lost": max(0, int(counts.get("lost_lease", 0) or 0)),
+                    "released": max(0, int(counts.get("released", 0) or 0)),
+                    "tenant_failures": max(0, int(counts.get("tenant_failures", 0) or 0)),
+                    "discovery_failures": max(
+                        0, int(counts.get("discovery_failures", 0) or 0)
+                    ),
+                    "error": error_type,
+                },
+            )
 
     # ------------------------------------------------------------- worker API
     def claim_due_deliveries(
@@ -2438,8 +2859,10 @@ __all__ = [
     "EmailStore",
     "EmailTemplateRecord",
     "EmailValidationError",
+    "OperationsOverview",
     "PlatformProvider",
     "RoutingPolicyRecord",
+    "WorkerHeartbeatRecord",
     "compute_backoff_seconds",
     "credentials_hint",
     "decrypt_credentials",

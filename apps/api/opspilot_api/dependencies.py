@@ -23,6 +23,7 @@ from .members_store import MembersStore
 from .notifications_store import NotificationsStore
 from .oidc import OidcConfigurationError, OidcProvider
 from .reports_store import ReportsStore
+from .scheduled_reports_store import ScheduledReportsStore
 from .security import (
     decode_session_token,
     derive_csrf_token,
@@ -118,6 +119,18 @@ def get_email_store() -> EmailStore:
     if get_settings().tenant_isolation_mode == "per_tenant_database":
         return EmailStore(tenant_resolver=get_tenant_resolver())
     return EmailStore(get_session_factory())
+
+
+def get_scheduled_reports_store() -> ScheduledReportsStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        resolver = get_tenant_resolver()
+        return ScheduledReportsStore(
+            tenant_resolver=resolver,
+            email_store=EmailStore(tenant_resolver=resolver),
+        )
+    return ScheduledReportsStore(
+        get_session_factory(), email_store=EmailStore(get_session_factory())
+    )
 
 
 def get_oidc_provider(request: Request) -> OidcProvider:
@@ -234,6 +247,7 @@ __all__ = [
     "get_incidents_store",
     "get_integrations_store",
     "get_oidc_provider",
+    "get_scheduled_reports_store",
     "get_optional_principal",
     "get_services_store",
     "get_tenant_store",
