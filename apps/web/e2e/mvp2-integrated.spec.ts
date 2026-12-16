@@ -135,6 +135,9 @@ test.describe("mvp2 integrated operational journey", () => {
     await page.getByLabel("Type").selectOption("outbound_webhook");
     await page.getByLabel("Destination URL").fill("https://example.com/hooks/opspilot");
     await page.getByLabel("incident.created").check();
+    await page.getByLabel("monitoring.event").check();
+    await page.getByLabel("integration.event").check();
+    await page.getByLabel("incident.resolved").check();
     await page.getByRole("button", { name: "Create integration" }).click();
     await expect(page.getByText("Integrated Outbound")).toBeVisible();
 
