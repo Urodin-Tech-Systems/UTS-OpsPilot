@@ -263,9 +263,9 @@ not `main`):
   `tenant_schema_0003_incidents.sql`, applied by provisioning.
 - No auto-remediation, shell execution, AI actions or clinical data.
 
-## MVP 2C — Notifications & Operational Reporting (implemented, stacked on MVP 2B)
+## MVP 2C ï¿½ Notifications & Operational Reporting (implemented, stacked on MVP 2B)
 
-- In-app notification centre: per-recipient notifications for incident creation, acknowledgement, assignment/reassignment, severity escalation, resolution, reopening, closure, and significant service-health transitions. Unread badge/count, mark read / mark all read, user preferences (incidents/assignments/health, default on), deduplication by unique key, outbox delivery rows (`in_app` delivered; `email` only when SMTP configured — email delivery NOT verified, no provider configured).
+- In-app notification centre: per-recipient notifications for incident creation, acknowledgement, assignment/reassignment, severity escalation, resolution, reopening, closure, and significant service-health transitions. Unread badge/count, mark read / mark all read, user preferences (incidents/assignments/health, default on), deduplication by unique key, outbox delivery rows (`in_app` delivered; `email` only when SMTP configured ï¿½ email delivery NOT verified, no provider configured).
 - Operational reporting workspace: current-state metrics (services total/monitored, health distribution derived from valid events, active incidents, by severity/status, unassigned) kept distinct from period metrics (created/resolved in `[from,to)`, resolution duration, daily trend, per-service counts). Server-side validated filters (date range max 366 days, service, site, severity, status) and CSV export (1000-row cap, formula-injection sanitisation). See `docs/product/NOTIFICATIONS-REPORTING.md`.
 - Permissions: `notifications.read`/`notifications.write` all roles; `reports.read` all roles; `reports.export` owner/administrator/member (viewer denied).
 
@@ -291,3 +291,21 @@ completed: PR #7 CI run 49728016295 at HEAD 485b5e3 - Backend, Browser E2E, Fron
 G-16 remain deferred; production readiness is not claimed. Outbound
 delivery remains process-due API-driven; a background worker is an
 MVP 3/4 requirement.
+
+## Amendment â€” MVP 2 consolidated into main (2026-12-16)
+
+MVP 2Aâ€“2D are complete and consolidated into `main` by PR #8, merge
+`008a952`. The final PR CI run `49738163338` passed Backend, Frontend,
+Browser E2E and Nginx E2E checks. The four intermediate MVP 2 feature
+branches have been removed after their commits were verified in the main
+history. The MVP 1 tag remains unchanged.
+
+The MVP 2 scope includes service registry and monitoring ingestion/health,
+incident lifecycle and audit, in-app notifications/preferences, operational
+reporting/CSV, inbound and outbound webhooks, and bounded automation rules.
+It does not include a continuously running outbound delivery worker.
+Outbound deliveries are persisted and processed through the `process-due`
+API path today; a background worker is a follow-on MVP 3/4 requirement.
+Production email delivery, independent G-13/G-14/G-15 reviews and G-16
+acceptance remain unverified/deferred. This amendment does not claim
+production readiness.

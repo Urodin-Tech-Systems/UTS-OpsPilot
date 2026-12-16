@@ -122,7 +122,7 @@ Database and browser suites run in CI on disposable PostgreSQL; locally unverifi
 
 ## MVP 2 Integrated verification rows (2026-12-16)
 
-Base: MVP 2D branch feat/mvp2d-integrations-automation, PR #7 stacked on PR #6 (2C) / #5 (2B) / #4 (2A). No merge performed. G-13/G-14/G-15 independent reviews and G-16 formal acceptance remain DEFERRED. Production readiness is NOT claimed.
+Base: MVP 2D branch feat/mvp2d-integrations-automation, PR #7 stacked on PR #6 (2C) / #5 (2B) / #4 (2A). This was the pre-consolidation snapshot. MVP 2 was subsequently consolidated into `main` by PR #8 (merge `008a952`); final integrated CI evidence is recorded in the MVP 2 consolidation amendment and EVIDENCE-INDEX. G-13/G-14/G-15 independent reviews and G-16 formal acceptance remain DEFERRED. Production readiness is NOT claimed.
 
 | ID | Scenario | Expected outcome | Evidence | Result |
 |---|---|---|---|---|

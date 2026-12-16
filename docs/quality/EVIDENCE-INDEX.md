@@ -126,8 +126,7 @@ database, and parallel runs race on role/transfer state.
 - Preserved from `docs/production-readiness-sec001`: the SEC-001 PoC
   (`scripts/security/sec001_poc.py`, output under `evidence/sec001/`) —
   the only files unique to that branch; the branch itself is retained.
-- Status: IMPLEMENTED / locally DB- and unit-tested on
-  `feat/mvp2-service-monitoring-core`; pending PR CI. G-13/G-14/G-15 and
+- Status: IMPLEMENTED / merged into `main` by PR #8; integrated CI verified in run `49738163338`. G-13/G-14/G-15 and
   G-16 remain deferred; not production-approved.
 
 ## MVP 2B — Incident Management (2026-12-15)
@@ -137,9 +136,7 @@ database, and parallel runs race on role/transfer state.
 - Tests: `apps/api/tests/test_incidents.py`, `tests/test_incidents_database.py`
   (4 passed on disposable PostgreSQL), `apps/web/e2e/incidents.spec.ts`,
   `apps/web/src/lib/incidents.unit.spec.ts`. Counts in QA matrix `M2B-QA-*`.
-- Status: IMPLEMENTED / locally unit- and DB-tested on
-  `feat/mvp2b-incident-management` (dependent on PR #4 / MVP 2A branch);
-  pending PR CI. G-13/G-14/G-15/G-16 remain deferred; not production-approved.
+- Status: IMPLEMENTED / merged into `main` by PR #8; integrated CI verified in run `49738163338`. G-13/G-14/G-15/G-16 remain deferred; not production-approved.
 
 ## MVP 2C evidence
 
@@ -177,3 +174,24 @@ G-13/G-14/G-15 and G-16 remain deferred. This section does not claim
 production readiness or production email/outbound delivery verification.
 Outbound processing remains API-driven via process-due (worker required in
 MVP 3 or MVP 4); see INTEGRATIONS-AUTOMATION.md limitations.
+
+## MVP 2 final consolidation into main (2026-12-16)
+
+- **Integration point:** `main` at `008a952` — merge of PR #8, consolidating
+  the complete MVP 2A–2D implementation.
+- **Final CI:** run `49738163338` on the exact integrated head `e7d89a8`;
+  Backend, Frontend, Browser E2E and Nginx E2E all passed. Browser E2E
+  completed 4m12s; disposable PostgreSQL suites ran without skips.
+- **Product scope:** service registry/monitoring, incident management,
+  notifications/reporting, inbound/outbound webhook integrations and
+  bounded automation. See the four `docs/product/` design records and
+  QA matrix sections `M2A-QA-*`, `M2B-QA-*`, `M2C-QA-*`, `M2D-QA-*` and
+  `M2I-QA-*`.
+- **Known limitations:** outbound delivery is persisted but API-triggered
+  via `process-due`; a continuously running worker remains MVP 3/4 work.
+  Production email delivery is not verified. G-13/G-14/G-15 reviews and
+  G-16 acceptance remain deferred; production readiness is not claimed.
+- **Repository cleanup:** merged MVP 2 feature branches were removed after
+  verifying their commits/merge parents are present in `main`. The
+  `docs/production-readiness-sec001` branch and
+  `v0.3.0-mvp1-internal.1` tag remain preserved.

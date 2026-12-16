@@ -1,18 +1,18 @@
 # OpsPilot documentation
 
 This directory is the entry point for OpsPilot engineering, security, quality,
-operations and product documentation. It describes **MVP 1 merged into
-`main`** (PR #3, merge `d02f21e`; tag `v0.3.0-mvp1-internal.1` at `b16494b`),
-including identity/session, Inventory Core, member administration, transfers,
-audit viewer and SEC-001 per-tenant database isolation (ADR-010) - plus, on
-`feat/mvp2-service-monitoring-core`, the MVP 2A Service Registry and
-Monitoring Foundation. MVP 1 classification: **demo-ready and internally
-verified; not production-approved.** G-13/G-14/G-15 reviews and G-16
-acceptance remain deferred.
+operations and product documentation. **MVP 1 and MVP 2 are merged into
+`main`.** MVP 2A-2D were consolidated by PR #8 (merge `008a952`): Service
+Registry & Monitoring, Incident Management, Notifications & Operational
+Reporting, and Integrations & Automation. The final consolidation CI run
+`49738163338` passed Backend, Frontend, Browser E2E and Nginx E2E checks.
 
-On `feat/mvp2b-incident-management` (stacked on the MVP 2A branch, PR #4):
-MVP 2B Incident Management — lifecycle, monitoring-event association,
-investigation activity and audit. Status and evidence: QA matrix `M2B-QA-*`.
+MVP 1 remains demo-ready and internally verified; MVP 2 is internally
+implemented and CI-verified. Neither is production-approved. G-13/G-14/G-15
+independent reviews and G-16 formal acceptance remain deferred. Production
+email delivery is not verified. Outbound webhook delivery currently uses the
+persisted outbox and API-triggered `process-due`; a continuous worker remains
+follow-on MVP 3/4 work. See [MVP scope](product/MVP-SCOPE.md), [QA matrix](quality/QA-ACCEPTANCE-MATRIX.md), [evidence index](quality/EVIDENCE-INDEX.md) and [Phase 1 readiness](release/PHASE-1-MVP-READINESS.md).
 
 ## Documentation rules
 
@@ -65,8 +65,8 @@ investigation activity and audit. Status and evidence: QA matrix `M2B-QA-*`.
 | [RELEASE-0.2-IMPLEMENTATION-PLAN.md](product/RELEASE-0.2-IMPLEMENTATION-PLAN.md) | Release 0.2 epics, sequencing, gates and platform work packages | Product/engineering plan | Planning baseline; protected routes not accepted |
 | [SPRINT-3-PLAN.md](product/SPRINT-3-PLAN.md) | Revised incremental Sprint 3 execution sequence | Proposed plan for review | **IN PROGRESS; S3.1-S3.4 local evidence; review open** |
 | [INVENTORY-CORE-DESIGN.md](product/INVENTORY-CORE-DESIGN.md) | Inventory Core domain, API, permission and test design | MD-approved permission matrix; schema/API/UI implemented locally; review required | **IMPLEMENTED / LOCAL EVIDENCE / UNVERIFIED; REVIEW OPEN** |
-| [MVP-SCOPE.md](product/MVP-SCOPE.md) | MVP boundary and release mapping | Product scope | Foundation through R0.2 |
-| [SERVICE-REGISTRY-MONITORING.md](product/SERVICE-REGISTRY-MONITORING.md) | MVP 2A Service Registry + Monitoring Foundation: domain, derived health, token ingestion contract, tenant isolation | Implementation record (this branch) | **IMPLEMENTED / LOCALLY DB+UNIT TESTED; PR CI PENDING; REVIEW OPEN** |
+| [MVP-SCOPE.md](product/MVP-SCOPE.md) | MVP boundary and release mapping | Product scope | MVP 1 and MVP 2 consolidated into main; MVP 3/4 follow-on |
+| [SERVICE-REGISTRY-MONITORING.md](product/SERVICE-REGISTRY-MONITORING.md) | MVP 2A Service Registry + Monitoring Foundation: domain, derived health, token ingestion contract, tenant isolation | Implementation record | **IMPLEMENTED / MERGED INTO MAIN; CI VERIFIED; INDEPENDENT REVIEW DEFERRED** |
 | [PHASE-1-MVP-READINESS.md](release/PHASE-1-MVP-READINESS.md) | Phase 1 MVP acceptance checklist, evidence of 2026-12-14, remaining blockers, and the recommended integration sequence | Phase 1 readiness assessment; does not approve merge or production | **Demo-ready subject to CI + MD G-19; production NOT READY** |
 | [OPEN-DECISIONS-AND-RESOLUTIONS.md](release/OPEN-DECISIONS-AND-RESOLUTIONS.md) | R-05, WEB-01, SEC-01, SEC-02 dispositions; G-18 deferral recommendation; G-12–G-19 gate assessment | Decision record (MD confirmation still required for G-18/G-19) | R-05/WEB-01/SEC-01/SEC-02 resolved in code; G-18 deferral recommended |
 | [INVENTORY-UX-ASSESSMENT.md](quality/INVENTORY-UX-ASSESSMENT.md) | Inventory UI/UX assessment from live inspection; keep/refine/redesign recommendation (Option B: focused refinement) | UX assessment record | F-01 fixed in carrying commit; F-02–F-04 recommended next |
@@ -76,8 +76,8 @@ investigation activity and audit. Status and evidence: QA matrix `M2B-QA-*`.
 | [MANUAL-TEST-GUIDE.md](demo/MANUAL-TEST-GUIDE.md) | Sequential manual browser test procedure for the live demo stack: owner, member and viewer workflows, data-integrity/audit checks, usability checks and a blank results table | Manual test guide | **Current; tests not pre-marked — developer to execute** |
 | [EVIDENCE-INDEX.md](quality/EVIDENCE-INDEX.md) | Index of milestone records, test evidence, architecture/security docs, screenshots and demo instructions | QA/documentation control record | **Current (P0.6); distinguishes implemented / reviewed / planned / deferred** |
 | [COMMAND-CATALOGUE.md](setup/COMMAND-CATALOGUE.md) | Stable command catalogue with environments, risks and verification status | Operations/setup reference | Mixed `TESTED`/`UNVERIFIED`; statuses recorded per command |
-| [CI.md](operations/CI.md) | GitHub Actions pipeline, local parity and limitations | CI operations reference | **Committed and run on the release branch; branch protection and required checks open** |
-| [Local setup](setup/README.md) | Developer setup for the Windows host, Docker and local services | Setup guide | Current for R0.2A identity/session slice |
+| [CI.md](operations/CI.md) | GitHub Actions pipeline, local parity and limitations | CI operations reference | **CI verified on main; Protect main ruleset active** |
+| [Local setup](setup/README.md) | Developer setup for the Windows host, Docker and local services | Setup guide | Current for the foundation and MVP 2 development workflow |
 | [Database setup and roles](../infra/db/README.md) | Roles, migrations, RLS contract and database test switches | Database operator reference | Current; non-production scope |
 | [RUNBOOK-001](operations/RUNBOOK-001-first-administrator-provisioning.md) | First-administrator ceremony | Operational runbook | Local/non-production; limitations recorded |
 | [RUNBOOK-002](operations/RUNBOOK-002-legacy-account-reconciliation.md) | Legacy membership-to-account reconciliation | Operational runbook | Local/non-production; limitations recorded |
@@ -144,8 +144,7 @@ Then:
 
 These are open and must not be inferred as complete:
 
-- Route-to-permission register now includes inventory API and web routes but is
-  not independently reviewed.
+- Route-to-permission register covers foundation and MVP 2 API routes but is not independently reviewed.
 - Browser E2E exists as committed, CI-verified evidence (`43 passed (1.9m)` in
   run `47622254409`, including 14 inventory tests across 13 IDs and
   `E2E-ERROR-002` database-outage recovery); reviewed screenshots exist under
@@ -157,21 +156,18 @@ These are open and must not be inferred as complete:
   principal or backup destination, production retention period, or RPO/RTO. A
   forward-only migration runner and a disposable restore drill now exist, but no
   production deployment pipeline or off-site recovery is implemented.
-- Inventory Core DB/API and UI are implemented and committed on the release
-  branch but not independently reviewed.
+- Inventory Core DB/API and UI are implemented and merged into `main`, but not independently reviewed.
 - No background worker, object storage abstraction or central monitoring.
 - No geographic failover/failback, customer-hosted/hybrid packaging or managed
   support capability.
 - No platform control-plane schema, route, permission or test.
 
-## MVP 2C
+## MVP 2 - operational capabilities
 
-`docs/product/NOTIFICATIONS-REPORTING.md` � notification triggers,
-preferences, outbox delivery, reporting calculations, permissions and CSV
-export for MVP 2C (branch `feat/mvp2c-notifications-reporting`, stacked on
-MVP 2B / PR #5). Email delivery remains unverified without a configured
-SMTP provider.
-
-## MVP 2D
-
-docs/product/INTEGRATIONS-AUTOMATION.md - integration registry, inbound/outbound webhook foundations, event mapping and narrow automation rules for MVP 2D (branch feat/mvp2d-integrations-automation, stacked on MVP 2C / PR #6). No third-party integrations are claimed.
+`docs/product/NOTIFICATIONS-REPORTING.md` records MVP 2C notifications,
+preferences, outbox and operational reporting. `docs/product/INTEGRATIONS-
+AUTOMATION.md` records MVP 2D inbound/outbound webhook foundations and
+bounded automation. Both increments, together with MVP 2A and 2B, are merged
+into `main` by PR #8. The outbox is persisted, but outbound processing is
+still API-triggered through `process-due`; a background worker remains MVP
+3/4 follow-on work. Production email delivery is not verified.

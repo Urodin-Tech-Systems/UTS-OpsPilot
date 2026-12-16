@@ -1,7 +1,6 @@
 # MVP 2D — Integrations & Automation Foundations
 
-Branch `feat/mvp2d-integrations-automation`, stacked on MVP 2C
-(`feat/mvp2c-notifications-reporting`, PR #6). See also
+Status: implemented and merged into `main` by PR #8 (merge `008a952`). Integrated CI run `49738163338` passed all four CI jobs. See also
 `docs/quality/ROUTE-PERMISSION-REGISTER.md` (MVP 2D routes) and
 `infra/db/README.md` (migrations 0017 / tenant schema 0005).
 
