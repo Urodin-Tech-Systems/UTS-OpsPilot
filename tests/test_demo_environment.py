@@ -19,9 +19,9 @@ REALM = json.loads(
 
 
 def test_demo_stack_services_are_profile_gated_and_loopback_bound() -> None:
-    for service in ("keycloak", "api", "web", "nginx"):
+    for service in ("keycloak", "api", "worker", "web", "nginx"):
         assert re.search(rf"^  {service}:\n", COMPOSE, flags=re.MULTILINE)
-    assert COMPOSE.count('profiles: ["demo"]') == 4
+    assert COMPOSE.count('profiles: ["demo"]') == 5
     # Browser-facing ports stay on loopback; api/web publish nothing.
     assert '"127.0.0.1:${KEYCLOAK_PORT:-8081}:8080"' in COMPOSE
     assert '"127.0.0.1:${NGINX_HTTPS_PORT:-8443}:443"' in COMPOSE
