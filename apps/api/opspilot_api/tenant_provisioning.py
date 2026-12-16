@@ -39,6 +39,18 @@ TENANT_SCHEMA_0006_PATH = (
     REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0006_worker_leases.sql"
 )
 LEDGER_VERSION_0006 = "tenant_schema_0006"
+TENANT_SCHEMA_0007_PATH = (
+    REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0007_email_providers_templates.sql"
+)
+LEDGER_VERSION_0007 = "tenant_schema_0007"
+TENANT_SCHEMA_0008_PATH = (
+    REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0008_scheduled_reports_worker_jobs.sql"
+)
+LEDGER_VERSION_0008 = "tenant_schema_0008"
+TENANT_SCHEMA_0009_PATH = (
+    REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0009_email_delivery_pipeline.sql"
+)
+LEDGER_VERSION_0009 = "tenant_schema_0009"
 
 
 class ProvisioningError(RuntimeError):
@@ -269,6 +281,31 @@ def provision_tenant(
                 c.exec_driver_sql("SET ROLE opspilot_migrator")
                 c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
                 c.exec_driver_sql("RESET ROLE")
+            # MVP 3.2 (tenant_schema_0007): email providers/templates/routing.
+            # MVP 3.2 (tenant_schema_0008): scheduled reports/worker jobs.
+            # MVP 3.3 (tenant_schema_0009): email delivery pipeline.
+            for schema_path, ledger_version in (
+                (TENANT_SCHEMA_0007_PATH, LEDGER_VERSION_0007),
+                (TENANT_SCHEMA_0008_PATH, LEDGER_VERSION_0008),
+                (TENANT_SCHEMA_0009_PATH, LEDGER_VERSION_0009),
+            ):
+                applied_version = (
+                    has_ledger
+                    and c.execute(
+                        text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                        {"v": ledger_version},
+                    ).first()
+                    is not None
+                )
+                if applied_version:
+                    continue
+                upgrade_sql = schema_path.read_text(encoding="utf-8")
+                if "__TENANT_ROLE__" not in upgrade_sql:
+                    raise ProvisioningError("tenant_schema_template_invalid")
+                upgrade_sql = upgrade_sql.replace("__TENANT_ROLE__", names.db_role)
+                c.exec_driver_sql("SET ROLE opspilot_migrator")
+                c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
+                c.exec_driver_sql("RESET ROLE")
         # Sync membership index from tenant DB
         with eng.connect() as c:
             members = (
@@ -374,14 +411,20 @@ def verify_tenant(*, admin_url: str, organisation_id: UUID, password: str) -> bo
                 is None
             ):
                 raise ProvisioningError("tenant_schema_missing")
-            if (
-                c.execute(
-                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
-                    {"v": LEDGER_VERSION_0006},
-                ).first()
-                is None
+            for required_version in (
+                LEDGER_VERSION_0006,
+                LEDGER_VERSION_0007,
+                LEDGER_VERSION_0008,
+                LEDGER_VERSION_0009,
             ):
-                raise ProvisioningError("tenant_schema_missing")
+                if (
+                    c.execute(
+                        text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                        {"v": required_version},
+                    ).first()
+                    is None
+                ):
+                    raise ProvisioningError("tenant_schema_missing")
     except SQLAlchemyError:
         raise ProvisioningError("tenant_verification_failed") from None
     finally:

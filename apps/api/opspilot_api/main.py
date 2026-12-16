@@ -12,6 +12,13 @@ from .audit_store import AuditValidationError
 from .auth import router as auth_router
 from .authz import TenantAuthorizationError
 from .config import get_settings
+from .email.api import router as email_router
+from .email.store import (
+    EmailConfigError,
+    EmailConflict,
+    EmailNotFound,
+    EmailValidationError,
+)
 from .health import router as health_router
 from .incidents import router as incidents_router
 from .incidents_store import (
@@ -184,6 +191,38 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.exception_handler(EmailNotFound)
+    async def _email_not_found(_request: Request, _exc: EmailNotFound) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "NOT_FOUND"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(EmailConflict)
+    async def _email_conflict(_request: Request, exc: EmailConflict) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(EmailValidationError)
+    async def _email_validation(_request: Request, exc: EmailValidationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(EmailConfigError)
+    async def _email_config(_request: Request, exc: EmailConfigError) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @application.exception_handler(ServicesNotFound)
     async def _services_not_found(_request: Request, _exc: ServicesNotFound) -> JSONResponse:
         return JSONResponse(
@@ -312,6 +351,7 @@ def create_app() -> FastAPI:
     application.include_router(notifications_router, prefix=settings.api_v1_prefix)
     application.include_router(reports_router, prefix=settings.api_v1_prefix)
     application.include_router(integrations_router, prefix=settings.api_v1_prefix)
+    application.include_router(email_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

@@ -58,6 +58,64 @@ class DeliveryProcessor(Protocol):
     def release_claimed(self, claimed: ClaimedDelivery, *, defer_seconds: int = 0) -> bool: ...
 
 @dataclass(frozen=True)
+class RoutedClaim:
+    """A claim produced by one of several processors behind a composite."""
+
+    processor: Any
+    claimed: Any
+    organisation_id: UUID
+    delivery_id: UUID
+
+
+class CompositeProcessor:
+    """Run several DeliveryProcessor implementations in one worker.
+
+    Used from MVP 3.3 to process both outbound webhook deliveries and the
+    email outbox. Each processor implements the same claim contract; claims
+    are wrapped with the owning processor so attempt/release route back to
+    the correct store.
+    """
+
+    def __init__(self, processors: list[Any]) -> None:
+        self._processors = processors
+
+    def claim_due_deliveries(
+        self, *, organisation_id: UUID, worker_id: str, lease_seconds: int, limit: int
+    ) -> list[RoutedClaim]:
+        routed: list[RoutedClaim] = []
+        for processor in self._processors:
+            rows = processor.claim_due_deliveries(
+                organisation_id=organisation_id,
+                worker_id=worker_id,
+                lease_seconds=lease_seconds,
+                limit=limit,
+            )
+            for claimed in rows:
+                reference = getattr(claimed, "delivery_id", None) or claimed.outbox_id
+                routed.append(
+                    RoutedClaim(
+                        processor=processor,
+                        claimed=claimed,
+                        organisation_id=claimed.organisation_id,
+                        delivery_id=reference,
+                    )
+                )
+        return routed
+
+    def attempt_claimed(self, claimed: Any) -> str:
+        if isinstance(claimed, RoutedClaim):
+            return claimed.processor.attempt_claimed(claimed.claimed)
+        raise TypeError("unrouted claim")
+
+    def release_claimed(self, claimed: Any, *, defer_seconds: int = 0) -> bool:
+        if isinstance(claimed, RoutedClaim):
+            return claimed.processor.release_claimed(
+                claimed.claimed, defer_seconds=defer_seconds
+            )
+        raise TypeError("unrouted claim")
+
+
+@dataclass(frozen=True)
 class WorkerConfig:
     poll_interval_seconds: float = 5.0
     batch_size: int = 20
@@ -308,11 +366,11 @@ class BackgroundWorker:
 def build_worker(settings: Any | None = None) -> BackgroundWorker:
     """Wire the production worker from settings (control-plane discovery)."""
     from .config import get_settings
-    from .dependencies import get_integrations_store
+    from .dependencies import get_email_store, get_integrations_store
     from .tenant_routing import get_tenant_resolver
     resolved = settings or get_settings()
     resolver = get_tenant_resolver()
-    processor = get_integrations_store()
+    processor = CompositeProcessor([get_integrations_store(), get_email_store()])
     config = WorkerConfig.from_settings(resolved)
     def on_dispose() -> None:
         dispose = getattr(resolver, "dispose_all", None)

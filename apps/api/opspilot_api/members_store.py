@@ -404,6 +404,20 @@ class MembersStore:
                 entity_id=record.id,
                 details={"role": role, "status": "invited"},
             )
+            try:
+                from .email.auth_emails import enqueue_invitation_email
+
+                enqueue_invitation_email(
+                    session,
+                    organisation_id=context.organisation_id,
+                    membership_id=record.id,
+                    email=record.email,
+                    display_name=record.display_name,
+                    role=role,
+                    invited_by_member_id=context.membership_id,
+                )
+            except Exception:
+                pass
             return record
 
     def update_member(
