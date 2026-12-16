@@ -1578,6 +1578,7 @@ export type OutboundDelivery = {
   last_response_status: number | null;
   last_error: string | null;
   delivered_at: string | null;
+  lease_expires_at?: string | null;
   created_at: string;
   updated_at: string;
 };

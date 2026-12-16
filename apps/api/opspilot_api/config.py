@@ -111,6 +111,34 @@ class Settings(BaseSettings):
     # semantics; SSRF IP checks still apply). Default false.
     opspilot_allow_insecure_webhook_urls: bool = False
 
+    # MVP 3.1 background worker. Bounded, validated at startup; the worker
+    # process shares these settings and never accepts them from requests.
+    worker_poll_interval_seconds: float = Field(default=5.0, ge=0.5, le=3600.0)
+    worker_batch_size: int = Field(default=20, ge=1, le=200)
+    worker_concurrency: int = Field(default=4, ge=1, le=32)
+    worker_lease_seconds: int = Field(default=60, ge=10, le=3600)
+    worker_shutdown_timeout_seconds: float = Field(default=30.0, ge=1.0, le=600.0)
+    worker_health_file: str | None = None
+
+    # MVP 3.3 centrally-managed platform email provider. Disabled unless
+    # EMAIL_PLATFORM_PROVIDER and a matching sender address are supplied.
+    # Secrets are environment-only and never returned by the API.
+    email_platform_provider: str | None = None
+    email_platform_sender_address: str | None = None
+    email_platform_sender_name: str = "UTS OpsPilot"
+    email_platform_reply_to_address: str | None = None
+    email_platform_sendgrid_api_key: str | None = Field(default=None, repr=False)
+    email_platform_mailgun_api_key: str | None = Field(default=None, repr=False)
+    email_platform_mailgun_domain: str | None = None
+    email_platform_ses_access_key_id: str | None = Field(default=None, repr=False)
+    email_platform_ses_secret_access_key: str | None = Field(default=None, repr=False)
+    email_platform_ses_session_token: str | None = Field(default=None, repr=False)
+    email_platform_ses_region: str = "us-east-1"
+    email_platform_timeout_seconds: float = Field(default=30.0, ge=1.0, le=300.0)
+    # Comma-separated account UUIDs allowed to read platform email config and
+    # trigger verification. Empty means fail closed (no platform admins).
+    platform_admin_account_ids: str | None = None
+
     @model_validator(mode="after")
     def validate_auth_configuration(self) -> "Settings":
         """Reject partial or unsafe OIDC/cookie configuration; allow auth to stay disabled."""
@@ -375,6 +403,22 @@ class Settings(BaseSettings):
         }
         configured.add(self.public_web_origin.rstrip("/"))
         return frozenset(configured)
+
+    @property
+    def platform_admin_account_set(self) -> frozenset[str]:
+        """Account ids allowed to manage platform email configuration."""
+        from uuid import UUID
+
+        values: set[str] = set()
+        for raw in (self.platform_admin_account_ids or "").split(","):
+            candidate = raw.strip()
+            if not candidate:
+                continue
+            try:
+                values.add(str(UUID(candidate)))
+            except ValueError:
+                continue
+        return frozenset(values)
 
     @field_validator("api_v1_prefix")
     @classmethod

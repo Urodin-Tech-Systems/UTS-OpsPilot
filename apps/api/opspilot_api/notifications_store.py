@@ -679,7 +679,7 @@ def notify(
         pref = prefs.get(str(rid))
         if pref is not None and col is not None and not pref[col]:
             continue
-        _, was_created = store._create_notification(
+        record, was_created = store._create_notification(
             session,
             organisation_id=org,
             recipient_member_id=rid,
@@ -694,6 +694,23 @@ def notify(
         )
         if was_created:
             created += 1
+            try:
+                from .email.auth_emails import enqueue_notification_email
+
+                enqueue_notification_email(
+                    session,
+                    organisation_id=org,
+                    notification_id=record.id,
+                    recipient_member_id=rid,
+                    category=category,
+                    event_type=event_type,
+                    title=title,
+                    message=message,
+                    incident_id=incident_id,
+                    service_id=service_id,
+                )
+            except Exception:
+                pass
     return created
 
 

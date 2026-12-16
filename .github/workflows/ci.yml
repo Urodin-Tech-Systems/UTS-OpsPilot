@@ -159,6 +159,8 @@ jobs:
           RUN_INCIDENTS_DATABASE_INTEGRATION: "1"
           RUN_MVP2C_DATABASE_INTEGRATION: "1"
           RUN_MVP2D_DATABASE_INTEGRATION: "1"
+          RUN_MVP31_DATABASE_INTEGRATION: "1"
+          RUN_MVP33_DATABASE_INTEGRATION: "1"
           RUN_MVP2_INTEGRATED_DATABASE_INTEGRATION: "1"
           TENANT_ISOLATION_ADMIN_URL: postgresql+psycopg://postgres:ci_admin_password_2026@127.0.0.1:5432/opspilot
           DATABASE_URL: postgresql+psycopg://opspilot_app:ci_app_password_2026@127.0.0.1:5432/opspilot
@@ -168,6 +170,8 @@ jobs:
             tests/test_inventory_database.py tests/test_tenant_isolation_database.py \
             tests/test_services_database.py tests/test_incidents_database.py tests/test_mvp2c_database.py -q -rs | tee /tmp/database-tests.out
           uv run pytest tests/test_mvp2d_database.py -q -rs | tee -a /tmp/database-tests.out
+          uv run pytest tests/test_mvp31_worker_database.py -q -rs | tee -a /tmp/database-tests.out
+          uv run pytest tests/test_mvp33_email_database.py -q -rs | tee -a /tmp/database-tests.out
           uv run pytest tests/test_mvp2_integrated_database.py -q -rs | tee -a /tmp/database-tests.out
           if grep -Eq '[0-9]+ skipped' /tmp/database-tests.out; then
             echo "Database integration tests were skipped; failing CI." >&2

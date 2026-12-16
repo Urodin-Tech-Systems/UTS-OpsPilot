@@ -147,6 +147,26 @@ class TenantDatabaseResolver:
             )
         return [UUID(str(row["organisation_id"])) for row in rows]
 
+    def list_active_tenant_ids(self) -> list[UUID]:
+        """Return every ``active`` tenant id (background-worker discovery).
+
+        Reads only ids from ``control.tenants``; credentials are resolved
+        lazily per tenant by :meth:`session_factory_for_organisation` and
+        never leave that method.
+        """
+        with self._control_session_factory() as session, session.begin():
+            rows = (
+                session.execute(
+                    text(
+                        "SELECT organisation_id FROM control.tenants "
+                        "WHERE status = 'active' ORDER BY organisation_id"
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        return [UUID(str(row["organisation_id"])) for row in rows]
+
     def sync_membership(
         self,
         *,
@@ -425,6 +445,20 @@ class SharedTenantResolver:
 
     def tenant_ids_for_account(self, account_id: UUID) -> list[UUID]:
         raise TenantUnavailableError("shared_mode_has_no_control_index")
+
+    def list_active_tenant_ids(self) -> list[UUID]:
+        """Return active organisation ids via the narrow 0018 lookup function.
+
+        The runtime role has no direct organisations read without tenant
+        context; ``active_organisation_ids()`` returns ids only.
+        """
+        with self._session_factory() as session, session.begin():
+            rows = (
+                session.execute(text("SELECT organisation_id FROM active_organisation_ids()"))
+                .mappings()
+                .all()
+            )
+        return [UUID(str(row["organisation_id"])) for row in rows]
 
     def sync_membership(self, **_kwargs: Any) -> None:
         return None
