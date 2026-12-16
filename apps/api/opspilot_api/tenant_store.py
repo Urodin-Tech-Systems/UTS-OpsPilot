@@ -143,10 +143,39 @@ class TenantStore:
         account_id: UUID,
         organisation_id: UUID,
     ) -> InventoryAccess:
-        """Return safe inventory access metadata for the validated tenant only.
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="inventory.read",
+            prefix="inventory.",
+        )
+
+    def get_services_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="services.read",
+            prefix="services.",
+        )
+
+    def _get_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+        permission: str,
+        prefix: str,
+    ) -> InventoryAccess:
+        """Return safe access metadata for the validated tenant only.
 
         ``authorize_organisation`` validates the active membership, active
-        organisation and ``inventory.read`` before it sets transaction-local
+        organisation and the requested read permission before it sets
+        transaction-local
         tenant context. The organisation query then runs under RLS.
         """
         factory = (
@@ -159,7 +188,7 @@ class TenantStore:
                 session,
                 account_id=account_id,
                 organisation_id=organisation_id,
-                permission="inventory.read",
+                permission=permission,
             )
             row = (
                 session.execute(
@@ -183,7 +212,7 @@ class TenantStore:
                 sorted(
                     permission
                     for permission in permissions_for_role(context.role)
-                    if permission.startswith("inventory.")
+                    if permission.startswith(prefix)
                 )
             ),
         )

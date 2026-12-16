@@ -109,3 +109,23 @@ database, and parallel runs race on role/transfer state.
   mobile colour-contrast defect (INV-013) found by the run.
 - Runbook: [Tenant isolation runbook](../operations/TENANT-ISOLATION-RUNBOOK.md).
 - G-13/G-14/G-15 independent review and G-16 acceptance remain deferred.
+
+## MVP 2A — Service Registry and Monitoring Foundation (2026-12-15)
+
+- Design/contract: [Service Registry and Monitoring Foundation](../product/SERVICE-REGISTRY-MONITORING.md);
+  routes/permissions in [Route-to-permission register](ROUTE-PERMISSION-REGISTER.md) (MVP 2A section).
+- Schema: migration `0014_service_monitoring.sql` (shared/control DB) and
+  `tenant_schema_0002_services.sql` (per-tenant DBs, applied idempotently
+  by provisioning); `migrate_tenant_data` extended to the four new tables.
+- Tests: `apps/api/tests/test_services.py` (API contracts),
+  `tests/test_services_database.py` (disposable-PostgreSQL adversarial),
+  `apps/web/e2e/services.spec.ts` (`E2E-SVC-001`–`006`),
+  `apps/web/src/lib/services.unit.spec.ts`. Exact local counts and the
+  0014 migration defect/fix are recorded in
+  [QA acceptance matrix](QA-ACCEPTANCE-MATRIX.md) section `M2A-QA-*`.
+- Preserved from `docs/production-readiness-sec001`: the SEC-001 PoC
+  (`scripts/security/sec001_poc.py`, output under `evidence/sec001/`) —
+  the only files unique to that branch; the branch itself is retained.
+- Status: IMPLEMENTED / locally DB- and unit-tested on
+  `feat/mvp2-service-monitoring-core`; pending PR CI. G-13/G-14/G-15 and
+  G-16 remain deferred; not production-approved.

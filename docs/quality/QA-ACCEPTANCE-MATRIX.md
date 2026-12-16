@@ -46,3 +46,29 @@ G-16 acceptance: DEFERRED (not claimed).
 | SEC-QA-08 | Live demo role checks (owner/admin/member/viewer), health, console | Demo api/web rebuilt (existing volumes untouched); nginx restarted to refresh upstream; `/health/live`+`/ready` 200 via https://localhost:8443; live demo E2E (`e2e/demo.spec.ts`, Keycloak owner login, sites, pagination totals, serial search) **1 passed, console errors []**. Admin/member/viewer permission semantics browser-tested on stub stack (INV-003/004/005/012) | **LIVE PASS (owner workflow, health, console)**; admin/member/viewer live-per-user **NOT VERIFIED individually** (stub-browser-tested only) |
 | SEC-QA-09 | Responsive desktop/tablet/mobile | Desktop Chromium project + in-suite mobile layout/a11y test (INV-013) PASS; no dedicated tablet-viewport project exists | **PARTIAL — desktop+mobile PASS; tablet NOT VERIFIED** (no tablet project) |
 | SEC-QA-10 | Fresh-environment bootstrap | Disposable E2E stack boots fresh DB + all 13 migrations | **DB-TESTED** via E2E runner (see SEC-QA-07) |
+
+## MVP 2A — Service Registry and Monitoring Foundation (2026-12-15, `feat/mvp2-service-monitoring-core`)
+
+Base: `main` @ `d02f21e` (PR #3 merged; tag `v0.3.0-mvp1-internal.1` at
+`b16494b` preserved). Status key as above. G-13/G-14/G-15 independent
+reviews and G-16 acceptance: **DEFERRED** (not claimed). Production
+readiness is **not** claimed.
+
+| ID | Criterion | Evidence | Result |
+|---|---|---|---|
+| M2A-QA-01 | Backend default suite | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` (Windows host) | **PASS — 341 passed, 72 skipped** (skips are the opt-in DB suites, run enabled in M2A-QA-03/04) |
+| M2A-QA-02 | Ruff | `.venv\Scripts\python.exe -m ruff check apps/api tests` | **PASS — all checks passed** |
+| M2A-QA-03 | PostgreSQL DB suites, no skips (RLS, inventory, tenant isolation, services) | Disposable `postgres:16-alpine` container (127.0.0.1:55445), roles provisioned, migrations 0001–0014 applied clean (ledger verified), `RUN_*_INTEGRATION=1`: `pytest tests/test_database_rls.py tests/test_inventory_database.py tests/test_tenant_isolation_database.py tests/test_services_database.py` | **PASS — 28 passed, 0 skipped** |
+| M2A-QA-04 | Identity/session DB suite | Same disposable approach (suite starts its own containers); run escalated for Docker CLI access | **PASS — 44 passed** |
+| M2A-QA-05 | Services DB adversarial coverage | `tests/test_services_database.py` in M2A-QA-03: lifecycle/RBAC, cross-tenant denial, foreign site/asset rejection, idempotent ingestion replay, out-of-order ordering, stale derivation, token binding/rotation/revocation, archived-service rejection, audit counts | **PASS (DB-TESTED)** |
+| M2A-QA-06 | Frontend unit + TypeScript + ESLint + build | `npm run test:unit` **58 passed** (incl. `services.unit.spec.ts` and 10 new proxy allowlist cases); `npm run typecheck` clean; `npm run lint` clean; `npm run build` **PASS** (escalated; sandbox build fails with EPERM on the host lockfile outside the workspace — environment artefact, not a code failure) | **PASS** |
+| M2A-QA-07 | Browser E2E incl. new `services.spec.ts` (E2E-SVC-001–006) | `scripts/e2e/run-e2e.ps1` disposable stack, final run 2026-12-15 | **PASS — 53 passed, 8 skipped (demo-stack-gated specs), 0 failed.** First run found two genuine defects (M2A-QA-09): services workspace access gate and a detail-panel locator; ingestion `duplicate` flag was also missing from the API response and was added. All fixed and re-verified in the final run |
+| M2A-QA-08 | Fresh-environment bootstrap | Disposable DB container above applied all 14 migrations from empty; E2E stack boots a fresh DB likewise | **DB-TESTED PASS** |
+| M2A-QA-09 | Defects found and fixed | (1) 0014 `SET LOCAL ROLE opspilot_migrator` has no CREATE on `public` in the control DB (0005 pattern does not set role) — fixed 0014 + lookup owner policies/grants in 0014/tenant 0002; clean re-apply passes. (2) First E2E run: services workspace gated on `inventory/access` (`inventory.*` only) so `services.read` denied every authorised user — fixed with a dedicated `GET /organisations/{id}/services/access` endpoint (+ proxy/unit tests). (3) Ingestion 202 response omitted `duplicate` — now explicit in `IngestionEventResponse`. Existing tenant DBs upgrade via provisioning (ledger-gated 0002) | **FIXED + DB/E2E-TESTED** |
+| M2A-QA-10 | Live demo-stack role checks for services | Demo volumes/data not touched by this pass (per instructions); services exercised on the disposable E2E stack instead | **NOT VERIFIED on live demo stack** — run after merge decision if demo upgrade is wanted |
+
+Honest limitations: no live demo verification of the new workspace,
+no tablet-viewport project, no load/concurrency run beyond the existing
+tenant-isolation DB suite, ingestion rate limiting limited to body-size
+cap + token binding. CI on the PR is the mandatory gate before merge;
+this branch must not be merged on local evidence alone.

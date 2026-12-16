@@ -50,6 +50,13 @@ const tenantAuditPath = new RegExp(
   `^organisations/${uuid}/audit/(events|summary|export\\.csv)$`,
   "i",
 );
+// Service Registry and Monitoring (MVP 2A): browser routes only. The
+// token-authenticated ingestion route (/services/{id}/monitoring-events)
+// is intentionally NOT proxied; external senders call the API directly.
+const tenantServicePath = new RegExp(
+  `^organisations/${uuid}/services(/access|/${uuid}(/(archive|restore|assets|monitoring-events|ingestion-sources(/${uuid}/(rotate|revoke))?))?)?$`,
+  "i",
+);
 const allowedMethods = new Set(["GET", "POST", "PATCH"]);
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -66,7 +73,8 @@ function isAllowedPath(route: string): boolean {
     tenantInventoryRecordPath.test(route) ||
     tenantMemberAdminPath.test(route) ||
     tenantAssetTransferPath.test(route) ||
-    tenantAuditPath.test(route)
+    tenantAuditPath.test(route) ||
+    tenantServicePath.test(route)
   );
 }
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];

@@ -216,3 +216,35 @@ uv run pytest apps/api/tests tests
 
 The existing tenant RLS tests remain separately opt-in with
 `RUN_DATABASE_INTEGRATION=1` and `DATABASE_URL`.
+
+## MVP 2A service/monitoring schema (2026-12-15)
+
+- `migrations/0014_service_monitoring.sql` (shared/control database):
+  `services`, `service_assets`, `monitoring_sources`,
+  `monitoring_events` (forced RLS, tenant policies, least-privilege
+  grants; `service_assets` additionally grants DELETE for join rows
+  only), `control.monitoring_token_index` (hash-only routing projection,
+  `opspilot_control` policy), and `monitoring_source_lookup(text)`
+  (narrow SECURITY DEFINER returning ids only). Two narrow SELECT
+  policies/grants to the NOLOGIN `opspilot_migrator` exist solely so the
+  lookup function can traverse forced RLS before tenant context is set;
+  the migrator is reachable only through that function.
+- `tenant/tenant_schema_0002_services.sql` (per-tenant databases):
+  mirrors the four tenant tables/RLS/function without the control index.
+  Applied by `tenant_provisioning.py` whenever ledger
+  `tenant_schema_0002` is absent — fresh tenants after 0001, existing
+  tenants on the next provisioning run (idempotent upgrade path).
+  `verify_tenant` fails closed without the 0002 ledger row.
+- Tables are created by the migration session user (as in 0005);
+  `opspilot_migrator` lacks CREATE on `public` in the control database,
+  so 0014 must not `SET LOCAL ROLE` before creating public tables
+  (in tenant databases the migrator owns the DB and provisioning does
+  set the role — both paths are covered by the DB suites).
+- Data migration: `migrate_tenant_data` copies the four tables in
+  FK-safe order (`services` → `service_assets` → `monitoring_sources` →
+  `monitoring_events`, conflict target `(service_id, asset_id)` for the
+  join table) with orphan checks and count reconciliation.
+- Disposable-DB verification (2026-12-15): clean apply of 0001–0014 with
+  ledger check; `tests/test_services_database.py` passes (see QA matrix
+  `M2A-QA-03/04/09` — including a fixed 0014 role-permission defect
+  found on first clean apply).

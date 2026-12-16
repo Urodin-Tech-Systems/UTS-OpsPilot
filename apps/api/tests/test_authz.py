@@ -131,9 +131,21 @@ def test_inventory_permission_matrix_matches_md_approval() -> None:
     assert "inventory.write" in permissions_for_role("member")
     assert "inventory.manage" not in permissions_for_role("member")
     assert permissions_for_role("viewer") == frozenset(
-        {"organisation.read", "operations.read", "inventory.read"}
+        {"organisation.read", "operations.read", "inventory.read", "services.read"}
     )
     assert "inventory.read" not in permissions_for_role("unknown")
+
+
+def test_services_permission_matrix() -> None:
+    # MVP 2A Service Registry: read for every role (incl. viewer), write for
+    # member+, manage (archive/restore, token revoke) for owner/admin only.
+    assert "services.read" in permissions_for_role("viewer")
+    assert "services.write" not in permissions_for_role("viewer")
+    assert "services.write" in permissions_for_role("member")
+    assert "services.manage" not in permissions_for_role("member")
+    assert "services.manage" in permissions_for_role("admin")
+    assert "services.manage" in permissions_for_role("owner")
+    assert "services.read" not in permissions_for_role("unknown")
 
 
 def test_tenant_authorization_errors_map_to_forbidden() -> None:

@@ -194,6 +194,17 @@ class TenantDatabaseResolver:
         membership = self._membership_row(account_id=account_id, organisation_id=organisation_id)
         if membership is None or membership["status"] != "active":
             raise TenantAuthorizationError("membership_not_found")
+        return self.session_factory_for_organisation(organisation_id)
+
+    def session_factory_for_organisation(self, organisation_id: UUID) -> sessionmaker[Session]:
+        """Return a tenant session factory without an account membership check.
+
+        Used only by token-authenticated monitoring ingestion, where the
+        token hash (resolved in the control plane) is the authority and the
+        caller has no OpsPilot session. The tenant must still be registered
+        and ``active``; any other status fails closed. Membership-based
+        routes must use :meth:`session_factory_for` instead.
+        """
 
         tenant = self._tenant_row(organisation_id)
         if tenant is None:
@@ -218,6 +229,65 @@ class TenantDatabaseResolver:
         engine = self._engine_for(organisation_id, db_name, db_role, password)
         self._verify_engine_identity(engine, db_name=db_name, db_role=db_role)
         return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+    # ------------------------------------------- monitoring token routing
+    def resolve_monitoring_token(self, token_hash: str) -> tuple[UUID, UUID, UUID] | None:
+        """Resolve an ingestion token hash to (org, service, source) ids.
+
+        Reads only the control-plane hash index; the tenant database then
+        re-validates the source row before accepting any event.
+        """
+        with self._control_session_factory() as session, session.begin():
+            row = (
+                session.execute(
+                    text(
+                        "SELECT organisation_id, service_id, source_id "
+                        "FROM control.monitoring_token_index "
+                        "WHERE token_hash = :hash AND status = 'active'"
+                    ),
+                    {"hash": token_hash},
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            return None
+        return (
+            UUID(str(row["organisation_id"])),
+            UUID(str(row["service_id"])),
+            UUID(str(row["source_id"])),
+        )
+
+    def sync_monitoring_token(
+        self,
+        *,
+        token_hash: str,
+        organisation_id: UUID,
+        service_id: UUID,
+        source_id: UUID,
+        status: str,
+    ) -> None:
+        """Upsert/revoke a token hash in the control-plane routing index."""
+        with self._control_session_factory() as session, session.begin():
+            session.execute(
+                text(
+                    "INSERT INTO control.monitoring_token_index "
+                    "  (token_hash, organisation_id, service_id, source_id, status) "
+                    "VALUES (:hash, :org, :service, :source, :status) "
+                    "ON CONFLICT (token_hash) DO UPDATE SET "
+                    "  organisation_id = EXCLUDED.organisation_id, "
+                    "  service_id = EXCLUDED.service_id, "
+                    "  source_id = EXCLUDED.source_id, "
+                    "  status = EXCLUDED.status, updated_at = now()"
+                ),
+                {
+                    "hash": token_hash,
+                    "org": str(organisation_id),
+                    "service": str(service_id),
+                    "source": str(source_id),
+                    "status": status,
+                },
+            )
 
     def _engine_for(
         self, organisation_id: UUID, db_name: str, db_role: str, password: str
@@ -288,6 +358,17 @@ class SharedTenantResolver:
 
     def session_factory_for(self, account_id: UUID, organisation_id: UUID) -> sessionmaker[Session]:
         return self._session_factory
+
+    def session_factory_for_organisation(self, organisation_id: UUID) -> sessionmaker[Session]:
+        return self._session_factory
+
+    def resolve_monitoring_token(self, token_hash: str) -> tuple[UUID, UUID, UUID] | None:
+        # Shared mode has no control-plane index; ingestion locates the
+        # source through monitoring_source_lookup() in the shared database.
+        return None
+
+    def sync_monitoring_token(self, **_kwargs: Any) -> None:
+        return None
 
     def tenant_ids_for_account(self, account_id: UUID) -> list[UUID]:
         raise TenantUnavailableError("shared_mode_has_no_control_index")

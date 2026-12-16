@@ -1,5 +1,5 @@
 -- Synthetic browser E2E fixtures. Run as the PostgreSQL superuser against a
--- disposable database after migrations 0001-0005. Never run against a shared
+-- disposable database after migrations 0001-0014. Never run against a shared
 -- or production database.
 --
 -- Stable IDs are part of the E2E contract:
@@ -142,6 +142,31 @@ VALUES (
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     'a1000000-0000-4000-8000-000000000001',
     'E2E Asset A1', 'server', 'active', 'e2e-asset-a1.invalid'
+)
+ON CONFLICT DO NOTHING;
+
+-- Synthetic service-registry row (MVP 2A): org A service linked to the
+-- seeded site and asset. It has no monitoring events, so the workspace
+-- must report it as not monitored rather than healthy.
+INSERT INTO services (
+    id, organisation_id, identifier, name, description, category,
+    environment, criticality, owner_member_id, primary_site_id, status
+)
+VALUES (
+    'a3000000-0000-4000-8000-000000000001',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'e2e-service-a1', 'E2E Service A1', 'Synthetic seeded service',
+    'backend', 'production', 'high',
+    '10000000-0000-4000-8000-000000000001',
+    'a1000000-0000-4000-8000-000000000001', 'active'
+)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO service_assets (organisation_id, service_id, asset_id)
+VALUES (
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'a3000000-0000-4000-8000-000000000001',
+    'a2000000-0000-4000-8000-000000000001'
 )
 ON CONFLICT DO NOTHING;
 

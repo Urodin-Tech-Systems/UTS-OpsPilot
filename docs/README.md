@@ -1,11 +1,14 @@
 # OpsPilot documentation
 
 This directory is the entry point for OpsPilot engineering, security, quality,
-operations and product documentation. It describes the current
-`release/0.2a-verification` branch (pull request #1, still draft), including the
-identity/session boundary, the Inventory Core API/UI, the local Nginx foundation
-and local/CI evidence through 2026-12-08.
-It does not change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
+operations and product documentation. It describes **MVP 1 merged into
+`main`** (PR #3, merge `d02f21e`; tag `v0.3.0-mvp1-internal.1` at `b16494b`),
+including identity/session, Inventory Core, member administration, transfers,
+audit viewer and SEC-001 per-tenant database isolation (ADR-010) - plus, on
+`feat/mvp2-service-monitoring-core`, the MVP 2A Service Registry and
+Monitoring Foundation. MVP 1 classification: **demo-ready and internally
+verified; not production-approved.** G-13/G-14/G-15 reviews and G-16
+acceptance remain deferred.
 
 ## Documentation rules
 
@@ -59,6 +62,7 @@ It does not change the Release 0.2A verdict: **Release 0.2A remains NOT READY**.
 | [SPRINT-3-PLAN.md](product/SPRINT-3-PLAN.md) | Revised incremental Sprint 3 execution sequence | Proposed plan for review | **IN PROGRESS; S3.1-S3.4 local evidence; review open** |
 | [INVENTORY-CORE-DESIGN.md](product/INVENTORY-CORE-DESIGN.md) | Inventory Core domain, API, permission and test design | MD-approved permission matrix; schema/API/UI implemented locally; review required | **IMPLEMENTED / LOCAL EVIDENCE / UNVERIFIED; REVIEW OPEN** |
 | [MVP-SCOPE.md](product/MVP-SCOPE.md) | MVP boundary and release mapping | Product scope | Foundation through R0.2 |
+| [SERVICE-REGISTRY-MONITORING.md](product/SERVICE-REGISTRY-MONITORING.md) | MVP 2A Service Registry + Monitoring Foundation: domain, derived health, token ingestion contract, tenant isolation | Implementation record (this branch) | **IMPLEMENTED / LOCALLY DB+UNIT TESTED; PR CI PENDING; REVIEW OPEN** |
 | [PHASE-1-MVP-READINESS.md](release/PHASE-1-MVP-READINESS.md) | Phase 1 MVP acceptance checklist, evidence of 2026-12-14, remaining blockers, and the recommended integration sequence | Phase 1 readiness assessment; does not approve merge or production | **Demo-ready subject to CI + MD G-19; production NOT READY** |
 | [OPEN-DECISIONS-AND-RESOLUTIONS.md](release/OPEN-DECISIONS-AND-RESOLUTIONS.md) | R-05, WEB-01, SEC-01, SEC-02 dispositions; G-18 deferral recommendation; G-12–G-19 gate assessment | Decision record (MD confirmation still required for G-18/G-19) | R-05/WEB-01/SEC-01/SEC-02 resolved in code; G-18 deferral recommended |
 | [INVENTORY-UX-ASSESSMENT.md](quality/INVENTORY-UX-ASSESSMENT.md) | Inventory UI/UX assessment from live inspection; keep/refine/redesign recommendation (Option B: focused refinement) | UX assessment record | F-01 fixed in carrying commit; F-02–F-04 recommended next |
