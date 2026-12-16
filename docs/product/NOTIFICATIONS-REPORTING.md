@@ -1,6 +1,6 @@
 # MVP 2C — Notifications & Operational Reporting
 
-Status: implemented on `feat/mvp2c-notifications-reporting` (stacked on MVP 2B, PR #5).
+Status: implemented and merged into `main` by PR #8 (merge `008a952`). Integrated CI run `49738163338` passed all four CI jobs.
 In-app notifications are the working delivery channel for this increment.
 
 ## 1. Notification triggers

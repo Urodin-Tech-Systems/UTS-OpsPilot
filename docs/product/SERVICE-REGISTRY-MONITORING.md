@@ -1,12 +1,6 @@
 # Service Registry and Monitoring Foundation (MVP 2A)
 
-- Status: IMPLEMENTED on `feat/mvp2-service-monitoring-core` (from `main`
-  @ `d02f21e`); database-tested and unit-tested locally — see
-  [QA acceptance matrix](../quality/QA-ACCEPTANCE-MATRIX.md). Browser E2E
-  (`E2E-SVC-001`–`006`) is implemented; local execution is recorded in the
-  matrix as run or NOT VERIFIED depending on environment. This is not an
-  independent review, QA acceptance or production approval: G-13/G-14/G-15
-  independent reviews and G-16 acceptance remain deferred.
+- Status: IMPLEMENTED and merged into `main` by PR #8 (merge `008a952`). Integrated CI run `49738163338` passed Backend, Frontend, Browser E2E and Nginx E2E checks. Independent G-13/G-14/G-15 reviews and G-16 acceptance remain deferred; this is not production approval.
 - Planning basis: MVP 1 on `main` (PR #3 merged; tag
   `v0.3.0-mvp1-internal.1` at `b16494b`), per-tenant PostgreSQL isolation
   under ADR-010 (SEC-001).
@@ -133,5 +127,4 @@ stale threshold is the `STALE_THRESHOLD` constant in `services_store.py`.
 - No incident workflow, dashboards beyond the workspace timeline, or
   external monitoring-system adapters (Prometheus/Zabbix/etc. remain
   future integrations that would POST to the contract above).
-- Recommended next task: MVP 2B incident/alert triage built on this event
-  foundation, after independent G-13/G-14/G-15 reviews are scheduled.
+- MVP 2B has since added the incident lifecycle on this event foundation. External monitoring products can integrate through the documented ingestion contract or the generic webhook foundation; product-specific adapters remain future work.

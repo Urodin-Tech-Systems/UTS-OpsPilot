@@ -4,12 +4,11 @@
 
 **A multi-tenant IT operations and infrastructure management platform, built as a security-first modular monolith.**
 
-UTS OpsPilot is an actively developed engineering project from [Urodin Tech Systems](https://github.com/Urodin-Tech-Systems). It brings a Next.js operations workspace, a FastAPI application boundary and PostgreSQL-backed tenant isolation into one runnable foundation. The current milestone focuses on the parts that every later operations capability depends on: identity, sessions, authorisation, tenant context, auditability, organisation member administration and a first organisation-scoped inventory domain.
+UTS OpsPilot is an actively developed engineering project from [Urodin Tech Systems](https://github.com/Urodin-Tech-Systems). It combines a Next.js operations workspace, a FastAPI application boundary and PostgreSQL-backed tenant isolation in a multi-tenant IT operations platform. The foundation covers identity, sessions, authorisation, inventory and auditability; MVP 2 adds service monitoring, incident management, notifications, reporting, webhook integrations and limited automation.
 
-> **Release status: MVP 1 is demo-ready and internally verified (merged on `main`, PR #3) - not production-approved.**
-> MVP 2A (Service Registry and Monitoring Foundation) is implemented on `feat/mvp2-service-monitoring-core`. Independent G-13/G-14/G-15 reviews and G-16 acceptance remain deferred. See [Phase 1 readiness](docs/release/PHASE-1-MVP-READINESS.md), [MVP 2A design](docs/product/SERVICE-REGISTRY-MONITORING.md) and the [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md).
-> MVP 2B (Incident Management) is implemented on `feat/mvp2b-incident-management`, stacked on the MVP 2A branch (PR #4): incident lifecycle from manual creation or monitoring events, one active incident per service, investigation notes/assignment/resolution, tenant-scoped audit. See the [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md) section `M2B-QA-*`.
-> The identity/session and Inventory Core slices are implemented and CI-verified on `release/0.2a-verification` (PR #1, draft), but this is **not** a production release, security approval or QA acceptance. Independent Security, Database, Backend/API and QA reviews remain open, no production identity provider or hosting is selected, and the Platform Control Plane is deferred. See the [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
+> **Current status: MVP 1 and MVP 2 are implemented and merged into `main`.** MVP 2 (Service Registry & Monitoring, Incident Management, Notifications & Reporting, Integrations & Automation) was consolidated through [PR #8](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/8), merge `008a952`. The integrated CI run `49738163338` passed Backend, Frontend, Browser E2E and Nginx E2E checks. This is internal engineering verification, **not production approval**.
+> MVP 1 remains demo-ready and internally verified, not production-approved. Independent G-13/G-14/G-15 reviews and G-16 acceptance remain deferred. See [Phase 1 readiness](docs/release/PHASE-1-MVP-READINESS.md), [MVP scope](docs/product/MVP-SCOPE.md), the [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md) and [evidence index](docs/quality/EVIDENCE-INDEX.md).
+> Outbound webhook deliveries currently use the persisted outbox and API-triggered `process-due` processing. A continuously running background worker is a follow-on MVP 3/4 item. Production email delivery and production hosting/identity-provider setup are not verified or approved.
 
 ## Why I built this
 
@@ -27,10 +26,11 @@ organisation itself, asset custody changes go through an explicit transfer
 record instead of an untracked edit, and every mutation leaves an audit
 event you can filter, summarise and export. It is aimed at the kind of
 internal IT / infrastructure team (or the managed-service provider serving
-several of them) that needs that accountability before any monitoring or
-automation is worth trusting. Monitoring and incident workflows are
-deliberately deferred to P1 — the MVP proves identity, tenancy, inventory,
-accountability and audit first.
+several of them) that needs accountability before relying on operational
+automation. MVP 2 extends the foundation with service health, incident
+workflows, reporting and controlled webhook automation. AI-assisted
+investigation, unrestricted remote administration and automatic production
+changes remain outside the current scope.
 
 ## What this project demonstrates
 
@@ -44,7 +44,7 @@ accountability and audit first.
 
 ## Product context
 
-The long-term product direction is a multi-tenant platform for managing infrastructure and IT operations, including future inventory, monitoring, incident and AI-assisted workflows. The repository currently implements the **foundation and first operational slice**, not the full product.
+The product direction is a multi-tenant platform for managing infrastructure and IT operations. The repository now implements the foundation and MVP 2 operational workflows; broader integrations, continuous background processing, AI assistance and production operations remain follow-on work.
 
 | Area | Current state |
 |---|---|
@@ -53,30 +53,29 @@ The long-term product direction is a multi-tenant platform for managing infrastr
 | Identity | Provider-neutral OIDC Authorization Code + PKCE login foundation. Login stays disabled until issuer and client settings are supplied. |
 | Sessions | Opaque 256-bit PostgreSQL-backed sessions, digest-only storage, idle/absolute expiry, rotation, revocation, CSRF and exact Origin checks. |
 | Tenancy | Per-tenant PostgreSQL databases with tenant-specific LOGIN credentials behind a shared control plane (ADR-010/SEC-001, merged in MVP 1). Server-derived tenant context from verified session + active membership; forced RLS is defence in depth. Shared GUC mode is demo/development only and rejected by production settings. |
-| Service Registry and Monitoring (MVP 2A) | Organisation-scoped services linked to existing members, sites and assets; per-service ingestion tokens (hashed at rest, shown once); idempotent monitoring-event ingestion; derived health (healthy/degraded/unavailable/not monitored/stale). **Implemented on `feat/mvp2-service-monitoring-core`.** See [MVP 2A design](docs/product/SERVICE-REGISTRY-MONITORING.md). |
+| Service Registry and Monitoring (MVP 2A) | Organisation-scoped services linked to existing members, sites and assets; per-service ingestion tokens (hashed at rest, shown once); idempotent monitoring-event ingestion; derived health (healthy/degraded/unavailable/not monitored/stale). **Implemented and merged into `main` (MVP 2 / PR #8).** See [MVP 2A design](docs/product/SERVICE-REGISTRY-MONITORING.md). |
 | Inventory Core | Organisation-scoped sites and assets with archive/restore, bounded pagination, permission checks and audit events. |
 | Member administration (P0.3) | Organisation profile and membership management on the server: list members, invite (creates an `invited`, unlinked membership; no email is sent and acceptance is not implied), change roles, suspend/reactivate and remove members. Admins manage only member/viewer accounts, nobody can modify their own membership through the API, and the last active owner cannot be demoted, suspended or removed. Every mutation writes its audit row in the same transaction. |
 | Asset accountability and transfers (P0.4) | Each asset can carry a custodian — an active member of the same organisation — and custody or site changes move through a controlled transfer lifecycle: initiate, then complete or cancel. Only one transfer per asset may be pending at a time; completion re-validates the destination and applies the asset update, the transfer record and its audit event in one transaction. Requires `inventory.manage`; viewers see the recorded history read-only. |
 | Audit viewer, dashboard and CSV export (P0.5) | Owners and admins (`audit.read`) can browse the organisation's recorded audit events — member administration, inventory changes and asset transfers — with action/resource/actor/date filters, bounded pagination, a summary dashboard (totals, last-24h/7d/30d counts, breakdowns by action, resource type and actor), and a CSV export capped at 1,000 rows. Records are read-only and tenant-scoped server-side under the existing forced-RLS `audit_events` table; sensitive detail keys are stripped and CSV cells are neutralised against spreadsheet formula injection. |
 | Platform Control Plane | **Foundation implemented (SEC-001):** `control.tenants` registry, routing metadata and provisioning status exist; the broader platform-administration product (ADR-006) remains deferred. |
-| Incident response, AI operations | **Deferred.** Monitoring *events* exist (MVP 2A); incident workflows, alerting and AI operations are not implemented. |
+| Incident response and automation | **MVP 2 implemented:** incident lifecycle, notifications, operational reporting, inbound/outbound webhooks and limited automation rules. Continuous outbound worker and AI-assisted operations remain follow-on work. |
 
 ## Current milestone and roadmap
 
-**Current milestone: MVP 1 merged on `main` (PR #3, merge `d02f21e`; tag `v0.3.0-mvp1-internal.1` at `b16494b`); MVP 2A on `feat/mvp2-service-monitoring-core`.**
+**Current milestone: MVP 2 complete and consolidated into `main` (PR #8, merge `008a952`).** MVP 1 and MVP 2 are internally implemented and CI-verified; neither is production-approved.
 
 | Milestone | Status |
 |---|---|
-| Release 0.1 — application foundation, PostgreSQL, migrations and tenant RLS | Declared complete by the Managing Director at tag `v0.1.0`; the historical independent QA record remains separate. |
-| Release 0.2A — identity/session boundary and Inventory Core | **Implemented and CI-verified; NOT READY.** Independent reviews and operational gates remain open. |
-| Remaining Release 0.2 — Platform Control Plane and remaining product scope | **Deferred.** Architecture exists; implementation is not started. |
-| P0.3 — organisation and member administration | **Implemented and verified locally** on `feat/p0.3-member-administration` (API tests and live-stack browser tests against the demo environment). Committed on that branch; not merged; not a release claim. |
-| P0.4 — asset accountability and transfers | **Implemented and verified locally** on `feat/p0.4-asset-transfers` (API/store tests and live-stack browser tests, including invalid, unauthorized and cross-tenant transfer attempts). Not merged; not a release claim. Monitoring stays deferred to P1. |
-| P0.5 — audit viewer, dashboard and CSV export | **Implemented and verified locally** on `feat/p0.5-audit-viewer` (API/store tests for tenant scoping, `audit.read` permission boundaries, filtering/pagination, CSV formula-injection protection and sensitive-key stripping; live-stack browser tests for owner summary/filter/export and viewer denial). Not merged; not a release claim. |
-| P0.6 — documentation, guided demo and portfolio readiness | **Implemented on `feat/p0.6-demo-documentation`** — guided end-to-end walkthrough, genuine live-stack screenshots, evidence index and documentation refresh. Not merged; not a release claim. |
-| Later — monitoring, incident workflows, integrations and AI-assisted operations | **Design direction only.** No production features or provider commitments. |
+| MVP 1 — identity/session foundation, tenant isolation, member administration, inventory, transfers and audit | **Merged into `main`** (PR #3); internal demo verification recorded. Tag `v0.3.0-mvp1-internal.1` is preserved. |
+| MVP 2A — Service Registry & Monitoring | **Merged into `main`** (PR #8). |
+| MVP 2B — Incident Management | **Merged into `main`** (PR #8). |
+| MVP 2C — Notifications & Operational Reporting | **Merged into `main`** (PR #8). Email delivery is not verified with a production provider. |
+| MVP 2D — Integrations & Automation Foundations | **Merged into `main`** (PR #8). Outbound delivery is persisted and retryable but currently API-triggered; a background worker remains outstanding. |
+| MVP 3/4 — operational maturity | Follow-on: continuous outbound worker, production delivery configuration, stronger operational controls and customer/pilot readiness, sequenced by validated need. |
+| AI-assisted investigation and remediation | Deferred; any future actions must remain bounded, auditable and subject to explicit authorization. |
 
-`main` is the canonical integration branch. Historical branches/tags are preserved; the MVP 1 milestone tag must not be moved. MVP 1 classification: demo-ready and internally verified, not production-approved (G-13/G-14/G-15/G-16 deferred).
+`main` is the canonical integration branch. The MVP 1 milestone tag must not be moved. G-13/G-14/G-15 independent reviews and G-16 formal acceptance remain deferred; production readiness is not claimed.
 
 ## Engineering highlights
 
@@ -313,7 +312,7 @@ CI evidence:
 
 CI is necessary but not sufficient. The current gate status, exact evidence and remaining approvals are tracked in the [gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md) and [QA-001](docs/quality/QA-001-test-strategy.md).
 
-MVP 2A local evidence on 2026-12-15 (Windows host, disposable PostgreSQL 16; detail in [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md) `M2A-QA-*`): backend default suite **341 passed** (72 opt-in DB skips), Ruff clean; DB suites enabled **28 passed, 0 skipped** plus identity **44 passed**; frontend unit **58 passed**, typecheck/lint clean, production build passed. Genuine defects found by first clean DB apply (migration 0014 role privilege) and first E2E run (services workspace access endpoint) were fixed and re-verified. PR CI remains the mandatory merge gate.
+MVP 2A local evidence on 2026-12-15 (Windows host, disposable PostgreSQL 16; detail in the QA matrix `M2A-QA-*`) records the component-level backend, database, frontend and build checks. This is historical slice evidence; the final integrated MVP 2 gate is PR #8 CI run `49738163338`, which passed Backend, Frontend, Browser E2E and Nginx E2E.
 
 ## Project structure
 
@@ -374,6 +373,9 @@ docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /mi
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0012_oidc_logout_hint.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0013_control_plane_tenant_registry.sql
 docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0014_service_monitoring.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0015_incident_management.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0016_notifications_reporting.sql
+docker compose exec -T db psql -U opspilot -d opspilot -v ON_ERROR_STOP=1 -f /migrations/0017_integrations_automation.sql
 ```
 
 The API must connect with `opspilot_app` and `opspilot_auth_login`, never the migration/admin role. See [database setup](infra/db/README.md).
@@ -450,14 +452,13 @@ No `LICENSE` file has been selected or approved for this repository. Public visi
 
 Use synthetic data only for local demonstrations. Do not put credentials in source control.
 
-## MVP 2C
+## MVP 2 — operational capabilities (merged into `main`)
 
-Notifications (in-app centre, unread badge, preferences, outbox; email only
-when SMTP is configured � not yet verified with a real provider) and
-operational reporting (current-state vs period metrics, validated filters,
-CSV export) are implemented on `feat/mvp2c-notifications-reporting`, stacked
-on MVP 2B. See `docs/product/NOTIFICATIONS-REPORTING.md`.
+MVP 2A–2D are consolidated by [PR #8](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/8), merge `008a952`:
 
-## MVP 2D
+- **2A — Service Registry & Monitoring:** tenant-scoped services, ingestion sources/tokens, idempotent monitoring events and derived health.
+- **2B — Incident Management:** incident lifecycle, monitoring-event association, assignment, investigation, resolution, activity and audit.
+- **2C — Notifications & Operational Reporting:** in-app notifications/preferences, transactional outbox, operational metrics and protected CSV export. Production email delivery is not verified.
+- **2D — Integrations & Automation:** inbound/outbound webhook registry, signed and bounded delivery, retry history, SSRF safeguards and limited auditable automation rules.
 
-Integrations & automation foundations (webhook registry with one-time secrets, secure inbound ingestion, signed outbound delivery with SSRF protection, narrow automation rules) are implemented on feat/mvp2d-integrations-automation, stacked on MVP 2C. See docs/product/INTEGRATIONS-AUTOMATION.md. Outbound integrations require OPSPILOT_INTEGRATION_KEY (Fernet key) in the API environment.
+The outbound outbox is already implemented. Delivery is currently initiated through `process-due`; a continuously running background worker is a follow-on MVP 3/4 requirement, not a missing MVP 2 merge item. See [MVP scope](docs/product/MVP-SCOPE.md), [notifications/reporting](docs/product/NOTIFICATIONS-REPORTING.md) and [integrations/automation](docs/product/INTEGRATIONS-AUTOMATION.md).
