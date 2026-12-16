@@ -202,7 +202,8 @@ def test_retry_exhaustion_dead_letters(engines):
     assert store.attempt_claimed(c1) == "failed"
     row = delivery_row(admin, org, did)
     assert row["attempts"] == 1 and row["last_response_status"] == 500
-    assert row["next_attempt_at"] > row["lease_expires_at"] or row["lease_expires_at"] is None
+    assert row["lease_expires_at"] is None and row["claim_token"] is None
+    assert row["next_attempt_at"] is not None
     with admin.begin() as c:
         c.execute(
             text("UPDATE outbound_deliveries SET next_attempt_at=now() WHERE id=:did"),
