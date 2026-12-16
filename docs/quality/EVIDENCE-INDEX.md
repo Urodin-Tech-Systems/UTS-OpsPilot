@@ -170,8 +170,8 @@ database, and parallel runs race on role/transfer state.
 | Integrated database tests (2) | tests/test_mvp2_integrated_database.py (opt-in RUN_MVP2_INTEGRATED_DATABASE_INTEGRATION=1; CI gate in Backend checks) |
 | Browser journey E2E (E2E-2I-001) | apps/web/e2e/mvp2-integrated.spec.ts (CI Browser E2E) |
 | QA rows | docs/quality/QA-ACCEPTANCE-MATRIX.md section MVP 2 Integrated verification (M2I-QA-01..11) |
-| Local verification (2026-12-16) | ruff clean on new suite; pytest collect: 2 skipped locally (no disposable PostgreSQL in dev environment - not passed); frontend typecheck clean, eslint clean. DB/E2E execution evidence is CI-only. |
-| CI | PR #7 Backend checks (DB suites incl. integrated, no skips allowed) and Browser E2E checks; see PR checks for the current run outcome before merge sequencing. |
+| Local verification (2026-12-16) | ruff clean on new suite; pytest collect: 2 skipped locally (no disposable PostgreSQL in dev environment - not passed); frontend typecheck clean, eslint clean. DB/E2E execution evidence is CI-only (run 49728016295). Local integrated DB tests: 2 skipped (no PostgreSQL) - not passed. |
+| CI | PR #7 Backend checks (DB suites incl. integrated, no skips allowed) and Browser E2E checks; CI run 49728016295 at HEAD 485b5e3: Backend checks pass (1m8s, disposable-PostgreSQL suites incl. integrated tests, no skips), Browser E2E checks pass (4m59s, incl. E2E-2I-001), Frontend checks pass (41s), Nginx E2E checks pass (1m36s). |
 
 G-13/G-14/G-15 and G-16 remain deferred. This section does not claim
 production readiness or production email/outbound delivery verification.

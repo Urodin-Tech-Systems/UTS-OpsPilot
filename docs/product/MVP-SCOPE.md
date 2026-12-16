@@ -287,7 +287,7 @@ preferences, reporting period boundaries, inbound integration mapping,
 automation idempotency, signed outbound delivery with retry, failure
 isolation for disabled integrations, and audit evidence. See
 QA-ACCEPTANCE-MATRIX M2I-QA-01..11. Recommendation recorded there is
-pending the PR #7 CI database and browser suites. G-13/G-14/G-15 and
+completed: PR #7 CI run 49728016295 at HEAD 485b5e3 - Backend, Browser E2E, Frontend and Nginx E2E checks all pass. G-13/G-14/G-15 and
 G-16 remain deferred; production readiness is not claimed. Outbound
 delivery remains process-due API-driven; a background worker is an
 MVP 3/4 requirement.
