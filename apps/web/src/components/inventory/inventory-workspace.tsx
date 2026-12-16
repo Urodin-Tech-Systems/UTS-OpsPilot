@@ -16,6 +16,7 @@ import {
   errorMessage,
   fetchInventoryAccess,
   fetchSession,
+  listNotifications,
   type InventoryAccess,
 } from "@/lib/inventory";
 
@@ -47,6 +48,7 @@ export function InventoryWorkspace({ organisationId }: { organisationId: string 
   const [reloadToken, setReloadToken] = useState(0);
   const [tab, setTab] = useState<Tab>("sites");
   const [siteVersion, setSiteVersion] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const sitesTabRef = useRef<HTMLButtonElement>(null);
   const assetsTabRef = useRef<HTMLButtonElement>(null);
@@ -116,6 +118,22 @@ export function InventoryWorkspace({ organisationId }: { organisationId: string 
     const timer = window.setTimeout(() => setNotice(null), 6000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  // Unread notification indicator (MVP 2C). Best-effort: the badge simply
+  // stays hidden if the endpoint is unavailable.
+  useEffect(() => {
+    if (page.kind !== "ready") return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const result = await listNotifications(organisationId, { unreadOnly: true, limit: 1 }, controller.signal);
+        if (!controller.signal.aborted) setUnreadCount(result.unread_total);
+      } catch {
+        // Badge is optional chrome; ignore failures.
+      }
+    })();
+    return () => controller.abort();
+  }, [organisationId, page.kind]);
 
   // Stable callbacks: panels depend on these in useCallback/useEffect
   // chains, so a new identity on every workspace render (e.g. when a
@@ -270,6 +288,24 @@ export function InventoryWorkspace({ organisationId }: { organisationId: string 
             href={`/organisations/${organisationId}/services`}
           >
             Services
+          </Link>
+          <Link
+            className="secondary-button"
+            href={`/organisations/${organisationId}/incidents`}
+          >
+            Incidents
+          </Link>
+          <Link
+            className="secondary-button"
+            href={`/organisations/${organisationId}/notifications`}
+          >
+            Notifications{unreadCount > 0 ? ` (${unreadCount} unread)` : ""}
+          </Link>
+          <Link
+            className="secondary-button"
+            href={`/organisations/${organisationId}/reports`}
+          >
+            Reports
           </Link>
         </nav>
       </header>

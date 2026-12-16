@@ -248,3 +248,36 @@ The existing tenant RLS tests remain separately opt-in with
   ledger check; `tests/test_services_database.py` passes (see QA matrix
   `M2A-QA-03/04/09` â€” including a fixed 0014 role-permission defect
   found on first clean apply).
+
+## MVP 2B incident schema (2026-12-15)
+
+- `migrations/0015_incident_management.sql` (shared/control database):
+  `incidents`, `incident_events`, `incident_activity` (forced RLS,
+  tenant policies, least-privilege grants, composite FKs to services /
+  monitoring_events / organisation_members, reference sequence,
+  lifecycle/severity check constraints, partial unique index for one
+  active incident per service).
+- `tenant/tenant_schema_0003_incidents.sql` (per-tenant databases):
+  mirror without control-plane objects. Applied by
+  `tenant_provisioning.py` when ledger `tenant_schema_0003` is absent;
+  `verify_tenant` fails closed without it. `migrate_tenant_data` extended
+  with the three tables (FK-safe order, orphan checks, count
+  reconciliation, reference-sequence reset post-migration).
+- Verified on disposable PostgreSQL: `tests/test_incidents_database.py`
+  4 passed (2026-12-15).
+
+## Migrations 0016 / tenant schema 0004 (MVP 2C)
+
+`0016_notifications_reporting.sql` (shared/history) and
+`tenant_schema_0004_notifications.sql` (per-tenant provisioning) create
+`notifications`, `notification_preferences` and `notification_outbox` with
+forced RLS, composite foreign keys, indexes and the
+`(organisation_id, recipient_member_id, dedupe_key)` uniqueness used for
+idempotent notification generation. Provisioning applies 0004 after
+0001–0003 and verifies tables, RLS and orphan checks. Existing tenants
+receive the tables via the normal admin migration fan-out; no in-place
+rewrite of existing data is performed.
+
+## Migrations 0017 / tenant schema 0005 (MVP 2D)
+
+0017_integrations_automation.sql (shared/history) and tenant_schema_0005_integrations.sql (per-tenant provisioning) create integrations, inbound_deliveries, outbound_deliveries, automation_rules and automation_executions with forced RLS, composite tenant foreign keys, indexes and dedupe uniques ((organisation_id, integration_id, dedupe_key) for deliveries, (organisation_id, rule_id, dedupe_key) for executions). The control schema gains control.integration_token_index. 0017 also adds the narrow integration_token_lookup(text) SECURITY DEFINER function for shared-mode tenant location (mirrors monitoring_source_lookup). Provisioning applies 0005 after 0001-0004, verifies the new tables and ledger version, and migrate_tenant_data orphan checks cover creator, integration, service, incident and rule references. Existing tenants receive the tables via the normal admin migration fan-out.

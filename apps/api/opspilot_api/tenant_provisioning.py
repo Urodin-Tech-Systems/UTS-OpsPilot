@@ -25,6 +25,16 @@ TENANT_SCHEMA_PATH = REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema.sql"
 LEDGER_VERSION = "tenant_schema_0001"
 TENANT_SCHEMA_0002_PATH = REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0002_services.sql"
 LEDGER_VERSION_0002 = "tenant_schema_0002"
+TENANT_SCHEMA_0003_PATH = REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0003_incidents.sql"
+LEDGER_VERSION_0003 = "tenant_schema_0003"
+TENANT_SCHEMA_0004_PATH = (
+    REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0004_notifications.sql"
+)
+LEDGER_VERSION_0004 = "tenant_schema_0004"
+TENANT_SCHEMA_0005_PATH = (
+    REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0005_integrations.sql"
+)
+LEDGER_VERSION_0005 = "tenant_schema_0005"
 
 
 class ProvisioningError(RuntimeError):
@@ -186,6 +196,58 @@ def provision_tenant(
                 c.exec_driver_sql("SET ROLE opspilot_migrator")
                 c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
                 c.exec_driver_sql("RESET ROLE")
+            # MVP 2B (tenant_schema_0003): incident management tables.
+            # Same convergence rule as 0002: apply whenever absent.
+            applied_0003 = (
+                has_ledger
+                and c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0003},
+                ).first()
+                is not None
+            )
+            if not applied_0003:
+                upgrade_sql = TENANT_SCHEMA_0003_PATH.read_text(encoding="utf-8")
+                if "__TENANT_ROLE__" not in upgrade_sql:
+                    raise ProvisioningError("tenant_schema_template_invalid")
+                upgrade_sql = upgrade_sql.replace("__TENANT_ROLE__", names.db_role)
+                c.exec_driver_sql("SET ROLE opspilot_migrator")
+                c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
+                c.exec_driver_sql("RESET ROLE")
+            # MVP 2C (tenant_schema_0004): notifications & operational reporting.
+            applied_0004 = (
+                has_ledger
+                and c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0004},
+                ).first()
+                is not None
+            )
+            if not applied_0004:
+                upgrade_sql = TENANT_SCHEMA_0004_PATH.read_text(encoding="utf-8")
+                if "__TENANT_ROLE__" not in upgrade_sql:
+                    raise ProvisioningError("tenant_schema_template_invalid")
+                upgrade_sql = upgrade_sql.replace("__TENANT_ROLE__", names.db_role)
+                c.exec_driver_sql("SET ROLE opspilot_migrator")
+                c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
+                c.exec_driver_sql("RESET ROLE")
+            # MVP 2D (tenant_schema_0005): integrations & automation.
+            applied_0005 = (
+                has_ledger
+                and c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0005},
+                ).first()
+                is not None
+            )
+            if not applied_0005:
+                upgrade_sql = TENANT_SCHEMA_0005_PATH.read_text(encoding="utf-8")
+                if "__TENANT_ROLE__" not in upgrade_sql:
+                    raise ProvisioningError("tenant_schema_template_invalid")
+                upgrade_sql = upgrade_sql.replace("__TENANT_ROLE__", names.db_role)
+                c.exec_driver_sql("SET ROLE opspilot_migrator")
+                c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
+                c.exec_driver_sql("RESET ROLE")
         # Sync membership index from tenant DB
         with eng.connect() as c:
             members = (
@@ -263,6 +325,30 @@ def verify_tenant(*, admin_url: str, organisation_id: UUID, password: str) -> bo
                 c.execute(
                     text("SELECT 1 FROM schema_migrations WHERE version=:v"),
                     {"v": LEDGER_VERSION_0002},
+                ).first()
+                is None
+            ):
+                raise ProvisioningError("tenant_schema_missing")
+            if (
+                c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0003},
+                ).first()
+                is None
+            ):
+                raise ProvisioningError("tenant_schema_missing")
+            if (
+                c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0004},
+                ).first()
+                is None
+            ):
+                raise ProvisioningError("tenant_schema_missing")
+            if (
+                c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0005},
                 ).first()
                 is None
             ):
@@ -457,6 +543,202 @@ TABLES: list[tuple[str, list[str]]] = [
             "received_at",
         ],
     ),
+    # MVP 2B incident management. Order respects composite FKs:
+    # incidents reference services/sites/assets/members/events, then
+    # incident_events and incident_activity reference incidents.
+    (
+        "incidents",
+        [
+            "id",
+            "organisation_id",
+            "reference",
+            "title",
+            "description",
+            "severity",
+            "status",
+            "service_id",
+            "site_id",
+            "asset_id",
+            "source",
+            "triggering_event_id",
+            "creator_member_id",
+            "assignee_member_id",
+            "acknowledged_at",
+            "acknowledged_by_member_id",
+            "resolved_at",
+            "resolved_by_member_id",
+            "resolution_summary",
+            "closed_at",
+            "closed_by_member_id",
+            "created_at",
+            "updated_at",
+        ],
+    ),
+    (
+        "incident_events",
+        [
+            "organisation_id",
+            "incident_id",
+            "event_id",
+            "associated_at",
+        ],
+    ),
+    (
+        "incident_activity",
+        [
+            "id",
+            "organisation_id",
+            "incident_id",
+            "actor_member_id",
+            "action",
+            "note",
+            "from_status",
+            "to_status",
+            "from_severity",
+            "to_severity",
+            "related_event_id",
+            "created_at",
+        ],
+    ),
+    # MVP 2C notifications & operational reporting (tenant 0004).
+    # Order: notifications/preferences/outbox have no inter-table FKs beyond
+    # organisation_members, so they can follow incidents.
+    (
+        "notifications",
+        [
+            "id",
+            "organisation_id",
+            "recipient_member_id",
+            "category",
+            "event_type",
+            "title",
+            "message",
+            "incident_id",
+            "service_id",
+            "dedupe_key",
+            "read_at",
+            "created_at",
+        ],
+    ),
+    (
+        "notification_preferences",
+        [
+            "organisation_id",
+            "member_id",
+            "incidents_enabled",
+            "assignments_enabled",
+            "health_enabled",
+            "updated_at",
+        ],
+    ),
+    (
+        "notification_outbox",
+        [
+            "id",
+            "organisation_id",
+            "notification_id",
+            "channel",
+            "status",
+            "recipient_email",
+            "attempts",
+            "last_error",
+            "created_at",
+            "updated_at",
+        ],
+    ),
+    # MVP 2D integrations & automation (tenant 0005).
+    (
+        "integrations",
+        [
+            "id",
+            "organisation_id",
+            "name",
+            "description",
+            "type",
+            "status",
+            "config",
+            "secret_hash",
+            "secret_hint",
+            "signing_secret_enc",
+            "last_success_at",
+            "last_failure_at",
+            "last_error_code",
+            "created_by_member_id",
+            "created_at",
+            "updated_at",
+        ],
+    ),
+    (
+        "inbound_deliveries",
+        [
+            "id",
+            "organisation_id",
+            "integration_id",
+            "provider_event_id",
+            "dedupe_key",
+            "payload_hash",
+            "status",
+            "service_id",
+            "incident_id",
+            "monitoring_event_id",
+            "error_code",
+            "received_at",
+            "processed_at",
+        ],
+    ),
+    (
+        "outbound_deliveries",
+        [
+            "id",
+            "organisation_id",
+            "integration_id",
+            "event_type",
+            "payload",
+            "dedupe_key",
+            "status",
+            "attempts",
+            "max_attempts",
+            "next_attempt_at",
+            "last_response_status",
+            "last_error",
+            "delivered_at",
+            "created_at",
+            "updated_at",
+        ],
+    ),
+    (
+        "automation_rules",
+        [
+            "id",
+            "organisation_id",
+            "name",
+            "description",
+            "trigger_event_type",
+            "conditions",
+            "action_type",
+            "action_config",
+            "status",
+            "created_by_member_id",
+            "created_at",
+            "updated_at",
+        ],
+    ),
+    (
+        "automation_executions",
+        [
+            "id",
+            "organisation_id",
+            "rule_id",
+            "trigger_event_type",
+            "trigger_ref",
+            "dedupe_key",
+            "status",
+            "detail",
+            "error_code",
+            "incident_id",
+            "executed_at",
+        ],
+    ),
 ]
 
 # service_assets has a composite primary key; every other migrated table
@@ -464,6 +746,8 @@ TABLES: list[tuple[str, list[str]]] = [
 # target.
 CONFLICT_TARGETS: dict[str, str] = {
     "service_assets": "service_id, asset_id",
+    "incident_events": "incident_id, event_id",
+    "notification_preferences": "organisation_id, member_id",
 }
 
 
@@ -494,6 +778,25 @@ def migrate_tenant_data(*, source_url: str, tenant_admin_url: str, organisation_
                 "service_asset_asset_orphans": "SELECT count(*) FROM service_assets x LEFT JOIN assets a ON a.id=x.asset_id WHERE x.organisation_id=:o AND a.id IS NULL",  # noqa: E501
                 "monitoring_source_service_orphans": "SELECT count(*) FROM monitoring_sources s LEFT JOIN services v ON v.id=s.service_id WHERE s.organisation_id=:o AND v.id IS NULL",  # noqa: E501
                 "monitoring_event_source_orphans": "SELECT count(*) FROM monitoring_events e LEFT JOIN monitoring_sources s ON s.id=e.source_id WHERE e.organisation_id=:o AND s.id IS NULL",  # noqa: E501
+                "incident_service_orphans": "SELECT count(*) FROM incidents i LEFT JOIN services s ON s.id=i.service_id WHERE i.organisation_id=:o AND s.id IS NULL",  # noqa: E501
+                "incident_org_orphans": "SELECT count(*) FROM incidents i LEFT JOIN organisations o ON o.id=i.organisation_id WHERE i.organisation_id=:o AND o.id IS NULL",  # noqa: E501
+                "incident_event_incident_orphans": "SELECT count(*) FROM incident_events x LEFT JOIN incidents i ON i.id=x.incident_id WHERE x.organisation_id=:o AND i.id IS NULL",  # noqa: E501
+                "incident_event_event_orphans": "SELECT count(*) FROM incident_events x LEFT JOIN monitoring_events e ON e.id=x.event_id WHERE x.organisation_id=:o AND e.id IS NULL",  # noqa: E501
+                "incident_activity_incident_orphans": "SELECT count(*) FROM incident_activity a LEFT JOIN incidents i ON i.id=a.incident_id WHERE a.organisation_id=:o AND i.id IS NULL",  # noqa: E501
+                "notification_recipient_orphans": "SELECT count(*) FROM notifications n LEFT JOIN organisation_members m ON m.id=n.recipient_member_id AND m.organisation_id=n.organisation_id WHERE n.organisation_id=:o AND m.id IS NULL",  # noqa: E501
+                "notification_incident_orphans": "SELECT count(*) FROM notifications n LEFT JOIN incidents i ON i.id=n.incident_id AND i.organisation_id=n.organisation_id WHERE n.organisation_id=:o AND i.id IS NULL",  # noqa: E501
+                "notification_service_orphans": "SELECT count(*) FROM notifications n LEFT JOIN services s ON s.id=n.service_id AND s.organisation_id=n.organisation_id WHERE n.organisation_id=:o AND s.id IS NULL",  # noqa: E501
+                "notification_outbox_notification_orphans": "SELECT count(*) FROM notification_outbox o LEFT JOIN notifications n ON n.id=o.notification_id AND n.organisation_id=o.notification_id WHERE o.organisation_id=:o AND n.id IS NULL",  # noqa: E501
+                "notification_preference_member_orphans": "SELECT count(*) FROM notification_preferences p LEFT JOIN organisation_members m ON m.id=p.member_id AND m.organisation_id=p.organisation_id WHERE p.organisation_id=:o AND m.id IS NULL",  # noqa: E501
+                "integration_creator_orphans": "SELECT count(*) FROM integrations i LEFT JOIN organisation_members m ON m.id=i.created_by_member_id AND m.organisation_id=i.organisation_id WHERE i.organisation_id=:o AND m.id IS NULL",  # noqa: E501
+                "inbound_integration_orphans": "SELECT count(*) FROM inbound_deliveries d LEFT JOIN integrations i ON i.id=d.integration_id AND i.organisation_id=d.organisation_id WHERE d.organisation_id=:o AND i.id IS NULL",  # noqa: E501
+                "inbound_service_orphans": "SELECT count(*) FROM inbound_deliveries d LEFT JOIN services s ON s.id=d.service_id AND s.organisation_id=d.organisation_id WHERE d.organisation_id=:o AND d.service_id IS NOT NULL AND s.id IS NULL",  # noqa: E501
+                "inbound_incident_orphans": "SELECT count(*) FROM inbound_deliveries d LEFT JOIN incidents i ON i.id=d.incident_id AND i.organisation_id=d.organisation_id WHERE d.organisation_id=:o AND d.incident_id IS NOT NULL AND i.id IS NULL",  # noqa: E501
+                "inbound_event_orphans": "SELECT count(*) FROM inbound_deliveries d LEFT JOIN monitoring_events e ON e.id=d.monitoring_event_id AND e.organisation_id=d.organisation_id WHERE d.organisation_id=:o AND d.monitoring_event_id IS NOT NULL AND e.id IS NULL",  # noqa: E501
+                "outbound_integration_orphans": "SELECT count(*) FROM outbound_deliveries d LEFT JOIN integrations i ON i.id=d.integration_id AND i.organisation_id=d.organisation_id WHERE d.organisation_id=:o AND i.id IS NULL",  # noqa: E501
+                "automation_rule_creator_orphans": "SELECT count(*) FROM automation_rules r LEFT JOIN organisation_members m ON m.id=r.created_by_member_id AND m.organisation_id=r.organisation_id WHERE r.organisation_id=:o AND m.id IS NULL",  # noqa: E501
+                "automation_execution_rule_orphans": "SELECT count(*) FROM automation_executions x LEFT JOIN automation_rules r ON r.id=x.rule_id AND r.organisation_id=x.organisation_id WHERE x.organisation_id=:o AND r.id IS NULL",  # noqa: E501
+                "automation_execution_incident_orphans": "SELECT count(*) FROM automation_executions x LEFT JOIN incidents i ON i.id=x.incident_id AND i.organisation_id=x.organisation_id WHERE x.organisation_id=:o AND x.incident_id IS NOT NULL AND i.id IS NULL",  # noqa: E501
             }
             for name, sql in checks.items():
                 val = c.execute(text(sql), {"o": org}).scalar()
@@ -528,6 +831,16 @@ def migrate_tenant_data(*, source_url: str, tenant_admin_url: str, organisation_
                 sql = f"INSERT INTO {table} ({','.join(cols)}) VALUES ({placeholders}) ON CONFLICT ({conflict}) DO NOTHING"  # noqa: E501
                 if rows:
                     tx.execute(text(sql), rows)
+            # Keep the tenant reference sequence ahead of migrated
+            # references so post-migration creation cannot collide.
+            tx.execute(
+                text(
+                    "SELECT setval('incidents_reference_seq', "
+                    "GREATEST(1, COALESCE((SELECT MAX(CAST(substring(reference from 5) AS bigint)) "
+                    "FROM incidents WHERE organisation_id=:o), 1)))"
+                ),
+                {"o": org},
+            )
         with dst.connect() as c:
             for table, _cols in TABLES:
                 src_n = len(data[table])

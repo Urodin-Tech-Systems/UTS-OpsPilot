@@ -13,6 +13,19 @@ from .auth import router as auth_router
 from .authz import TenantAuthorizationError
 from .config import get_settings
 from .health import router as health_router
+from .incidents import router as incidents_router
+from .incidents_store import (
+    IncidentsConflict,
+    IncidentsNotFound,
+    IncidentsValidationError,
+)
+from .integrations import router as integrations_router
+from .integrations_store import (
+    IntegrationsConfigError,
+    IntegrationsConflict,
+    IntegrationsNotFound,
+    IntegrationsValidationError,
+)
 from .inventory import router as inventory_router
 from .inventory_store import InventoryConflict, InventoryNotFound, InventoryValidationError
 from .logging_config import configure_logging
@@ -23,8 +36,16 @@ from .members_store import (
     MembersNotFound,
     MembersValidationError,
 )
+from .notifications import router as notifications_router
+from .notifications_store import (
+    NotificationsConflict,
+    NotificationsNotFound,
+    NotificationsValidationError,
+)
 from .oidc import OidcConfigurationError, OidcProvider
 from .organisations import router as organisations_router
+from .reports import router as reports_router
+from .reports_store import ReportsValidationError
 from .request_context import request_context_middleware
 from .services import router as services_router
 from .services_store import (
@@ -127,6 +148,42 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.exception_handler(IntegrationsNotFound)
+    async def _integrations_not_found(
+        _request: Request, _exc: IntegrationsNotFound
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "NOT_FOUND"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IntegrationsConflict)
+    async def _integrations_conflict(_request: Request, exc: IntegrationsConflict) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IntegrationsValidationError)
+    async def _integrations_validation(
+        _request: Request, exc: IntegrationsValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IntegrationsConfigError)
+    async def _integrations_config(_request: Request, exc: IntegrationsConfigError) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @application.exception_handler(ServicesNotFound)
     async def _services_not_found(_request: Request, _exc: ServicesNotFound) -> JSONResponse:
         return JSONResponse(
@@ -151,11 +208,75 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.exception_handler(IncidentsNotFound)
+    async def _incidents_not_found(_request: Request, _exc: IncidentsNotFound) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "NOT_FOUND"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IncidentsConflict)
+    async def _incidents_conflict(_request: Request, exc: IncidentsConflict) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(IncidentsValidationError)
+    async def _incidents_validation(
+        _request: Request, exc: IncidentsValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @application.exception_handler(IngestionAuthError)
     async def _ingestion_auth(_request: Request, _exc: IngestionAuthError) -> JSONResponse:
         return JSONResponse(
             status_code=401,
             content={"detail": {"code": "UNAUTHORIZED"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(NotificationsNotFound)
+    async def _notifications_not_found(
+        _request: Request, _exc: NotificationsNotFound
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "NOT_FOUND"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(NotificationsConflict)
+    async def _notifications_conflict(
+        _request: Request, exc: NotificationsConflict
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(NotificationsValidationError)
+    async def _notifications_validation(
+        _request: Request, exc: NotificationsValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @application.exception_handler(ReportsValidationError)
+    async def _reports_validation(_request: Request, exc: ReportsValidationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": {"code": exc.code.upper()}},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -187,6 +308,10 @@ def create_app() -> FastAPI:
     application.include_router(transfers_router, prefix=settings.api_v1_prefix)
     application.include_router(audit_router, prefix=settings.api_v1_prefix)
     application.include_router(services_router, prefix=settings.api_v1_prefix)
+    application.include_router(incidents_router, prefix=settings.api_v1_prefix)
+    application.include_router(notifications_router, prefix=settings.api_v1_prefix)
+    application.include_router(reports_router, prefix=settings.api_v1_prefix)
+    application.include_router(integrations_router, prefix=settings.api_v1_prefix)
 
     application.state.oidc_provider = None
     if settings.oidc_enabled:

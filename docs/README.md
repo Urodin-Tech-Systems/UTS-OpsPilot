@@ -10,6 +10,10 @@ Monitoring Foundation. MVP 1 classification: **demo-ready and internally
 verified; not production-approved.** G-13/G-14/G-15 reviews and G-16
 acceptance remain deferred.
 
+On `feat/mvp2b-incident-management` (stacked on the MVP 2A branch, PR #4):
+MVP 2B Incident Management â€” lifecycle, monitoring-event association,
+investigation activity and audit. Status and evidence: QA matrix `M2B-QA-*`.
+
 ## Documentation rules
 
 1. **One status authority per claim.** A design document does not approve an
@@ -159,3 +163,15 @@ These are open and must not be inferred as complete:
 - No geographic failover/failback, customer-hosted/hybrid packaging or managed
   support capability.
 - No platform control-plane schema, route, permission or test.
+
+## MVP 2C
+
+`docs/product/NOTIFICATIONS-REPORTING.md` — notification triggers,
+preferences, outbox delivery, reporting calculations, permissions and CSV
+export for MVP 2C (branch `feat/mvp2c-notifications-reporting`, stacked on
+MVP 2B / PR #5). Email delivery remains unverified without a configured
+SMTP provider.
+
+## MVP 2D
+
+docs/product/INTEGRATIONS-AUTOMATION.md - integration registry, inbound/outbound webhook foundations, event mapping and narrow automation rules for MVP 2D (branch feat/mvp2d-integrations-automation, stacked on MVP 2C / PR #6). No third-party integrations are claimed.

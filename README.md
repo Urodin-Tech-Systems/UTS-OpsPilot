@@ -8,6 +8,7 @@ UTS OpsPilot is an actively developed engineering project from [Urodin Tech Syst
 
 > **Release status: MVP 1 is demo-ready and internally verified (merged on `main`, PR #3) - not production-approved.**
 > MVP 2A (Service Registry and Monitoring Foundation) is implemented on `feat/mvp2-service-monitoring-core`. Independent G-13/G-14/G-15 reviews and G-16 acceptance remain deferred. See [Phase 1 readiness](docs/release/PHASE-1-MVP-READINESS.md), [MVP 2A design](docs/product/SERVICE-REGISTRY-MONITORING.md) and the [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md).
+> MVP 2B (Incident Management) is implemented on `feat/mvp2b-incident-management`, stacked on the MVP 2A branch (PR #4): incident lifecycle from manual creation or monitoring events, one active incident per service, investigation notes/assignment/resolution, tenant-scoped audit. See the [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md) section `M2B-QA-*`.
 > The identity/session and Inventory Core slices are implemented and CI-verified on `release/0.2a-verification` (PR #1, draft), but this is **not** a production release, security approval or QA acceptance. Independent Security, Database, Backend/API and QA reviews remain open, no production identity provider or hosting is selected, and the Platform Control Plane is deferred. See the [Release 0.2A gate reconciliation](docs/quality/RELEASE-0.2A-GATE-RECONCILIATION.md).
 
 ## Why I built this
@@ -448,3 +449,15 @@ No `LICENSE` file has been selected or approved for this repository. Public visi
 - [Long-range system architecture](docs/architecture/UTS%20OpsPilot%20Official%20System%20Architecture.md)
 
 Use synthetic data only for local demonstrations. Do not put credentials in source control.
+
+## MVP 2C
+
+Notifications (in-app centre, unread badge, preferences, outbox; email only
+when SMTP is configured — not yet verified with a real provider) and
+operational reporting (current-state vs period metrics, validated filters,
+CSV export) are implemented on `feat/mvp2c-notifications-reporting`, stacked
+on MVP 2B. See `docs/product/NOTIFICATIONS-REPORTING.md`.
+
+## MVP 2D
+
+Integrations & automation foundations (webhook registry with one-time secrets, secure inbound ingestion, signed outbound delivery with SSRF protection, narrow automation rules) are implemented on feat/mvp2d-integrations-automation, stacked on MVP 2C. See docs/product/INTEGRATIONS-AUTOMATION.md. Outbound integrations require OPSPILOT_INTEGRATION_KEY (Fernet key) in the API environment.

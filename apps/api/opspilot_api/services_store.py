@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .authz import TenantAuthorizationError, authorize_organisation
 from .db import set_tenant_context
+from .notifications_store import notify, resolve_recipients
 from .request_context import current_request_id
 
 STALE_THRESHOLD = timedelta(minutes=30)
@@ -48,6 +49,275 @@ ENVIRONMENTS = {"production", "staging", "development"}
 CRITICALITIES = {"critical", "high", "medium", "low"}
 EVENT_TYPES = {"alert", "heartbeat", "status_change"}
 SEVERITIES = {"ok", "warning", "critical"}
+
+_EVENT_SEVERITY_TO_INCIDENT = {"warning": "high", "critical": "critical"}
+_INCIDENT_SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+_ACTIVE_INCIDENT_STATUSES = ("open", "acknowledged", "investigating")
+
+
+def _apply_monitoring_incident(
+    session: Session,
+    *,
+    organisation_id: UUID,
+    service_name: str,
+    service_site_id: UUID | None,
+    event: Any,
+) -> None:
+    """MVP 2B: create or associate an incident for a fresh monitoring event.
+
+    warning/critical events create the service's incident or associate
+    with its single active incident (escalating severity only upward);
+    ok events associate as recovery signals only. An incident is never
+    auto-resolved by a healthy event. Runs in the ingestion transaction.
+    Duplicates never reach here (idempotent replay writes nothing).
+    """
+    org = str(organisation_id)
+    service_id = event["service_id"]
+    active = (
+        session.execute(
+            text(
+                "SELECT id, reference, severity FROM incidents "
+                "WHERE organisation_id=:org AND service_id=:sid "
+                "AND status IN ('open','acknowledged','investigating') "
+                "ORDER BY created_at, id LIMIT 1"
+            ),
+            {"org": org, "sid": str(service_id)},
+        )
+        .mappings()
+        .first()
+    )
+    active_assignee = None
+    active_creator = None
+    if active is not None:
+        extra = (
+            session.execute(
+                text(
+                    "SELECT assignee_member_id, creator_member_id FROM incidents "
+                    "WHERE organisation_id=:org AND id=:iid"
+                ),
+                {"org": org, "iid": str(active["id"])},
+            )
+            .mappings()
+            .first()
+        )
+        if extra is not None:
+            active_assignee = extra["assignee_member_id"]
+            active_creator = extra["creator_member_id"]
+    if active is not None:
+        session.execute(
+            text(
+                "INSERT INTO incident_events (organisation_id, incident_id, event_id) "
+                "VALUES (:org,:incident,:event) ON CONFLICT (event_id) DO NOTHING"
+            ),
+            {"org": org, "incident": str(active["id"]), "event": str(event["id"])},
+        )
+        action = (
+            "monitoring_recovery_observed"
+            if event["severity"] == "ok"
+            else "monitoring_event_associated"
+        )
+        session.execute(
+            text(
+                "INSERT INTO incident_activity "
+                "  (organisation_id, incident_id, actor_member_id, action, note, related_event_id) "
+                "VALUES (:org,:incident,NULL,:action,:note,:event)"
+            ),
+            {
+                "org": org,
+                "incident": str(active["id"]),
+                "action": action,
+                "note": "Monitoring event associated with this incident.",
+                "event": str(event["id"]),
+            },
+        )
+        session.execute(
+            text(
+                "INSERT INTO audit_events "
+                "  (organisation_id, actor_member_id, action, entity_type, entity_id, request_id, details) "  # noqa: E501
+                "VALUES (:org,NULL,:action,'incident',:entity,:request,CAST(:details AS jsonb))"
+            ),
+            {
+                "org": org,
+                "action": f"incident.{action}",
+                "entity": str(active["id"]),
+                "request": current_request_id() or uuid4().hex,
+                "details": json.dumps(
+                    {"reference": active["reference"], "event_severity": event["severity"]},
+                    separators=(",", ":"),
+                ),
+            },
+        )
+        mapped = _EVENT_SEVERITY_TO_INCIDENT.get(event["severity"])
+        if mapped and _INCIDENT_SEVERITY_RANK[mapped] > _INCIDENT_SEVERITY_RANK[active["severity"]]:
+            session.execute(
+                text(
+                    "UPDATE incidents SET severity=:sev, updated_at=now() "
+                    "WHERE organisation_id=:org AND id=:iid"
+                ),
+                {"sev": mapped, "org": org, "iid": str(active["id"])},
+            )
+            session.execute(
+                text(
+                    "INSERT INTO incident_activity "
+                    "  (organisation_id, incident_id, actor_member_id, action, note, "
+                    "   from_severity, to_severity, related_event_id) "
+                    "VALUES (:org,:incident,NULL,'severity_changed',"
+                    "'Severity escalated by monitoring event.',:from_sev,:to_sev,:event)"
+                ),
+                {
+                    "org": org,
+                    "incident": str(active["id"]),
+                    "from_sev": active["severity"],
+                    "to_sev": mapped,
+                    "event": str(event["id"]),
+                },
+            )
+            notify(
+                session,
+                organisation_id=organisation_id,
+                recipients=resolve_recipients(
+                    session,
+                    organisation_id=organisation_id,
+                    roles=("owner", "admin"),
+                    member_ids=[active_assignee, active_creator],
+                ),
+                category="incidents",
+                event_type="severity_escalated",
+                title=f"Incident {active['reference']} severity {active['severity']} -> {mapped}",
+                message=f"{service_name}: monitoring severity escalated",
+                incident_id=active["id"],
+                service_id=service_id,
+                dedupe_key=f"incident:{active['id']}:severity:{active['severity']}->{mapped}:{event['id']}",
+            )
+            _emit_ops(
+                session,
+                organisation_id=organisation_id,
+                event_type="incident.severity_changed",
+                payload={
+                    "incident_id": str(active["id"]),
+                    "reference": active["reference"],
+                    "severity": mapped,
+                    "status": "active",
+                    "service_id": str(service_id),
+                },
+                dedupe_ref=f"incident:{active['id']}:severity:{mapped}:{event['id']}",
+            )
+        return
+    if event["severity"] == "ok":
+        return  # No active incident: a healthy event creates nothing.
+    mapped = _EVENT_SEVERITY_TO_INCIDENT[event["severity"]]
+    reference_value = session.execute(
+        text("SELECT nextval('incidents_reference_seq')")
+    ).scalar_one()
+    incident_id = uuid4()
+    session.execute(
+        text(
+            "INSERT INTO incidents (id, organisation_id, reference, title, description, "
+            "severity, status, service_id, site_id, asset_id, source, triggering_event_id) "
+            "VALUES (:id,:org,:ref,:title,:desc,:sev,'open',:sid,:site,:asset,'monitoring',:event)"  # noqa: E501
+        ),
+        {
+            "id": str(incident_id),
+            "org": org,
+            "ref": f"INC-{int(reference_value):06d}",
+            "title": f"{service_name}: {event['severity']} monitoring alert"[:200],
+            "desc": event["message"],
+            "sev": mapped,
+            "sid": str(service_id),
+            "site": str(service_site_id) if service_site_id else None,
+            "asset": str(event["asset_id"]) if event["asset_id"] else None,
+            "event": str(event["id"]),
+        },
+    )
+    session.execute(
+        text(
+            "INSERT INTO incident_events (organisation_id, incident_id, event_id) "
+            "VALUES (:org,:incident,:event) ON CONFLICT (event_id) DO NOTHING"
+        ),
+        {"org": org, "incident": str(incident_id), "event": str(event["id"])},
+    )
+    session.execute(
+        text(
+            "INSERT INTO incident_activity "
+            "  (organisation_id, incident_id, actor_member_id, action, note, "
+            "   to_status, to_severity, related_event_id) "
+            "VALUES (:org,:incident,NULL,'created','Incident created from monitoring event.',"  # noqa: E501
+            "'open',:sev,:event)"
+        ),
+        {"org": org, "incident": str(incident_id), "sev": mapped, "event": str(event["id"])},
+    )
+    session.execute(
+        text(
+            "INSERT INTO audit_events "
+            "  (organisation_id, actor_member_id, action, entity_type, entity_id, request_id, details) "  # noqa: E501
+            "VALUES (:org,NULL,'incident.created','incident',:entity,:request,CAST(:details AS jsonb))"  # noqa: E501
+        ),
+        {
+            "org": org,
+            "entity": str(incident_id),
+            "request": current_request_id() or uuid4().hex,
+            "details": json.dumps(
+                {
+                    "reference": f"INC-{int(reference_value):06d}",
+                    "severity": mapped,
+                    "source": "monitoring",
+                },
+                separators=(",", ":"),
+            ),
+        },
+    )
+    notify(
+        session,
+        organisation_id=organisation_id,
+        recipients=resolve_recipients(
+            session, organisation_id=organisation_id, roles=("owner", "admin")
+        ),
+        category="incidents",
+        event_type="incident_created",
+        title=f"Incident INC-{int(reference_value):06d} created",
+        message=f"{service_name}: {event['message'] or 'monitoring alert'}",
+        incident_id=incident_id,
+        service_id=service_id,
+        dedupe_key=f"incident:{incident_id}:created",
+    )
+    _emit_ops(
+        session,
+        organisation_id=organisation_id,
+        event_type="incident.created",
+        payload={
+            "incident_id": str(incident_id),
+            "reference": f"INC-{int(reference_value):06d}",
+            "severity": mapped,
+            "status": "open",
+            "service_id": str(service_id),
+        },
+        dedupe_ref=f"incident:{incident_id}:created",
+    )
+
+
+def _emit_ops(
+    session: Session,
+    *,
+    organisation_id: UUID,
+    event_type: str,
+    payload: dict[str, Any],
+    dedupe_ref: str,
+) -> None:
+    """MVP 2D: fan out to outbound webhooks/automation (best effort)."""
+    try:
+        from .integrations_store import emit_ops_event
+
+        with session.begin_nested():
+            emit_ops_event(
+                session,
+                organisation_id=organisation_id,
+                event_type=event_type,
+                payload=payload,
+                source="monitoring",
+                dedupe_ref=dedupe_ref,
+            )
+    except Exception:
+        pass
 
 
 class ServicesNotFound(Exception):
@@ -1144,7 +1414,10 @@ class ServicesStore:
                 raise IngestionAuthError("invalid_token")
             service = (
                 session.execute(
-                    text("SELECT status FROM services WHERE organisation_id=:org AND id=:sid"),
+                    text(
+                        "SELECT name, status, primary_site_id, owner_member_id FROM services "
+                        "WHERE organisation_id=:org AND id=:sid"
+                    ),
                     {"org": str(organisation_id), "sid": str(service_id)},
                 )
                 .mappings()
@@ -1161,6 +1434,23 @@ class ServicesStore:
                 ).first()
                 if linked is None:
                     raise ServicesValidationError("invalid_asset")
+            prev_row = (
+                session.execute(
+                    text(
+                        "SELECT severity, occurred_at FROM monitoring_events "
+                        "WHERE organisation_id=:org AND service_id=:sid "
+                        "ORDER BY occurred_at DESC, received_at DESC, id DESC LIMIT 1"
+                    ),
+                    {"org": str(organisation_id), "sid": str(service_id)},
+                )
+                .mappings()
+                .first()
+            )
+            prev_health = derive_health(
+                last_severity=prev_row["severity"] if prev_row else None,
+                last_occurred_at=prev_row["occurred_at"] if prev_row else None,
+                now=now,
+            )
             row = (
                 session.execute(
                     text(
@@ -1206,6 +1496,56 @@ class ServicesStore:
                 ),
                 {"org": str(organisation_id), "src": str(source_id)},
             )
+            if not duplicate:
+                _apply_monitoring_incident(
+                    session,
+                    organisation_id=organisation_id,
+                    service_name=str(service["name"]),
+                    service_site_id=service["primary_site_id"],
+                    event=row,
+                )
+                # MVP 2C: notify only on significant derived-health transitions
+                # (never on stale/unknown churn or routine healthy events).
+                new_health = derive_health(
+                    last_severity=severity, last_occurred_at=occurred, now=now
+                )
+                significant = (
+                    new_health in ("healthy", "degraded", "unavailable")
+                    and prev_health != new_health
+                    and (
+                        prev_health in ("healthy", "degraded", "unavailable")
+                        or new_health in ("degraded", "unavailable")
+                    )
+                )
+                if significant:
+                    notify(
+                        session,
+                        organisation_id=organisation_id,
+                        recipients=resolve_recipients(
+                            session,
+                            organisation_id=organisation_id,
+                            roles=("owner", "admin"),
+                            member_ids=[service["owner_member_id"]],
+                        ),
+                        category="health",
+                        event_type="health_changed",
+                        title=f"Service {service['name']} health {prev_health} -> {new_health}",
+                        message=f"Derived health changed from {prev_health} to {new_health}.",
+                        service_id=service_id,
+                        dedupe_key=f"service:{service_id}:health:{prev_health}->{new_health}:{row['id']}",
+                    )
+                    _emit_ops(
+                        session,
+                        organisation_id=organisation_id,
+                        event_type="service.health_changed",
+                        payload={
+                            "service_id": str(service_id),
+                            "severity": new_health,
+                            "status": new_health,
+                            "previous_health": prev_health,
+                        },
+                        dedupe_ref=f"service:{service_id}:health:{row['id']}",
+                    )
         event = MonitoringEventRecord(
             id=row["id"],
             organisation_id=row["organisation_id"],

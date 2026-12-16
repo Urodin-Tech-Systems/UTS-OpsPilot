@@ -242,3 +242,52 @@ preserved unchanged.
   [SERVICE-REGISTRY-MONITORING.md](SERVICE-REGISTRY-MONITORING.md).
   No incidents workflow, worker, alerting, auto-remediation or AI actions
   are in scope yet.
+
+## Amendment â€” MVP 2B Incident Management (2026-12-15)
+
+Built on the MVP 2A PR #4 head (`a14552d`) on branch
+`feat/mvp2b-incident-management` (separate PR targeting the MVP 2A branch,
+not `main`):
+
+- **MVP 2B â€” Incident Management:** incident lifecycle
+  `open -> acknowledged -> investigating -> resolved -> closed` with
+  reopen (`resolved -> investigating`); manual creation and creation from
+  monitoring events; one active incident per service (repeat
+  warning/critical events associate with the existing incident and only
+  escalate severity upward); `ok` events are recorded as recovery signals
+  but never auto-resolve an incident. Investigation notes, assignment,
+  severity change, resolution summary, activity history and audit events
+  in the same transaction. Permissions: viewer `incidents.read`; member
+  adds `incidents.write`; owner/admin add `incidents.manage`.
+- Schema: migration `0015_incident_management.sql` plus per-tenant
+  `tenant_schema_0003_incidents.sql`, applied by provisioning.
+- No auto-remediation, shell execution, AI actions or clinical data.
+
+## MVP 2C — Notifications & Operational Reporting (implemented, stacked on MVP 2B)
+
+- In-app notification centre: per-recipient notifications for incident creation, acknowledgement, assignment/reassignment, severity escalation, resolution, reopening, closure, and significant service-health transitions. Unread badge/count, mark read / mark all read, user preferences (incidents/assignments/health, default on), deduplication by unique key, outbox delivery rows (`in_app` delivered; `email` only when SMTP configured — email delivery NOT verified, no provider configured).
+- Operational reporting workspace: current-state metrics (services total/monitored, health distribution derived from valid events, active incidents, by severity/status, unassigned) kept distinct from period metrics (created/resolved in `[from,to)`, resolution duration, daily trend, per-service counts). Server-side validated filters (date range max 366 days, service, site, severity, status) and CSV export (1000-row cap, formula-injection sanitisation). See `docs/product/NOTIFICATIONS-REPORTING.md`.
+- Permissions: `notifications.read`/`notifications.write` all roles; `reports.read` all roles; `reports.export` owner/administrator/member (viewer denied).
+
+## MVP 2D - Integrations & Automation Foundations (implemented, stacked on MVP 2C)
+
+- Tenant-scoped integration registry (inbound/outbound webhooks) with one-time secrets, hash/Fernet-protected storage, rotation, enable/disable, health timestamps and audit.
+- Secure inbound ingestion (token + optional HMAC signature, size/content-type/timestamp checks, idempotent dedupe) mapped into existing monitoring/incident services; signed outbound delivery outbox with bounded retries and SSRF protection.
+- Narrow automation rules (trigger + conditions -> create_incident/notify_admins) with idempotent, auditable execution history and loop prevention. No workflow engine, arbitrary code/HTTP, marketplace or third-party integrations.
+- Permissions: integrations.read/integrations.write, automations.read/automations.write (viewer read-only).
+- Schema: migration 0017_integrations_automation.sql plus per-tenant tenant_schema_0005_integrations.sql. See docs/product/INTEGRATIONS-AUTOMATION.md.
+
+## Amendment - MVP 2 Integrated Verification (2026-12-16)
+
+Final integrated verification on the MVP 2D branch (PR #7, stacked on
+PR #6/PR #5/PR #4): a cross-feature lifecycle test exercises service
+registration, monitoring ingestion/health, single-active-incident
+association and escalation, incident lifecycle, notifications and
+preferences, reporting period boundaries, inbound integration mapping,
+automation idempotency, signed outbound delivery with retry, failure
+isolation for disabled integrations, and audit evidence. See
+QA-ACCEPTANCE-MATRIX M2I-QA-01..11. Recommendation recorded there is
+completed: PR #7 CI run 49728016295 at HEAD 485b5e3 - Backend, Browser E2E, Frontend and Nginx E2E checks all pass. G-13/G-14/G-15 and
+G-16 remain deferred; production readiness is not claimed. Outbound
+delivery remains process-due API-driven; a background worker is an
+MVP 3/4 requirement.

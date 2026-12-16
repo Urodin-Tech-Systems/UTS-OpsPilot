@@ -57,7 +57,38 @@ const tenantServicePath = new RegExp(
   `^organisations/${uuid}/services(/access|/${uuid}(/(archive|restore|assets|monitoring-events|ingestion-sources(/${uuid}/(rotate|revoke))?))?)?$`,
   "i",
 );
-const allowedMethods = new Set(["GET", "POST", "PATCH"]);
+// Incident Management (MVP 2B): browser routes only. Manual lifecycle
+// actions and create-from-monitoring-event under the service record path.
+const tenantIncidentPath = new RegExp(
+  `^organisations/${uuid}/incidents(/access|/${uuid}(/(acknowledge|start-investigation|assign|severity|resolve|reopen|close|notes))?)?$`,
+  "i",
+);
+const tenantIncidentFromEventPath = new RegExp(
+  `^organisations/${uuid}/services/${uuid}/monitoring-events/${uuid}/incidents$`,
+  "i",
+);
+// Notifications and operational reporting (MVP 2C): own notifications,
+// preferences, read state, report summary and CSV export only.
+const tenantNotificationPath = new RegExp(
+  `^organisations/${uuid}/notifications(/access|/preferences|/read-all|/${uuid}/read)?$`,
+  "i",
+);
+const tenantReportPath = new RegExp(
+  `^organisations/${uuid}/reports(/access|/summary|/incidents\\.csv)$`,
+  "i",
+);
+// Integrations & automation (MVP 2D): browser management routes only.
+// The token/signature-authenticated inbound ingestion route
+// (/integrations/inbound) is intentionally NOT proxied.
+const tenantIntegrationPath = new RegExp(
+  `^organisations/${uuid}/integrations(/access|/deliveries/(inbound|outbound(/process|/${uuid}/retry)?)|/${uuid}(/(enable|disable|rotate-secret))?)?$`,
+  "i",
+);
+const tenantAutomationPath = new RegExp(
+  `^organisations/${uuid}/automations(/access|/executions|/${uuid}(/(enable|disable|executions))?)?$`,
+  "i",
+);
+const allowedMethods = new Set(["GET", "POST", "PATCH", "PUT"]);
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 
 function resolveRequestId(request: NextRequest): string {
@@ -74,7 +105,13 @@ function isAllowedPath(route: string): boolean {
     tenantMemberAdminPath.test(route) ||
     tenantAssetTransferPath.test(route) ||
     tenantAuditPath.test(route) ||
-    tenantServicePath.test(route)
+    tenantServicePath.test(route) ||
+    tenantIncidentPath.test(route) ||
+    tenantIncidentFromEventPath.test(route) ||
+    tenantNotificationPath.test(route) ||
+    tenantReportPath.test(route)
+    || tenantIntegrationPath.test(route)
+    || tenantAutomationPath.test(route)
   );
 }
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];
@@ -202,3 +239,4 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<NextR
 export const GET = proxy;
 export const POST = proxy;
 export const PATCH = proxy;
+export const PUT = proxy;

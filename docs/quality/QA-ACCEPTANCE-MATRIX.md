@@ -72,3 +72,82 @@ no tablet-viewport project, no load/concurrency run beyond the existing
 tenant-isolation DB suite, ingestion rate limiting limited to body-size
 cap + token binding. CI on the PR is the mandatory gate before merge;
 this branch must not be merged on local evidence alone.
+
+## MVP 2B — Incident Management (2026-12-15)
+
+Base: MVP 2A PR #4 head `a14552d`; branch `feat/mvp2b-incident-management`.
+G-13/G-14/G-15 and G-16 remain **DEFERRED**; production readiness not claimed.
+
+| ID | Criterion | Evidence | Result |
+|---|---|---|---|
+| M2B-QA-01 | Backend default suite | `.venv\Scripts\python.exe -m pytest -q` | **PASS — 354 passed, 76 skipped** (opt-in DB suites run in M2B-QA-03) |
+| M2B-QA-02 | Ruff | `.venv\Scripts\python.exe -m ruff check apps/api` | **PASS — all checks passed** |
+| M2B-QA-03 | Incident DB integration | Disposable `opspilot-mvp2b-db` (127.0.0.1:55446), `RUN_INCIDENTS_DATABASE_INTEGRATION=1`: `pytest tests/test_incidents_database.py -q` | **PASS — 4 passed** |
+| M2B-QA-04 | Frontend unit + TypeScript + ESLint | `npm run test:unit` **72 passed**; `npm run typecheck` clean; `npm run lint` clean | **PASS** |
+| M2B-QA-05 | Lifecycle / RBAC / cross-tenant adversarial | `apps/api/tests/test_incidents.py` + DB suite: invalid transitions rejected, viewer read-only, member write, admin manage-only severity/close, cross-tenant incident/service/event/assignee denied, one active incident per service with severity escalation-only, `ok` never auto-resolves, audit+activity in same transaction | **PASS (unit + DB-tested)** |
+| M2B-QA-06 | Browser E2E incl. `incidents.spec.ts` (E2E-INC-001..005) | `scripts/e2e/run-e2e.ps1` disposable stack, final run 2026-12-15 | **PASS — 58 passed, 8 skipped (demo-stack-gated), 0 failed.** Defects found/fixed during verification: (1) seeded active incident correctly absorbs the INC-005 critical event (single-active-per-service design) — test now resolves the seeded incident via UI first, then proves auto-creation; (2) resolution-draft race: incidents workspace `loadDetail` reset the resolution draft, so a background reload after typing re-disabled Resolve — drafts now cleared only on successful submit (mirrors notes pattern), unit/typecheck re-verified; (3) two strict-mode locator fixes in specs |
+| M2B-QA-07 | Live demo-stack role checks | Demo volumes not touched | **NOT VERIFIED on live demo stack** |
+
+Honest limitations: no live demo verification, no load/concurrency run
+beyond existing suites. CI on the dependent PR is the mandatory gate.
+
+## MVP 2C QA rows
+
+| ID | Check | Evidence |
+| --- | --- | --- |
+| M2C-QA-01 | Notification generation per trigger, dedupe on replay | `apps/api/tests/test_notifications.py`, `tests/test_mvp2c_database.py` |
+| M2C-QA-02 | Preference suppression + defaults | `test_notifications.py`, `test_mvp2c_database.py` |
+| M2C-QA-03 | Mark read / read-all, recipient scoping, cross-tenant denial | `test_notifications.py`, `test_mvp2c_database.py` |
+| M2C-QA-04 | Report current-state vs period calculations, date boundaries | `apps/api/tests/test_reports.py`, `tests/test_mvp2c_database.py` |
+| M2C-QA-05 | CSV export filtering + formula-injection sanitisation, viewer denial | `test_reports.py` |
+| M2C-QA-06 | Email outbox skipped when SMTP unconfigured; not claimed delivered | `test_mvp2c_database.py` |
+| M2C-QA-07 | Frontend notification centre + reports workspace unit tests | `apps/web/src/lib/mvp2c.unit.spec.ts` |
+
+Independent reviews G-13/G-14/G-15 and G-16 acceptance remain deferred. Email delivery is unverified (no real provider).
+
+## MVP 2D QA rows
+
+| ID | Check | Evidence |
+| --- | --- | --- |
+| M2D-QA-01 | Integration CRUD/lifecycle, secret shown once, rotation revokes old secret | `apps/api/tests/test_integrations.py`, `tests/test_mvp2d_database.py` |
+| M2D-QA-02 | Role permissions + cross-tenant denial (registry, rules, deliveries) | `test_integrations.py`, `test_mvp2d_database.py`, `apps/web/e2e/mvp2d.spec.ts` |
+| M2D-QA-03 | Inbound auth/signature, oversized/non-JSON rejection, replay duplicate handling | `test_integrations.py`, `test_mvp2d_database.py` |
+| M2D-QA-04 | Outbound signing, bounded retry, duplicate prevention, delivery history | `test_integrations.py`, `test_mvp2d_database.py` |
+| M2D-QA-05 | SSRF/unsafe URL rejection (loopback/private/mixed DNS/http by default) | `test_integrations.py`, `test_mvp2d_database.py` |
+| M2D-QA-06 | Automation trigger/condition/action, idempotent execution, loop prevention | `test_mvp2d_database.py` |
+| M2D-QA-07 | Event mapping into monitoring/incident/notification via existing services | `test_mvp2d_database.py` |
+| M2D-QA-08 | Frontend workspace + proxy allowlist (inbound ingestion never proxied) | `apps/web/src/lib/mvp2d.unit.spec.ts`, `route.unit.spec.ts`, `e2e/mvp2d.spec.ts` |
+
+Database and browser suites run in CI on disposable PostgreSQL; locally unverified (no PostgreSQL/Docker in the dev environment). No third-party integration or production delivery is claimed.
+
+## MVP 2 Integrated verification rows (2026-12-16)
+
+Base: MVP 2D branch feat/mvp2d-integrations-automation, PR #7 stacked on PR #6 (2C) / #5 (2B) / #4 (2A). No merge performed. G-13/G-14/G-15 independent reviews and G-16 formal acceptance remain DEFERRED. Production readiness is NOT claimed.
+
+| ID | Scenario | Expected outcome | Evidence | Result |
+|---|---|---|---|---|
+| M2I-QA-01 | Service registration, monitoring source, event ingestion and derived health | Warning degrades health, critical escalates, ok restores healthy without resolving the incident | tests/test_mvp2_integrated_database.py::test_mvp2_full_operational_lifecycle; apps/web/e2e/mvp2-integrated.spec.ts (E2E-2I-001) | Pass (CI run 49728016295, Backend checks disposable-PostgreSQL no-skip gate + Browser E2E). Locally 2 skipped (no PostgreSQL) - not counted as passed |
+| M2I-QA-02 | Monitoring idempotency, single active incident, severity escalation-only | Replay is a duplicate with no new incident/severity change; new critical event associates with the same incident and escalates severity | test_mvp2_full_operational_lifecycle | Pass (CI run 49728016295, Backend checks). Locally skipped (no PostgreSQL) - not counted as passed |
+| M2I-QA-03 | Incident lifecycle acknowledge/investigate/assign/resolve/close, invalid transition and viewer/foreign-assignee denial | Valid transitions succeed in order; viewer write and cross-organisation assignee rejected; acknowledge after resolve rejected as conflict | test_mvp2_full_operational_lifecycle; E2E-2I-001 browser lifecycle | Pass (CI run 49728016295, Backend checks). Locally skipped (no PostgreSQL) - not counted as passed |
+| M2I-QA-04 | Notifications generation, recipient scoping, mark-read scoping, preference suppression | Owner audience and assignee notified; cross-recipient mark-read is invisible (404-class); disabled incidents preference suppresses owner notification on resolve while assignee still receives it | test_mvp2_full_operational_lifecycle; E2E-2I-001 notifications page | Pass (CI run 49728016295, Backend checks). Locally skipped (no PostgreSQL) - not counted as passed |
+| M2I-QA-05 | Reporting period boundaries and export | Created/resolved counted in [from,to) window; empty prior window counts zero; export returns the incident reference | test_mvp2_full_operational_lifecycle; E2E-2I-001 reports page | Pass (CI run 49728016295, Backend checks). Locally skipped (no PostgreSQL) - not counted as passed |
+| M2I-QA-06 | Inbound integration authentication, signed mapping into monitoring/incident, replay idempotency | Bad signature rejected; valid signed monitoring.event processed via existing services (monitoring + automation incidents); replay returns duplicate and creates no new incident/execution | tests/test_mvp2_integrated_database.py::test_mvp2_integration_automation_outbound_lifecycle; E2E-2I-001 signed inbound POST + replay | Pass (CI run 49728016295, Backend checks). Locally skipped (no PostgreSQL) - not counted as passed |
+| M2I-QA-07 | Automation permitted actions only, idempotent execution | Critical rule executes exactly once (create_incident); replay and retries create no duplicate incidents or executions | test_mvp2_integration_automation_outbound_lifecycle | Pass (CI run 49728016295, Backend checks). Locally skipped (no PostgreSQL) - not counted as passed |
+| M2I-QA-08 | Outbound delivery signing, failure, manual retry, duplicate prevention; SSRF rejection | 500 marks deliveries failed with signed requests; retry then succeeds; delivered rows never resent; private-network destination URL rejected at configuration | test_mvp2_integration_automation_outbound_lifecycle | Pass (CI run 49728016295, Backend checks). Locally skipped (no PostgreSQL) - not counted as passed |
+| M2I-QA-09 | Disabled integration failure isolation; secret non-exposure; cross-tenant denial | Disabled inbound token rejected while direct monitoring ingestion and ordinary incident listing keep working; secret absent from record/config serialisation; viewer writes and outsider reads denied | test_mvp2_integration_automation_outbound_lifecycle | Pass (CI run 49728016295, Backend checks). Locally skipped (no PostgreSQL) - not counted as passed |
+| M2I-QA-10 | Audit trail across increments | incident.* audit actions recorded for acknowledge/investigate/assign/resolve/close and integration.* management actions | test_mvp2_full_operational_lifecycle; test_mvp2_integration_automation_outbound_lifecycle; E2E-2I-001 audit count check | Pass (CI run 49728016295, Backend checks). Locally skipped (no PostgreSQL) - not counted as passed |
+| M2I-QA-11 | Fresh provisioning / migration fan-out 0014-0017, tenant schemas 0002-0005, forced RLS | Existing migration + provisioning CI steps and tenant-isolation suites pass unchanged | CI Backend checks job (provision roles, apply migrations, verify ledger, DB suites) | Pass (CI run 49728016295, Backend checks job) |
+
+Operational limitation (explicit): outbound delivery is processed through the
+process-due API, not a continuously running background worker. A scheduled
+worker that periodically claims due deliveries, honours bounded backoff and
+records outcomes is required in MVP 3 or MVP 4 before unattended production
+delivery can be claimed. No queue infrastructure was added in this increment.
+
+Defect found and fixed during integrated verification (2026-12-16): the
+incidents access payload filtered permissions to the incidents. prefix, so
+members.read was never surfaced and the incident assignee picker never
+loaded members for owner/admin users. get_incidents_access now includes
+members.read when the role grants it (tenant_store extra_permissions);
+E2E-2I-001 exercises the picker in the browser journey and the integrated
+DB suite asserts owner vs viewer access metadata.

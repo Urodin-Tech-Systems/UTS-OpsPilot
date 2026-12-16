@@ -170,6 +170,25 @@ VALUES (
 )
 ON CONFLICT DO NOTHING;
 
+-- Synthetic seeded incident (MVP 2B) on the seeded service. The
+-- reference sequence is parked high so UI-created incidents during a
+-- run never collide with the seeded INC-000001 reference.
+INSERT INTO incidents (
+    id, organisation_id, reference, title, description, severity, status,
+    service_id, site_id, source, creator_member_id
+)
+VALUES (
+    'a4000000-0000-4000-8000-000000000001',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'INC-000001', 'E2E seeded incident', 'Synthetic seeded incident',
+    'high', 'open',
+    'a3000000-0000-4000-8000-000000000001',
+    'a1000000-0000-4000-8000-000000000001', 'manual',
+    '10000000-0000-4000-8000-000000000001'
+)
+ON CONFLICT DO NOTHING;
+SELECT setval('incidents_reference_seq', 1000);
+
 DELETE FROM auth.web_sessions;
 DELETE FROM auth.oidc_transactions;
 

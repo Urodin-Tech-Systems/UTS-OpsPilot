@@ -15,9 +15,13 @@ from .audit_store import AuditStore
 from .auth_store import AuthStore
 from .config import Settings, get_settings
 from .db import get_auth_session_factory, get_session_factory
+from .incidents_store import IncidentsStore
+from .integrations_store import IntegrationsStore
 from .inventory_store import InventoryStore
 from .members_store import MembersStore
+from .notifications_store import NotificationsStore
 from .oidc import OidcConfigurationError, OidcProvider
+from .reports_store import ReportsStore
 from .security import (
     decode_session_token,
     derive_csrf_token,
@@ -83,6 +87,30 @@ def get_services_store() -> ServicesStore:
     if get_settings().tenant_isolation_mode == "per_tenant_database":
         return ServicesStore(tenant_resolver=get_tenant_resolver())
     return ServicesStore(get_session_factory())
+
+
+def get_incidents_store() -> IncidentsStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return IncidentsStore(tenant_resolver=get_tenant_resolver())
+    return IncidentsStore(get_session_factory())
+
+
+def get_notifications_store() -> NotificationsStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return NotificationsStore(tenant_resolver=get_tenant_resolver())
+    return NotificationsStore(get_session_factory())
+
+
+def get_integrations_store() -> IntegrationsStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return IntegrationsStore(tenant_resolver=get_tenant_resolver())
+    return IntegrationsStore(get_session_factory())
+
+
+def get_reports_store() -> ReportsStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return ReportsStore(tenant_resolver=get_tenant_resolver())
+    return ReportsStore(get_session_factory())
 
 
 def get_oidc_provider(request: Request) -> OidcProvider:
@@ -195,6 +223,8 @@ __all__ = [
     "TenantStoreDep",
     "get_auth_store",
     "get_inventory_store",
+    "get_incidents_store",
+    "get_integrations_store",
     "get_oidc_provider",
     "get_optional_principal",
     "get_services_store",

@@ -129,3 +129,51 @@ database, and parallel runs race on role/transfer state.
 - Status: IMPLEMENTED / locally DB- and unit-tested on
   `feat/mvp2-service-monitoring-core`; pending PR CI. G-13/G-14/G-15 and
   G-16 remain deferred; not production-approved.
+
+## MVP 2B — Incident Management (2026-12-15)
+
+- Schema: migration `0015_incident_management.sql` and per-tenant
+  `tenant_schema_0003_incidents.sql`; provisioning/migration extended.
+- Tests: `apps/api/tests/test_incidents.py`, `tests/test_incidents_database.py`
+  (4 passed on disposable PostgreSQL), `apps/web/e2e/incidents.spec.ts`,
+  `apps/web/src/lib/incidents.unit.spec.ts`. Counts in QA matrix `M2B-QA-*`.
+- Status: IMPLEMENTED / locally unit- and DB-tested on
+  `feat/mvp2b-incident-management` (dependent on PR #4 / MVP 2A branch);
+  pending PR CI. G-13/G-14/G-15/G-16 remain deferred; not production-approved.
+
+## MVP 2C evidence
+
+| Artefact | Location |
+| --- | --- |
+| Product design | `docs/product/NOTIFICATIONS-REPORTING.md` |
+| Migrations | `infra/db/migrations/0016_notifications_reporting.sql`, `infra/db/tenant/tenant_schema_0004_notifications.sql` |
+| Backend tests | `apps/api/tests/test_notifications.py`, `apps/api/tests/test_reports.py` |
+| Database tests | `tests/test_mvp2c_database.py` (opt-in `RUN_MVP2C_DATABASE_INTEGRATION=1`) |
+| Frontend tests | `apps/web/src/lib/mvp2c.unit.spec.ts` |
+
+## MVP 2D evidence
+
+| Artefact | Location |
+| --- | --- |
+| Product design | `docs/product/INTEGRATIONS-AUTOMATION.md` |
+| Migrations | `infra/db/migrations/0017_integrations_automation.sql`, `infra/db/tenant/tenant_schema_0005_integrations.sql` |
+| Backend tests | `apps/api/tests/test_integrations.py` |
+| Database tests | `tests/test_mvp2d_database.py` (opt-in `RUN_MVP2D_DATABASE_INTEGRATION=1`; CI gate) |
+| Frontend tests | `apps/web/src/lib/mvp2d.unit.spec.ts`, proxy `route.unit.spec.ts` MVP 2D block |
+| Browser E2E | `apps/web/e2e/mvp2d.spec.ts` (CI) |
+| Local verification (2026-12-15) | Backend pytest 384 passed (apps/api/tests + project contracts, incl. authz updates), ruff clean; frontend typecheck + lint clean, frontend unit 84 passed. PostgreSQL/Docker unavailable locally, so DB/E2E evidence is CI-only and must not be reported as locally verified. |
+
+## MVP 2 Integrated verification evidence (2026-12-16)
+
+| Artefact | Location |
+| --- | --- |
+| Integrated database tests (2) | tests/test_mvp2_integrated_database.py (opt-in RUN_MVP2_INTEGRATED_DATABASE_INTEGRATION=1; CI gate in Backend checks) |
+| Browser journey E2E (E2E-2I-001) | apps/web/e2e/mvp2-integrated.spec.ts (CI Browser E2E) |
+| QA rows | docs/quality/QA-ACCEPTANCE-MATRIX.md section MVP 2 Integrated verification (M2I-QA-01..11) |
+| Local verification (2026-12-16) | ruff clean on new suite; pytest collect: 2 skipped locally (no disposable PostgreSQL in dev environment - not passed); frontend typecheck clean, eslint clean. DB/E2E execution evidence is CI-only (run 49728016295). Local integrated DB tests: 2 skipped (no PostgreSQL) - not passed. |
+| CI | PR #7 Backend checks (DB suites incl. integrated, no skips allowed) and Browser E2E checks; CI run 49728016295 at HEAD 485b5e3: Backend checks pass (1m8s, disposable-PostgreSQL suites incl. integrated tests, no skips), Browser E2E checks pass (4m59s, incl. E2E-2I-001), Frontend checks pass (41s), Nginx E2E checks pass (1m36s). |
+
+G-13/G-14/G-15 and G-16 remain deferred. This section does not claim
+production readiness or production email/outbound delivery verification.
+Outbound processing remains API-driven via process-due (worker required in
+MVP 3 or MVP 4); see INTEGRATIONS-AUTOMATION.md limitations.

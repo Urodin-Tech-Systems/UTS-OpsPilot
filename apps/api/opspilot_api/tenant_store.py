@@ -163,6 +163,72 @@ class TenantStore:
             prefix="services.",
         )
 
+    def get_incidents_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="incidents.read",
+            prefix="incidents.",
+            extra_permissions=("members.read",),
+        )
+
+    def get_notifications_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="notifications.read",
+            prefix="notifications.",
+        )
+
+    def get_reports_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="reports.read",
+            prefix="reports.",
+        )
+
+    def get_integrations_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="integrations.read",
+            prefix="integrations.",
+        )
+
+    def get_automations_access(
+        self,
+        *,
+        account_id: UUID,
+        organisation_id: UUID,
+    ) -> InventoryAccess:
+        return self._get_access(
+            account_id=account_id,
+            organisation_id=organisation_id,
+            permission="automations.read",
+            prefix="automations.",
+        )
+
     def _get_access(
         self,
         *,
@@ -170,6 +236,7 @@ class TenantStore:
         organisation_id: UUID,
         permission: str,
         prefix: str,
+        extra_permissions: tuple[str, ...] = (),
     ) -> InventoryAccess:
         """Return safe access metadata for the validated tenant only.
 
@@ -213,6 +280,7 @@ class TenantStore:
                     permission
                     for permission in permissions_for_role(context.role)
                     if permission.startswith(prefix)
+                    or permission in extra_permissions
                 )
             ),
         )
