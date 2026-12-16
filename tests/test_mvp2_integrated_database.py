@@ -35,6 +35,7 @@ from opspilot_api.notifications_store import (
 )
 from opspilot_api.reports_store import ReportsStore
 from opspilot_api.services_store import ServicesStore
+from opspilot_api.tenant_store import TenantStore
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
@@ -150,6 +151,21 @@ def test_mvp2_full_operational_lifecycle(engines) -> None:
         {"owner": owner, "admin": admin_user, "member": member, "viewer": viewer},
     )
     other_org, other_members = seed_org(admin, {"owner": outsider})
+
+    # Incidents access metadata must surface members.read for roles that
+    # grant it (owner/admin) so the assignee picker can load, and must
+    # not claim it for roles that do not (member/viewer).
+    access_store = TenantStore(factory)
+    owner_access = access_store.get_incidents_access(
+        account_id=owner, organisation_id=org
+    )
+    assert "incidents.read" in owner_access.permissions
+    assert "members.read" in owner_access.permissions
+    viewer_access = access_store.get_incidents_access(
+        account_id=viewer, organisation_id=org
+    )
+    assert "incidents.read" in viewer_access.permissions
+    assert "members.read" not in viewer_access.permissions
 
     service = make_service(services, owner, org, members)
     assert services.get_service(
@@ -289,8 +305,11 @@ def test_mvp2_full_operational_lifecycle(engines) -> None:
         account_id=owner, organisation_id=org
     ).total
 
+    # Owner resolves (not the assignee): the assignee member is a
+    # recipient of incident_resolved, while the owner/actor is excluded
+    # (and has incidents notifications disabled above).
     resolved = incidents.resolve(
-        account_id=member,
+        account_id=owner,
         organisation_id=org,
         incident_id=incident.id,
         summary="Synthetic checkout failure remediated.",

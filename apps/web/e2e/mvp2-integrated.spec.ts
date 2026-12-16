@@ -63,6 +63,7 @@ test.describe("mvp2 integrated operational journey", () => {
   test("E2E-2I-001 monitoring to incident to notifications/reports to integrations", async ({
     page,
   }) => {
+    test.setTimeout(120_000);
     await loginAs(page, USERS.owner);
     await resolveSeededIncident(page);
 

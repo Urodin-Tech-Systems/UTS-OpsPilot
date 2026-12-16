@@ -143,3 +143,11 @@ process-due API, not a continuously running background worker. A scheduled
 worker that periodically claims due deliveries, honours bounded backoff and
 records outcomes is required in MVP 3 or MVP 4 before unattended production
 delivery can be claimed. No queue infrastructure was added in this increment.
+
+Defect found and fixed during integrated verification (2026-12-16): the
+incidents access payload filtered permissions to the incidents. prefix, so
+members.read was never surfaced and the incident assignee picker never
+loaded members for owner/admin users. get_incidents_access now includes
+members.read when the role grants it (tenant_store extra_permissions);
+E2E-2I-001 exercises the picker in the browser journey and the integrated
+DB suite asserts owner vs viewer access metadata.

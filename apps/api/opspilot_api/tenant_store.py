@@ -174,6 +174,7 @@ class TenantStore:
             organisation_id=organisation_id,
             permission="incidents.read",
             prefix="incidents.",
+            extra_permissions=("members.read",),
         )
 
     def get_notifications_access(
@@ -235,6 +236,7 @@ class TenantStore:
         organisation_id: UUID,
         permission: str,
         prefix: str,
+        extra_permissions: tuple[str, ...] = (),
     ) -> InventoryAccess:
         """Return safe access metadata for the validated tenant only.
 
@@ -278,6 +280,7 @@ class TenantStore:
                     permission
                     for permission in permissions_for_role(context.role)
                     if permission.startswith(prefix)
+                    or permission in extra_permissions
                 )
             ),
         )
