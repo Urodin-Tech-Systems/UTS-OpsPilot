@@ -112,6 +112,7 @@ class OutboundDeliveryResponse(BaseModel):
     last_response_status: int | None
     last_error: str | None
     delivered_at: str | None
+    lease_expires_at: str | None = None
     created_at: str
     updated_at: str
 
@@ -252,6 +253,7 @@ def _outbound_response(record: OutboundDeliveryRecord) -> OutboundDeliveryRespon
         last_response_status=record.last_response_status,
         last_error=record.last_error,
         delivered_at=_ts(record.delivered_at),
+        lease_expires_at=_ts(record.lease_expires_at),
         created_at=str(record.created_at),
         updated_at=str(record.updated_at),
     )

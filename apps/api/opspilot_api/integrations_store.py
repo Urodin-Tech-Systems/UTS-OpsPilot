@@ -33,6 +33,7 @@ import hmac
 import ipaddress
 import json
 import os
+import random
 import secrets
 import socket
 from dataclasses import dataclass
@@ -164,6 +165,55 @@ class OutboundDeliveryRecord:
     delivered_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # MVP 3.1 lease state (0018). claimed_by is internal worker identity
+    # and is never exposed through the API.
+    claimed_by: str | None = None
+    lease_expires_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class ClaimedDelivery:
+    """A delivery atomically claimed by one worker (fencing token held)."""
+
+    organisation_id: UUID
+    delivery_id: UUID
+    integration_id: UUID
+    event_type: str
+    payload: dict[str, Any]
+    attempts: int
+    max_attempts: int
+    claim_token: UUID
+    integration_status: str
+    integration_config: dict[str, Any]
+    signing_secret_enc: str | None
+
+
+def compute_backoff_seconds(attempts: int, *, jitter: float | None = None) -> float:
+    """Bounded exponential backoff: 30s * 2^(attempts-1), capped at 3600s.
+
+    Adds up to 20% jitter by default so fleets of workers do not retry
+    in lockstep; the cap applies after jitter.
+    """
+    base = min(3600.0, 30.0 * (2 ** max(0, attempts - 1)))
+    if jitter is None:
+        jitter = random.uniform(0.0, base * 0.2)
+    return min(3600.0, base + max(0.0, jitter))
+
+
+def classify_http_outcome(status_code: int) -> tuple[bool, str | None, bool]:
+    """Return (delivered, error_code, permanent) for an HTTP status.
+
+    2xx delivers. Redirects and non-retryable 4xx are permanent. 408,
+    425, 429 and 5xx are retryable within the bounded attempt budget.
+    """
+    if 200 <= status_code < 300:
+        return True, None, False
+    error = f"http_{status_code}"
+    if 300 <= status_code < 400:
+        return False, "redirect_rejected", True
+    if status_code in (408, 425, 429) or status_code >= 500:
+        return False, error, False
+    return False, error, True
 
 
 @dataclass(frozen=True)
@@ -375,6 +425,8 @@ def _outbound(row: Any) -> OutboundDeliveryRecord:
         delivered_at=row["delivered_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        claimed_by=row["claimed_by"] if "claimed_by" in row else None,
+        lease_expires_at=row["lease_expires_at"] if "lease_expires_at" in row else None,
     )
 
 
@@ -807,6 +859,19 @@ class IntegrationsStore:
     def _factory_for(self, account_id: UUID, organisation_id: UUID):
         if self._tenant_resolver is not None:
             return self._tenant_resolver.session_factory_for(account_id, organisation_id)
+        assert self._session_factory is not None
+        return self._session_factory
+
+    def _factory_for_organisation(self, organisation_id: UUID):
+        """Worker factory: no account authority (mirror ingestion routing).
+
+        Per-tenant mode resolves via the control plane (active tenants
+        only, identity-verified engines); shared mode uses the legacy
+        factory. Tenant context is still set per transaction (RLS).
+        """
+        resolver = self._tenant_resolver
+        if resolver is not None and not getattr(resolver, "is_shared", True):
+            return resolver.session_factory_for_organisation(organisation_id)
         assert self._session_factory is not None
         return self._session_factory
 
@@ -1301,11 +1366,16 @@ class IntegrationsStore:
                 raise IntegrationsNotFound("delivery_not_found")
             if row["status"] == "delivered":
                 raise IntegrationsConflict("already_delivered")
+            if row["status"] == "processing":
+                lease = row["lease_expires_at"] if "lease_expires_at" in row else None
+                if lease is not None and lease > datetime.now(UTC):
+                    raise IntegrationsConflict("delivery_in_progress")
             session.execute(
                 text(
                     "UPDATE outbound_deliveries SET status='pending', "
-                    "attempts=CASE WHEN status='dead' THEN 0 "
+                    "attempts=CASE WHEN status='dead' OR attempts>=max_attempts THEN 0 "
                     "ELSE attempts END, next_attempt_at=now(), "
+                    "claimed_by=NULL, claim_token=NULL, lease_expires_at=NULL, "
                     "updated_at=now() "
                     "WHERE organisation_id=:org AND id=:did"
                 ),
@@ -1332,85 +1402,246 @@ class IntegrationsStore:
             )
         return _outbound(updated)
 
-    def process_due_deliveries(
-        self, *, account_id: UUID, organisation_id: UUID, limit: int = 20
-    ) -> dict[str, int]:
-        """Attempt due outbound deliveries for one tenant (bounded)."""
-        summary = {"attempted": 0, "delivered": 0, "failed": 0, "dead": 0}
-        with self._factory_for(account_id, organisation_id)() as session, session.begin():
-            context = self._authorize(
-                session, account_id=account_id, organisation_id=organisation_id, permission=WRITE
+    # ------------------------------------------------- worker claim/attempt
+    def claim_due_deliveries(
+        self,
+        *,
+        organisation_id: UUID,
+        worker_id: str,
+        lease_seconds: int = 60,
+        limit: int = 20,
+    ) -> list[ClaimedDelivery]:
+        """Atomically claim due deliveries for one tenant (MVP 3.1).
+
+        A single short transaction dead-letters expired leases whose
+        attempt budget is spent, then claims rows with
+        ``SELECT ... FOR UPDATE SKIP LOCKED`` so concurrent workers
+        never claim the same row. Attempts are incremented at claim
+        time (a crashed final attempt still counts). The claim commits
+        before any network I/O. No account authority is required: in
+        per-tenant mode the control-plane resolver is the authority,
+        exactly as for token ingestion.
+        """
+        org = organisation_id
+        with self._factory_for_organisation(org)() as session, session.begin():
+            set_tenant_context(session, org)
+            session.execute(
+                text(
+                    "UPDATE outbound_deliveries SET status='dead', "
+                    "claimed_by=NULL, claim_token=NULL, lease_expires_at=NULL, "
+                    "last_error='max_attempts_exceeded', updated_at=now() "
+                    "WHERE organisation_id=:org AND status='processing' "
+                    "AND lease_expires_at <= now() AND attempts >= max_attempts"
+                ),
+                {"org": str(org)},
             )
-            org = context.organisation_id
-            due = (
+            claimed = (
                 session.execute(
                     text(
-                        "SELECT d.*, i.status AS istatus, i.config AS iconfig, "
-                        "       i.signing_secret_enc AS ienc "
-                        "FROM outbound_deliveries d JOIN integrations i "
-                        "  ON i.id=d.integration_id "
-                        "  AND i.organisation_id=d.organisation_id "
-                        "WHERE d.organisation_id=:org "
-                        "AND d.status IN ('pending','failed') "
-                        "AND d.next_attempt_at <= now() "
-                        "ORDER BY d.next_attempt_at, d.created_at LIMIT :limit"
+                        "WITH due AS ("
+                        "  SELECT d.id FROM outbound_deliveries d "
+                        "  WHERE d.organisation_id=:org "
+                        "  AND d.attempts < d.max_attempts "
+                        "  AND ((d.status IN ('pending','failed') "
+                        "        AND d.next_attempt_at <= now() "
+                        "        AND (d.lease_expires_at IS NULL "
+                        "             OR d.lease_expires_at <= now())) "
+                        "       OR (d.status='processing' "
+                        "           AND d.lease_expires_at <= now())) "
+                        "  ORDER BY d.next_attempt_at, d.created_at, d.id "
+                        "  LIMIT :limit FOR UPDATE SKIP LOCKED"
+                        ") "
+                        "UPDATE outbound_deliveries d "
+                        "SET status='processing', attempts=d.attempts+1, "
+                        "    claimed_by=:worker, claim_token=gen_random_uuid(), "
+                        "    lease_expires_at=now() + (:lease || ' seconds')::interval, "
+                        "    updated_at=now() "
+                        "FROM due WHERE d.id=due.id AND d.organisation_id=:org "
+                        "RETURNING d.id AS delivery_id, d.integration_id, "
+                        "  d.event_type, d.payload, d.attempts, d.max_attempts, "
+                        "  d.claim_token"
                     ),
-                    {"org": str(org), "limit": limit},
+                    {
+                        "org": str(org),
+                        "worker": worker_id[:128],
+                        "lease": str(max(1, int(lease_seconds))),
+                        "limit": max(1, int(limit)),
+                    },
                 )
                 .mappings()
                 .all()
             )
-            for row in due:
-                summary["attempted"] += 1
-                outcome = self._attempt_delivery(session, org=org, row=row)
-                summary[outcome] += 1
-        return summary
+            results: list[ClaimedDelivery] = []
+            for row in claimed:
+                info = (
+                    session.execute(
+                        text(
+                            "SELECT status, config, signing_secret_enc "
+                            "FROM integrations WHERE organisation_id=:org AND id=:iid"
+                        ),
+                        {"org": str(org), "iid": str(row["integration_id"])},
+                    )
+                    .mappings()
+                    .first()
+                )
+                if info is None:
+                    continue
+                results.append(
+                    ClaimedDelivery(
+                        organisation_id=org,
+                        delivery_id=row["delivery_id"],
+                        integration_id=row["integration_id"],
+                        event_type=row["event_type"],
+                        payload=_load_json(row["payload"]),
+                        attempts=int(row["attempts"]),
+                        max_attempts=int(row["max_attempts"]),
+                        claim_token=row["claim_token"],
+                        integration_status=str(info["status"]),
+                        integration_config=_load_json(info["config"]),
+                        signing_secret_enc=info["signing_secret_enc"],
+                    )
+                )
+        return results
 
-    def _attempt_delivery(self, session: Session, *, org: UUID, row: Any) -> str:
-        delivery_id = row["id"]
-        attempts = int(row["attempts"]) + 1
-        max_attempts = int(row["max_attempts"])
-        if row["istatus"] != "enabled":
+    def finish_claimed(
+        self,
+        claimed: ClaimedDelivery,
+        *,
+        delivered: bool,
+        error: str | None,
+        status_code: int | None,
+        permanent: bool = False,
+    ) -> str:
+        """Finish a claimed delivery; only the fencing-token holder may.
+
+        Returns delivered/failed/dead, or ``lost_lease`` when this
+        worker no longer holds the claim (lease expired and another
+        worker reclaimed it). Losing a lease never overwrites the new
+        owner's state.
+        """
+        attempts = claimed.attempts
+        if delivered:
+            new_status = "delivered"
+        elif permanent or attempts >= claimed.max_attempts:
+            new_status = "dead"
+        else:
+            new_status = "failed"
+        org = claimed.organisation_id
+        with self._factory_for_organisation(org)() as session, session.begin():
+            set_tenant_context(session, org)
+            result = session.execute(
+                text(
+                    "UPDATE outbound_deliveries SET status=:status, "
+                    "claimed_by=NULL, claim_token=NULL, lease_expires_at=NULL, "
+                    "next_attempt_at=now() + (:delay || ' seconds')::interval, "
+                    "last_response_status=:code, last_error=:error, "
+                    "delivered_at=CASE WHEN :status='delivered' THEN now() "
+                    "ELSE delivered_at END, updated_at=now() "
+                    "WHERE organisation_id=:org AND id=:did "
+                    "AND status='processing' AND claim_token=:token"
+                ),
+                {
+                    "status": new_status,
+                    "delay": str(compute_backoff_seconds(attempts)),
+                    "code": status_code,
+                    "error": (error or "")[:200] or None,
+                    "org": str(org),
+                    "did": str(claimed.delivery_id),
+                    "token": str(claimed.claim_token),
+                },
+            )
+            if int(result.rowcount or 0) == 0:
+                return "lost_lease"
             session.execute(
                 text(
-                    "UPDATE outbound_deliveries "
-                    "SET next_attempt_at=now() + interval '5 minutes', "
-                    "updated_at=now() "
-                    "WHERE organisation_id=:org AND id=:did"
+                    "UPDATE integrations SET "
+                    "last_success_at=CASE WHEN :ok THEN now() "
+                    "ELSE last_success_at END, "
+                    "last_failure_at=CASE WHEN :ok THEN last_failure_at "
+                    "ELSE now() END, "
+                    "last_error_code=CASE WHEN :ok THEN NULL ELSE :error END, "
+                    "updated_at=now() WHERE organisation_id=:org AND id=:iid"
                 ),
-                {"org": str(org), "did": str(delivery_id)},
+                {
+                    "ok": delivered,
+                    "error": (error or "")[:64] or None,
+                    "org": str(org),
+                    "iid": str(claimed.integration_id),
+                },
             )
+        return new_status if new_status in ("delivered", "dead") else "failed"
+
+    def release_claimed(self, claimed: ClaimedDelivery, *, defer_seconds: int = 0) -> bool:
+        """Release a claim without attempting delivery (not counted).
+
+        Used for disabled integrations and graceful shutdown before an
+        attempt starts: the claim-time increment is rolled back.
+        Returns False when the lease was lost meanwhile.
+        """
+        org = claimed.organisation_id
+        with self._factory_for_organisation(org)() as session, session.begin():
+            set_tenant_context(session, org)
+            result = session.execute(
+                text(
+                    "UPDATE outbound_deliveries "
+                    "SET status=CASE WHEN attempts<=1 THEN 'pending' "
+                    "  ELSE 'failed' END, "
+                    "attempts=GREATEST(attempts-1,0), "
+                    "claimed_by=NULL, claim_token=NULL, lease_expires_at=NULL, "
+                    "next_attempt_at=now() + (:delay || ' seconds')::interval, "
+                    "updated_at=now() "
+                    "WHERE organisation_id=:org AND id=:did "
+                    "AND status='processing' AND claim_token=:token"
+                ),
+                {
+                    "delay": str(max(0, int(defer_seconds))),
+                    "org": str(org),
+                    "did": str(claimed.delivery_id),
+                    "token": str(claimed.claim_token),
+                },
+            )
+            return int(result.rowcount or 0) == 1
+
+    def attempt_claimed(self, claimed: ClaimedDelivery) -> str:
+        """Deliver one claimed row outside any DB transaction, then finish.
+
+        Preserves MVP 2D behaviour: SSRF re-validation at delivery
+        time, Fernet signing secret, signed body, no redirect
+        following in the default transport. Exceptions from the
+        transport (DNS, connect, TLS, timeout) are recorded as
+        ``transport_error`` without leaking exception text, URLs or
+        payloads into logs or last_error.
+        """
+        if claimed.integration_status != "enabled":
+            self.release_claimed(claimed, defer_seconds=300)
             return "failed"
         try:
             url = validate_outbound_url(
-                _load_json(row["iconfig"]).get("url", ""), allow_insecure=_allow_insecure()
+                claimed.integration_config.get("url", ""), allow_insecure=_allow_insecure()
             )
         except IntegrationsValidationError:
-            return self._finish_attempt(
-                session,
-                org=org,
-                delivery_id=delivery_id,
-                attempts=max_attempts,
-                max_attempts=max_attempts,
+            return self.finish_claimed(
+                claimed,
+                delivered=False,
                 error="unsafe_destination",
                 status_code=None,
-                delivered=False,
-                force_dead=True,
+                permanent=True,
             )
         error: str | None = None
         status_code: int | None = None
         delivered = False
+        permanent = False
         secret: str | None = None
         try:
-            secret = _decrypt_secret(str(row["ienc"]))
+            secret = _decrypt_secret(str(claimed.signing_secret_enc))
         except IntegrationsConfigError:
             error = "signing_key_unavailable"
         if secret is not None:
             body = json.dumps(
                 {
-                    "delivery_id": str(delivery_id),
-                    "event_type": row["event_type"],
-                    "payload": _load_json(row["payload"]),
+                    "delivery_id": str(claimed.delivery_id),
+                    "event_type": claimed.event_type,
+                    "payload": claimed.payload,
                 },
                 separators=(",", ":"),
                 default=str,
@@ -1418,8 +1649,8 @@ class IntegrationsStore:
             timestamp = str(int(datetime.now(UTC).timestamp()))
             headers = {
                 "Content-Type": "application/json",
-                "X-OpsPilot-Delivery-Id": str(delivery_id),
-                "X-OpsPilot-Event-Type": row["event_type"],
+                "X-OpsPilot-Delivery-Id": str(claimed.delivery_id),
+                "X-OpsPilot-Event-Type": claimed.event_type,
                 "X-OpsPilot-Timestamp": timestamp,
                 "X-OpsPilot-Signature": sign_outbound(secret, timestamp, body),
             }
@@ -1428,84 +1659,39 @@ class IntegrationsStore:
             except Exception:
                 error = "transport_error"
             else:
-                if 200 <= status_code < 300:
-                    delivered = True
-                elif 300 <= status_code < 400:
-                    error = "redirect_rejected"
-                else:
-                    error = f"http_{status_code}"
-        return self._finish_attempt(
-            session,
-            org=org,
-            delivery_id=delivery_id,
-            attempts=attempts,
-            max_attempts=max_attempts,
+                delivered, error, permanent = classify_http_outcome(status_code)
+        return self.finish_claimed(
+            claimed,
+            delivered=delivered,
             error=error,
             status_code=status_code,
-            delivered=delivered,
+            permanent=permanent,
         )
 
-    def _finish_attempt(
-        self,
-        session: Session,
-        *,
-        org: UUID,
-        delivery_id: UUID,
-        attempts: int,
-        max_attempts: int,
-        error: str | None,
-        status_code: int | None,
-        delivered: bool,
-        force_dead: bool = False,
-    ) -> str:
-        if delivered:
-            new_status = "delivered"
-        elif force_dead or attempts >= max_attempts:
-            new_status = "dead"
-        else:
-            new_status = "failed"
-        delay = min(3600, 30 * (2 ** max(0, attempts - 1)))
-        session.execute(
-            text(
-                "UPDATE outbound_deliveries SET status=:status, "
-                "attempts=:attempts, "
-                "next_attempt_at=now() "
-                "  + (:delay || ' seconds')::interval, "
-                "last_response_status=:code, last_error=:error, "
-                "delivered_at=CASE WHEN :status='delivered' THEN now() "
-                "ELSE delivered_at END, updated_at=now() "
-                "WHERE organisation_id=:org AND id=:did"
-            ),
-            {
-                "status": new_status,
-                "attempts": attempts,
-                "delay": str(delay),
-                "code": status_code,
-                "error": (error or "")[:200] or None,
-                "org": str(org),
-                "did": str(delivery_id),
-            },
+    def process_due_deliveries(
+        self, *, account_id: UUID, organisation_id: UUID, limit: int = 20
+    ) -> dict[str, int]:
+        """Attempt due outbound deliveries for one tenant (bounded).
+
+        Authorizes as before, then uses the same atomic claim path as
+        the background worker so the manual action and the worker
+        cannot double-deliver.
+        """
+        with self._factory_for(account_id, organisation_id)() as session, session.begin():
+            context = self._authorize(
+                session, account_id=account_id, organisation_id=organisation_id, permission=WRITE
+            )
+            org = context.organisation_id
+        summary = {"attempted": 0, "delivered": 0, "failed": 0, "dead": 0}
+        claimed_rows = self.claim_due_deliveries(
+            organisation_id=org, worker_id="api-process", limit=limit
         )
-        session.execute(
-            text(
-                "UPDATE integrations SET "
-                "last_success_at=CASE WHEN :ok THEN now() "
-                "ELSE last_success_at END, "
-                "last_failure_at=CASE WHEN :ok THEN last_failure_at "
-                "ELSE now() END, "
-                "last_error_code=CASE WHEN :ok THEN NULL ELSE :error END, "
-                "updated_at=now() WHERE organisation_id=:org AND id="
-                "(SELECT integration_id FROM outbound_deliveries "
-                " WHERE organisation_id=:org AND id=:did)"
-            ),
-            {
-                "ok": delivered,
-                "error": (error or "")[:64] or None,
-                "org": str(org),
-                "did": str(delivery_id),
-            },
-        )
-        return new_status if new_status in ("delivered", "dead") else "failed"
+        summary["attempted"] = len(claimed_rows)
+        for claimed in claimed_rows:
+            outcome = self.attempt_claimed(claimed)
+            if outcome in summary:
+                summary[outcome] += 1
+        return summary
 
     # ------------------------------------------------------ inbound ingest
     def ingest_inbound(

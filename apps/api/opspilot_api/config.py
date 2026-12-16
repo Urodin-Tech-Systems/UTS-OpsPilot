@@ -111,6 +111,15 @@ class Settings(BaseSettings):
     # semantics; SSRF IP checks still apply). Default false.
     opspilot_allow_insecure_webhook_urls: bool = False
 
+    # MVP 3.1 background worker. Bounded, validated at startup; the worker
+    # process shares these settings and never accepts them from requests.
+    worker_poll_interval_seconds: float = Field(default=5.0, ge=0.5, le=3600.0)
+    worker_batch_size: int = Field(default=20, ge=1, le=200)
+    worker_concurrency: int = Field(default=4, ge=1, le=32)
+    worker_lease_seconds: int = Field(default=60, ge=10, le=3600)
+    worker_shutdown_timeout_seconds: float = Field(default=30.0, ge=1.0, le=600.0)
+    worker_health_file: str | None = None
+
     @model_validator(mode="after")
     def validate_auth_configuration(self) -> "Settings":
         """Reject partial or unsafe OIDC/cookie configuration; allow auth to stay disabled."""

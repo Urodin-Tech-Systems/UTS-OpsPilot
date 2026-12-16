@@ -96,6 +96,46 @@ services:
       keycloak:
         condition: service_started
 
+  # MVP 3.1 background worker: independent delivery processor. Same image
+  # and credentials as the API; per-tenant mode additionally needs
+  # CONTROL_DATABASE_URL plus the TENANT_DB_<suffix>_PASSWORD variables
+  # supplied through the host environment/secrets file (never committed).
+  worker:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    profiles: ["demo"]
+    restart: unless-stopped
+    command: ["python", "-m", "opspilot_api.worker"]
+    stop_grace_period: 40s
+    environment:
+      APP_NAME: ${APP_NAME:-UTS OpsPilot}
+      APP_ENV: ${APP_ENV:-development}
+      APP_DEBUG: "false"
+      LOG_LEVEL: INFO
+      TENANT_ISOLATION_MODE: ${TENANT_ISOLATION_MODE:-shared}
+      DATABASE_URL: postgresql+psycopg://opspilot_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env.demo}@db:5432/${POSTGRES_DB:-opspilot}
+      CONTROL_DATABASE_URL: postgresql+psycopg://opspilot_control_login:${CONTROL_DB_PASSWORD:-}@db:5432/${POSTGRES_DB:-opspilot}
+      TENANT_DB_HOST: db
+      TENANT_DB_PORT: "5432"
+      OPSPILOT_INTEGRATION_KEY: ${OPSPILOT_INTEGRATION_KEY:-}
+      OPSPILOT_ALLOW_INSECURE_WEBHOOK_URLS: ${OPSPILOT_ALLOW_INSECURE_WEBHOOK_URLS:-false}
+      WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:-5}
+      WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-20}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-60}
+      WORKER_SHUTDOWN_TIMEOUT_SECONDS: ${WORKER_SHUTDOWN_TIMEOUT_SECONDS:-30}
+      WORKER_HEALTH_FILE: /tmp/opspilot-worker-health.json
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,time,os; p='/tmp/opspilot-worker-health.json'; d=json.load(open(p)); age=time.time()-os.path.getmtime(p); raise SystemExit(0 if d.get('healthy') and age < 120 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
   web:
     build:
       context: ./apps/web

@@ -35,6 +35,10 @@ TENANT_SCHEMA_0005_PATH = (
     REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0005_integrations.sql"
 )
 LEDGER_VERSION_0005 = "tenant_schema_0005"
+TENANT_SCHEMA_0006_PATH = (
+    REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0006_worker_leases.sql"
+)
+LEDGER_VERSION_0006 = "tenant_schema_0006"
 
 
 class ProvisioningError(RuntimeError):
@@ -248,6 +252,23 @@ def provision_tenant(
                 c.exec_driver_sql("SET ROLE opspilot_migrator")
                 c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
                 c.exec_driver_sql("RESET ROLE")
+            # MVP 3.1 (tenant_schema_0006): outbound delivery leases.
+            applied_0006 = (
+                has_ledger
+                and c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0006},
+                ).first()
+                is not None
+            )
+            if not applied_0006:
+                upgrade_sql = TENANT_SCHEMA_0006_PATH.read_text(encoding="utf-8")
+                if "__TENANT_ROLE__" not in upgrade_sql:
+                    raise ProvisioningError("tenant_schema_template_invalid")
+                upgrade_sql = upgrade_sql.replace("__TENANT_ROLE__", names.db_role)
+                c.exec_driver_sql("SET ROLE opspilot_migrator")
+                c.exec_driver_sql(upgrade_sql.replace("%", "%%"))
+                c.exec_driver_sql("RESET ROLE")
         # Sync membership index from tenant DB
         with eng.connect() as c:
             members = (
@@ -349,6 +370,14 @@ def verify_tenant(*, admin_url: str, organisation_id: UUID, password: str) -> bo
                 c.execute(
                     text("SELECT 1 FROM schema_migrations WHERE version=:v"),
                     {"v": LEDGER_VERSION_0005},
+                ).first()
+                is None
+            ):
+                raise ProvisioningError("tenant_schema_missing")
+            if (
+                c.execute(
+                    text("SELECT 1 FROM schema_migrations WHERE version=:v"),
+                    {"v": LEDGER_VERSION_0006},
                 ).first()
                 is None
             ):
