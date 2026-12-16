@@ -195,4 +195,3 @@ GRANT SELECT, INSERT, UPDATE ON email_providers, email_templates, email_routing_
 INSERT INTO schema_migrations (version) VALUES ('tenant_schema_0007');
 
 COMMIT;
-

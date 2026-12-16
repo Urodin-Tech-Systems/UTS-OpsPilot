@@ -196,4 +196,3 @@ GRANT SELECT, INSERT, UPDATE ON email_providers, email_templates, email_routing_
 INSERT INTO schema_migrations (version) VALUES ('0019_email_providers_templates');
 
 COMMIT;
-

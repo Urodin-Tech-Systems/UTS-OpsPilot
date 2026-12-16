@@ -137,4 +137,3 @@ GRANT SELECT, INSERT, UPDATE ON worker_jobs, scheduled_reports, scheduled_report
 INSERT INTO schema_migrations (version) VALUES ('0020_scheduled_reports_worker_jobs');
 
 COMMIT;
-

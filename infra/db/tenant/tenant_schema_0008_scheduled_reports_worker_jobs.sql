@@ -138,4 +138,3 @@ GRANT SELECT, INSERT, UPDATE ON worker_jobs, scheduled_reports, scheduled_report
 INSERT INTO schema_migrations (version) VALUES ('tenant_schema_0008');
 
 COMMIT;
-
