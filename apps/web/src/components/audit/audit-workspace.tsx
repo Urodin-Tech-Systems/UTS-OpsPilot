@@ -256,6 +256,7 @@ export function AuditWorkspace({ organisationId }: { organisationId: string }) {
         <nav className="organisation-nav" aria-label="Organisation sections">
           <Link className="secondary-button" href={`/organisations/${organisationId}/inventory`}>Inventory</Link>
           <Link className="secondary-button" href={`/organisations/${organisationId}/members`}>Members</Link>
+          <Link className="secondary-button" href={`/organisations/${organisationId}/onboarding`}>Onboarding</Link>
         </nav>
       </header>
 

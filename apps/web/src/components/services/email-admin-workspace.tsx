@@ -529,6 +529,9 @@ export function EmailAdminWorkspace({ organisationId }: { organisationId: string
           <Link className="secondary-button" href={`/organisations/${organisationId}/integrations`}>
             Integrations
           </Link>
+          <Link className="secondary-button" href={`/organisations/${organisationId}/onboarding`}>
+            Onboarding
+          </Link>
         </nav>
       </header>
 

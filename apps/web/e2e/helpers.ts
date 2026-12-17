@@ -114,6 +114,8 @@ export function resetDatabase(): void {
      WHERE id = '${ACCOUNTS.disabled}';
     UPDATE auth.web_sessions SET revoked_at = now() WHERE revoked_at IS NULL;
     DELETE FROM auth.oidc_transactions;
+    DELETE FROM organisation_onboarding
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
 
     -- Service/monitoring rows first: their composite FKs (RESTRICT) would
     -- otherwise block the asset/site cleanup below.

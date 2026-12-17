@@ -319,6 +319,12 @@ export function InventoryWorkspace({ organisationId }: { organisationId: string 
           >
             Email
           </Link>
+          <Link
+            className="secondary-button"
+            href={`/organisations/${organisationId}/onboarding`}
+          >
+            Onboarding
+          </Link>
         </nav>
       </header>
 

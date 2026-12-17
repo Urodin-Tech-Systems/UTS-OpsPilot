@@ -428,6 +428,10 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
             Operational problems for {page.access.name}, from monitoring events or manual reports.
           </p>
         </div>
+        <nav className="organisation-nav" aria-label="Organisation sections">
+          <Link className="secondary-button" href={`/organisations/${organisationId}/services`}>Services</Link>
+          <Link className="secondary-button" href={`/organisations/${organisationId}/onboarding`}>Onboarding</Link>
+        </nav>
         {canWrite ? (
           <button type="button" className="primary-button" onClick={() => { setFormError(""); setShowForm((v) => !v); }}>
             New incident

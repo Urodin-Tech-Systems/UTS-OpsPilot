@@ -269,6 +269,12 @@ export function MembersWorkspace({
           >
             Audit trail
           </Link>
+          <Link
+            className="secondary-button"
+            href={`/organisations/${organisationId}/onboarding`}
+          >
+            Onboarding
+          </Link>
         </nav>
       </header>
 

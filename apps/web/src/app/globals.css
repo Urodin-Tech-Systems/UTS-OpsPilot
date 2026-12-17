@@ -58,6 +58,8 @@
 .inventory-record-actions .secondary-button{margin-top:0;min-height:38px}
 .inventory-badge{display:inline-flex;align-items:center;border-radius:999px;padding:3px 9px;font-size:10px;font-weight:700;letter-spacing:.4px;text-transform:uppercase}
 .inventory-badge-active{background:#e7f4ed;color:#16624c}
+.inventory-badge-warning{background:#fdf3dc;color:#7d5a12}
+.inventory-badge-error{background:#feeaea;color:#9c3427}
 .inventory-badge-maintenance{background:#fdf3dc;color:#7d5a12}
 .inventory-badge-archived{background:#eef0ef;color:#5f6a65}
 .inventory-badge-invited{background:#e8effc;color:#1d4b96}
@@ -111,3 +113,37 @@
 .inventory-text-link:hover{text-decoration:underline}
 .inventory-page :is(button,a,input,select,textarea):focus-visible{outline:2px solid #25694f;outline-offset:2px}
 @media(max-width:760px){.inventory-page{padding:24px 16px 48px}.inventory-panel{padding:18px}.inventory-form-grid{grid-template-columns:1fr}.inventory-record{flex-direction:column}.inventory-record-actions{justify-content:flex-start;width:100%}.inventory-panel-header{flex-direction:column}.inventory-panel-header .primary-button{width:100%}.inventory-field-inline{grid-template-columns:1fr}.inventory-pagination{align-items:flex-start}.inventory-gate{padding:26px 20px}.transfer-initiate-form{grid-template-columns:1fr}.transfers-panel-body .inventory-list .inventory-record{flex-direction:column}}
+/* Onboarding (MVP 3.5) */
+.onboarding-status-card{display:grid;gap:16px}
+.onboarding-state{display:grid;gap:8px}
+.onboarding-state-badge{display:inline-flex;align-items:center;border-radius:999px;padding:4px 12px;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;max-width:fit-content}
+.onboarding-state-badge.inventory-badge-active{background:#e7f4ed;color:#16624c}
+.onboarding-state-badge.inventory-badge-warning{background:#fdf3dc;color:#7d5a12}
+.onboarding-state-badge.inventory-badge-error{background:#feeaea;color:#9c3427}
+.onboarding-state-badge.inventory-badge-archived{background:#eef0ef;color:#5f6a65}
+.onboarding-state-badge.inventory-badge-invited{background:#e8effc;color:#1d4b96}
+.onboarding-state-description{margin:0;color:#5f6e67;font-size:13px;line-height:1.5}
+.onboarding-progress{display:grid;gap:8px;padding:14px;border:1px solid #edf2ef;border-radius:9px;background:#fbfdfc}
+.onboarding-progress-row{display:flex;justify-content:space-between;align-items:center;gap:16px;font-size:13px}
+.onboarding-progress-row span{color:#5f6e67}
+.onboarding-progress-row strong{color:#2c4238}
+.onboarding-completion{margin-top:8px;padding:12px;border:1px solid #e7eeea;border-radius:8px;background:#fafdfb}
+.onboarding-completion p{margin:0;color:#33433c;font-size:13px;line-height:1.5}
+.onboarding-completion strong{color:#1d2c2a}
+.onboarding-stale-indicator{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:#fdf3dc;color:#7d5a12;font-size:11px;font-weight:600}
+.onboarding-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.onboarding-hint{margin:0;color:#5f6e67;font-size:13px;line-height:1.5}
+.onboarding-hint .link-button{background:none;border:0;color:#16624c;font:inherit;text-decoration:underline;cursor:pointer}
+.onboarding-hint .link-button:hover{color:#105f52}
+.onboarding-hint .link-button:disabled{opacity:.6;cursor:not-allowed}
+.onboarding-steps-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.onboarding-step-item{padding:16px;border:1px solid #e7eeea;border-radius:10px;background:#fff}
+.onboarding-step-content{display:grid;gap:8px}
+.onboarding-step-header{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.onboarding-step-header h3{margin:0;font-size:16px;font-weight:600}
+.onboarding-step-description{margin:0;color:#5f6e67;font-size:13px;line-height:1.5}
+.onboarding-step-detail{margin:0;color:#33433c;font-size:12px}
+.onboarding-step-blocked{margin:0;color:#9c3427;font-size:12px;font-weight:600}
+.onboarding-step-action{display:inline-flex;align-items:center;gap:6px;margin-top:4px;color:#16624c;font-size:12px;font-weight:600;text-decoration:none}
+.onboarding-step-action:hover{text-decoration:underline}
+@media(max-width:760px){.onboarding-step-header{align-items:flex-start}.onboarding-stale-indicator{margin-left:0;margin-top:4px}.onboarding-actions .primary-button,.onboarding-actions .secondary-button{width:100%;margin-top:0}}

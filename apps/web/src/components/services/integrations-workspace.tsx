@@ -387,6 +387,9 @@ export function IntegrationsWorkspace({ organisationId }: { organisationId: stri
           <Link className="secondary-button" href={`/organisations/${organisationId}/notifications`}>
             Notifications
           </Link>
+          <Link className="secondary-button" href={`/organisations/${organisationId}/onboarding`}>
+            Onboarding
+          </Link>
         </nav>
       </header>
       {notice ? <p role="status">{notice}</p> : null}

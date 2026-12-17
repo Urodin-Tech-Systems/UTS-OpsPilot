@@ -475,6 +475,7 @@ export function ServicesWorkspace({ organisationId }: { organisationId: string }
           <Link className="secondary-button" href={`/organisations/${organisationId}/inventory`}>Inventory</Link>
           <Link className="secondary-button" href={`/organisations/${organisationId}/members`}>Members</Link>
           <Link className="secondary-button" href={`/organisations/${organisationId}/audit`}>Audit trail</Link>
+          <Link className="secondary-button" href={`/organisations/${organisationId}/onboarding`}>Onboarding</Link>
         </nav>
       </header>
 

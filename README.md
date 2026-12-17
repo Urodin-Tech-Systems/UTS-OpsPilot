@@ -60,6 +60,7 @@ The product direction is a multi-tenant platform for managing infrastructure and
 | Audit viewer, dashboard and CSV export (P0.5) | Owners and admins (`audit.read`) can browse the organisation's recorded audit events — member administration, inventory changes and asset transfers — with action/resource/actor/date filters, bounded pagination, a summary dashboard (totals, last-24h/7d/30d counts, breakdowns by action, resource type and actor), and a CSV export capped at 1,000 rows. Records are read-only and tenant-scoped server-side under the existing forced-RLS `audit_events` table; sensitive detail keys are stripped and CSV cells are neutralised against spreadsheet formula injection. |
 | Platform Control Plane | **Foundation implemented (SEC-001):** `control.tenants` registry, routing metadata and provisioning status exist; the broader platform-administration product (ADR-006) remains deferred. |
 | Incident response and automation | **MVP 2 implemented:** incident lifecycle, notifications, operational reporting, inbound/outbound webhooks and limited automation rules. Continuous outbound worker and AI-assisted operations remain follow-on work. |
+| Customer onboarding and readiness (MVP 3.5) | Organisation-scoped onboarding checklist computed from current profile, team, service, monitoring, email, integration and scheduled-report facts. The owner can record or reopen a persisted, audited completion acknowledgement; regressions surface as `needs_attention`. See [onboarding design](docs/product/CUSTOMER-ONBOARDING-READINESS.md). |
 
 ## Current milestone and roadmap
 
@@ -72,6 +73,7 @@ The product direction is a multi-tenant platform for managing infrastructure and
 | MVP 2B — Incident Management | **Merged into `main`** (PR #8). |
 | MVP 2C — Notifications & Operational Reporting | **Merged into `main`** (PR #8). Email delivery is not verified with a production provider. |
 | MVP 2D — Integrations & Automation Foundations | **Merged into `main`** (PR #8). Outbound delivery is persisted and retryable but currently API-triggered; a background worker remains outstanding. |
+| MVP 3.5 — customer onboarding and readiness | **Implemented on feature branch; CI/review pending:** computed readiness checklist and audited completion acknowledgement. |
 | MVP 3/4 — operational maturity | Follow-on: continuous outbound worker, production delivery configuration, stronger operational controls and customer/pilot readiness, sequenced by validated need. |
 | AI-assisted investigation and remediation | Deferred; any future actions must remain bounded, auditable and subject to explicit authorization. |
 
