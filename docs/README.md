@@ -2,9 +2,10 @@
 
 This directory is the entry point for OpsPilot engineering, security, quality,
 operations and product documentation. **MVP 1 and MVP 2 are merged into
-`main`; MVP 3 capabilities are implemented on the current feature branch and
-under integrated operational acceptance.** MVP 2A-2D were consolidated by PR
-#8 (merge `008a952`): Service Registry & Monitoring, Incident Management,
+`main`; MVP 3 implementation and local integrated acceptance are complete on
+`feat/mvp3.5-customer-onboarding-readiness`, tagged `v0.4.0-mvp3-internal.1` at
+`70cc5a9`. PR #13 remains open and unmerged.** MVP 2A-2D were consolidated by
+PR #8 (merge `008a952`): Service Registry & Monitoring, Incident Management,
 Notifications & Operational Reporting, and Integrations & Automation. The
 final consolidation CI run `49738163338` passed Backend, Frontend, Browser E2E
 and Nginx E2E checks.
@@ -23,6 +24,8 @@ Neither MVP 1/2 nor the MVP 3 feature branch is production-approved. G-13/G-14/
 G-15 independent reviews and G-16 formal acceptance remain outstanding. See
 [MVP scope](product/MVP-SCOPE.md), [QA matrix](quality/QA-ACCEPTANCE-MATRIX.md),
 [MVP 3 operational acceptance](quality/MVP3-OPERATIONAL-ACCEPTANCE.md),
+[manual MVP 1–3 acceptance guide](quality/MVP3-MANUAL-ACCEPTANCE-TEST-GUIDE.md),
+[real Keycloak system exercise](quality/REAL-OPEN-SOURCE-SYSTEM-TEST-KEYCLOAK.md),
 [evidence index](quality/EVIDENCE-INDEX.md), [transactional email provider
 setup](operations/EMAIL-PROVIDER-SETUP.md) and [Phase 1 readiness](release/PHASE-1-MVP-READINESS.md).
 
@@ -86,6 +89,8 @@ setup](operations/EMAIL-PROVIDER-SETUP.md) and [Phase 1 readiness](release/PHASE
 | [INVENTORY-UX-ASSESSMENT.md](quality/INVENTORY-UX-ASSESSMENT.md) | Inventory UI/UX assessment from live inspection; keep/refine/redesign recommendation (Option B: focused refinement) | UX assessment record | F-01 fixed in carrying commit; F-02–F-04 recommended next |
 | [BROWSER-E2E-PLAN.md](quality/BROWSER-E2E-PLAN.md) | Browser E2E strategy, deterministic identity stub, scenarios and evidence rules | QA plan | **IMPLEMENTED / LOCAL + CI EVIDENCE; QA REVIEW OPEN** |
 | [S3.4-MANUAL-ACCEPTANCE-TEST-GUIDE.md](quality/S3.4-MANUAL-ACCEPTANCE-TEST-GUIDE.md) | Operator manual acceptance guide for the Inventory Core web experience | QA/manual test guide | **MANUAL GUIDE; local use only; not an approval** |
+| [MVP3-MANUAL-ACCEPTANCE-TEST-GUIDE.md](quality/MVP3-MANUAL-ACCEPTANCE-TEST-GUIDE.md) | Full manual acceptance journey for identity, inventory, monitoring, incidents, notifications, integrations, email, onboarding and operations | QA/manual test guide | **Prepared for Fortune's first full-system manual pass; not yet executed** |
+| [REAL-OPEN-SOURCE-SYSTEM-TEST-KEYCLOAK.md](quality/REAL-OPEN-SOURCE-SYSTEM-TEST-KEYCLOAK.md) | Recorded real Keycloak target-system exercise through OpsPilot | QA/system integration evidence | **1 Playwright test passed on disposable E2E tenant; synthetic critical event; no production polling adapter claim** |
 | [GUIDED-DEMO.md](demo/GUIDED-DEMO.md) | End-to-end guided walkthrough: sign-in, inventory, members, asset transfer, audit dashboard and CSV export | Demo walkthrough | **Current (P0.6); validated against the live demo stack** |
 | [MANUAL-TEST-GUIDE.md](demo/MANUAL-TEST-GUIDE.md) | Sequential manual browser test procedure for the live demo stack: owner, member and viewer workflows, data-integrity/audit checks, usability checks and a blank results table | Manual test guide | **Current; tests not pre-marked — developer to execute** |
 | [EVIDENCE-INDEX.md](quality/EVIDENCE-INDEX.md) | Index of milestone records, test evidence, architecture/security docs, screenshots and demo instructions | QA/documentation control record | **Current (P0.6); distinguishes implemented / reviewed / planned / deferred** |
