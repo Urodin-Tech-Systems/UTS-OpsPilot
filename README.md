@@ -9,7 +9,7 @@ UTS OpsPilot is an actively developed engineering project from [Urodin Tech Syst
 > **Current status: MVP 1 and MVP 2 are merged into `main`; MVP 3 local integrated acceptance has passed on the current feature branch. Live-provider email delivery remains unverified, and production release is not approved.** MVP 2 (Service Registry & Monitoring, Incident Management, Notifications & Reporting, Integrations & Automation) was consolidated through [PR #8](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/8), merge `008a952`. The integrated CI run `49738163338` passed Backend, Frontend, Browser E2E and Nginx E2E checks. This is internal engineering verification, **not production approval**.
 > MVP 1 remains demo-ready and internally verified, not production-approved. Independent G-13/G-14/G-15 reviews and G-16 acceptance remain deferred. See [Phase 1 readiness](docs/release/PHASE-1-MVP-READINESS.md), [MVP scope](docs/product/MVP-SCOPE.md), the [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md) and [evidence index](docs/quality/EVIDENCE-INDEX.md).
 > MVP 3 adds a continuous background worker, email provider administration/delivery, onboarding readiness and Brevo/Resend adapters. The free-provider adapters are deterministically tested; real sender-domain verification and live delivery are not yet verified. Production hosting/identity-provider setup and formal release acceptance remain outstanding.
-> Local evidence: 434 backend tests, 102 PostgreSQL integration tests, 75 browser E2E tests (8 skipped), 95 frontend unit tests, production build, tenant migrations and logical backup/restore drill passed. See the [MVP 3 operational acceptance report](docs/quality/MVP3-OPERATIONAL-ACCEPTANCE.md) and [email provider setup](docs/operations/EMAIL-PROVIDER-SETUP.md).
+> Local evidence: 439 backend tests, 102 PostgreSQL integration tests, 78 browser E2E tests (7 skipped), 9 onboarding lifecycle tests, 97 frontend unit tests, 35 Brevo/Resend adapter/API tests, Nginx E2E, production build, tenant migrations and logical backup/restore drill passed. See the [MVP 3 operational acceptance report](docs/quality/MVP3-OPERATIONAL-ACCEPTANCE.md) and [email provider setup](docs/operations/EMAIL-PROVIDER-SETUP.md).
 
 ## Why I built this
 
@@ -74,7 +74,7 @@ The product direction is a multi-tenant platform for managing infrastructure and
 | MVP 2B — Incident Management | **Merged into `main`** (PR #8). |
 | MVP 2C — Notifications & Operational Reporting | **Merged into `main`** (PR #8). Email delivery is not verified with a production provider. |
 | MVP 2D — Integrations & Automation Foundations | **Merged into `main`** (PR #8). Outbound delivery is persisted and retryable but currently API-triggered; a background worker remains outstanding. |
-| MVP 3.5 — customer onboarding and readiness | **Implemented on feature branch; CI/review pending:** computed readiness checklist and audited completion acknowledgement. |
+| MVP 3.5 — customer onboarding and readiness | **Implemented on feature branch; local integrated acceptance passed; PR #13 CI verification in progress:** computed readiness checklist and audited completion acknowledgement. |
 | MVP 3/4 — operational maturity | Follow-on: continuous outbound worker, production delivery configuration, stronger operational controls and customer/pilot readiness, sequenced by validated need. |
 | AI-assisted investigation and remediation | Deferred; any future actions must remain bounded, auditable and subject to explicit authorization. |
 

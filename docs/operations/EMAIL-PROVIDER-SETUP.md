@@ -18,7 +18,8 @@ These are provider-side plan limits, not an OpsPilot service-level guarantee. Pr
 3. Publish the exact SPF and DKIM records supplied by the provider. Configure DMARC for the domain and verify DNS propagation. Do not invent or copy DNS values from another domain.
 4. Verify the domain and sender in the provider dashboard. Send only to an explicitly approved test recipient during acceptance.
 5. Create an API key with the minimum permissions needed for transactional sending and verification. Keep it in a secret manager or protected local environment file. Never paste it into chat, GitHub issues, source code, test output or logs.
-6. Configure the provider in OpsPilot and use the provider verification action. Then perform a controlled test send and confirm receipt at the approved mailbox.
+6. Configure the exact sender address in OpsPilot and use the provider verification action. Brevo verification checks the account key, the sender domain's `verified` and `authenticated` flags, and the sender's active status. Resend verification checks that the exact sender domain is `verified` and has sending enabled. Fix any DNS or sender issue in the provider account before retrying.
+7. After provider verification succeeds, perform a controlled test send and confirm receipt at the approved mailbox.
 
 ## Platform-managed provider
 
@@ -52,4 +53,4 @@ Configure the relevant message-category routing policy explicitly. Select a veri
 
 ## Current acceptance status
 
-The Brevo and Resend adapters have deterministic transport tests and are integrated into provider validation and routing. The shared and tenant PostgreSQL enum migrations are `0024_email_provider_types.sql` and `tenant_schema_0012_email_provider_types.sql`. No live credentials are stored in this repository. Real-provider verification, delivery, sender-domain authentication and inbox receipt remain **not tested** until an account owner configures a real key and approved sender/recipient.
+The Brevo and Resend adapters have deterministic transport tests, including sender-domain and sender-identity verification, and are integrated into provider validation and routing. The shared and tenant PostgreSQL enum migrations are `0024_email_provider_types.sql` and `tenant_schema_0012_email_provider_types.sql`. No live credentials are stored in this repository. Real-provider verification, delivery, sender-domain authentication and inbox receipt remain **not tested** until an account owner configures a real key and approved sender/recipient.

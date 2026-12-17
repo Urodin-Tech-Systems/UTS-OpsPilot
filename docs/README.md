@@ -10,9 +10,15 @@ final consolidation CI run `49738163338` passed Backend, Frontend, Browser E2E
 and Nginx E2E checks.
 
 MVP 3 includes the continuous worker, email administration/delivery, onboarding
-readiness and Brevo/Resend adapters. The adapters have deterministic transport
-tests; real provider credentials, verified sender-domain DNS and live inbox
-delivery remain unverified. Local acceptance passed: 75 browser E2E tests (8 skipped), 102 PostgreSQL integration tests, 434 backend tests, 95 frontend unit tests, production build and logical backup/restore. See the MVP 3 acceptance report for scope and explicit external blockers.
+readiness and Brevo/Resend adapters. Provider verification now checks the exact
+sender domain and sending identity using deterministic transport tests; real
+provider credentials, DNS authentication and live inbox delivery remain
+unverified. Local evidence: 78 browser E2E tests (7 skipped), 9 onboarding
+lifecycle tests, 11 targeted email/onboarding regression tests after final
+verification hardening, 102 PostgreSQL integration tests, 439 backend tests,
+97 frontend unit tests, 35 Brevo/Resend adapter/API tests, Nginx E2E, production
+build and logical backup/restore. See the MVP 3 acceptance report for scope and
+explicit external blockers.
 Neither MVP 1/2 nor the MVP 3 feature branch is production-approved. G-13/G-14/
 G-15 independent reviews and G-16 formal acceptance remain outstanding. See
 [MVP scope](product/MVP-SCOPE.md), [QA matrix](quality/QA-ACCEPTANCE-MATRIX.md),
@@ -73,7 +79,7 @@ setup](operations/EMAIL-PROVIDER-SETUP.md) and [Phase 1 readiness](release/PHASE
 | [INVENTORY-CORE-DESIGN.md](product/INVENTORY-CORE-DESIGN.md) | Inventory Core domain, API, permission and test design | MD-approved permission matrix; schema/API/UI implemented locally; review required | **IMPLEMENTED / LOCAL EVIDENCE / UNVERIFIED; REVIEW OPEN** |
 | [MVP-SCOPE.md](product/MVP-SCOPE.md) | MVP boundary and release mapping | Product scope | MVP 1/2 merged; MVP 3 implemented on feature branch with local integrated acceptance passed; live provider delivery and production release remain gated |
 | [SERVICE-REGISTRY-MONITORING.md](product/SERVICE-REGISTRY-MONITORING.md) | MVP 2A Service Registry + Monitoring Foundation: domain, derived health, token ingestion contract, tenant isolation | Implementation record | **IMPLEMENTED / MERGED INTO MAIN; CI VERIFIED; INDEPENDENT REVIEW DEFERRED** |
-| [CUSTOMER-ONBOARDING-READINESS.md](product/CUSTOMER-ONBOARDING-READINESS.md) | MVP 3.5 customer onboarding checklist, computed readiness rules, persisted acknowledgement and proxy allowlist | Implementation record | **IMPLEMENTED; LOCAL BROWSER/DB ACCEPTANCE PASS; CI PENDING** |
+| [CUSTOMER-ONBOARDING-READINESS.md](product/CUSTOMER-ONBOARDING-READINESS.md) | MVP 3.5 customer onboarding checklist, computed readiness rules, persisted acknowledgement and proxy allowlist | Implementation record | **IMPLEMENTED; LOCAL INTEGRATED ACCEPTANCE PASS; PR #13 CI IN PROGRESS** |
 | [EMAIL-PROVIDER-SETUP.md](operations/EMAIL-PROVIDER-SETUP.md) | Brevo/Resend free-plan setup, sender-domain requirements, secrets, quotas and live-delivery acceptance | Operator setup guide | **Adapters implemented; deterministic tests; real-provider delivery NOT VERIFIED** |
 | [PHASE-1-MVP-READINESS.md](release/PHASE-1-MVP-READINESS.md) | Phase 1 MVP acceptance checklist, evidence of 2026-12-14, remaining blockers, and the recommended integration sequence | Phase 1 readiness assessment; does not approve merge or production | **Demo-ready subject to CI + MD G-19; production NOT READY** |
 | [OPEN-DECISIONS-AND-RESOLUTIONS.md](release/OPEN-DECISIONS-AND-RESOLUTIONS.md) | R-05, WEB-01, SEC-01, SEC-02 dispositions; G-18 deferral recommendation; G-12–G-19 gate assessment | Decision record (MD confirmation still required for G-18/G-19) | R-05/WEB-01/SEC-01/SEC-02 resolved in code; G-18 deferral recommended |

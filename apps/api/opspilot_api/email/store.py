@@ -1139,7 +1139,7 @@ class EmailStore:
             credentials_enc = row["credentials_enc"]
         try:
             credentials = decrypt_credentials(credentials_enc)
-            config = provider.config
+            config = {**provider.config, "sender_address": provider.sender_address}
             adapter = self._adapter_factory(provider.type)
             result = adapter.verify(config, credentials)
         except EmailConfigError as error:

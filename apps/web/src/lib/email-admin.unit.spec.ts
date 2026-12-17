@@ -7,6 +7,7 @@ import {
   fetchEmailAccess,
   listEmailOutbox,
   listScheduledReportExecutions,
+  providerVerificationErrorMessage,
   runScheduledReportNow,
   testSendEmailProvider,
   updateScheduledReport,
@@ -192,4 +193,21 @@ test("createEmailProvider accepts Brevo and Resend API-key provider types", asyn
   } finally {
     globalThis.fetch = original;
   }
+});
+
+
+test("provider verification errors explain sender-domain and identity requirements", () => {
+  expect(providerVerificationErrorMessage("sender_domain_not_configured")).toContain(
+    "Add this sender domain",
+  );
+  expect(providerVerificationErrorMessage("sender_domain_not_verified")).toContain(
+    "SPF/DKIM authentication",
+  );
+  expect(providerVerificationErrorMessage("sender_not_verified")).toContain(
+    "Verify this exact sender address",
+  );
+  expect(providerVerificationErrorMessage("unexpected_error")).toBe(
+    "Provider verification failed (unexpected_error).",
+  );
+  expect(providerVerificationErrorMessage(null)).toBeNull();
 });

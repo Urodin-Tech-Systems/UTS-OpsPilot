@@ -25,6 +25,7 @@ import {
   listScheduledReportExecutions,
   listScheduledReports,
   processDueEmail,
+  providerVerificationErrorMessage,
   retryEmailOutbox,
   runScheduledReportNow,
   testSendEmailProvider,
@@ -437,7 +438,7 @@ export function EmailAdminWorkspace({ organisationId }: { organisationId: string
       setNotice(
         result.verification_ok
           ? `${provider.name} verified successfully.`
-          : `Verification failed${result.error_code ? `: ${result.error_code}` : "."}`,
+          : providerVerificationErrorMessage(result.error_code) ?? "Provider verification failed. Check the configuration and try again.",
       );
     });
   }
@@ -668,7 +669,7 @@ export function EmailAdminWorkspace({ organisationId }: { organisationId: string
                         }
                       />
                       {providerType === "brevo" || providerType === "resend" ? (
-                        <p>Use the provider API key as <code>api_key</code>. Configure and verify a sender domain before sending real email.</p>
+                        <p>Use the provider API key as <code>api_key</code>. OpsPilot checks the exact sender domain during verification; publish the provider DNS records and verify the sender first.</p>
                       ) : null}
                     </div>
                   </div>
@@ -703,7 +704,9 @@ export function EmailAdminWorkspace({ organisationId }: { organisationId: string
                         </div>
                         <div>
                           Verified: {formatWhen(provider.verified_at)} · Last used: {formatWhen(provider.last_used_at)}
-                          {provider.verification_error ? ` · Error: ${provider.verification_error}` : ""}
+                          {provider.verification_error
+                            ? ` | Error: ${providerVerificationErrorMessage(provider.verification_error) ?? provider.verification_error}`
+                            : ""}
                         </div>
                       </div>
                       {canManage ? (
