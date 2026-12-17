@@ -39,7 +39,7 @@ from .store import (
 router = APIRouter(tags=["email"])
 
 EmailStoreDep = Annotated[EmailStore, Depends(get_email_store)]
-ProviderType = Literal["smtp", "sendgrid", "mailgun", "ses"]
+ProviderType = Literal["smtp", "sendgrid", "mailgun", "ses", "brevo", "resend"]
 
 
 def _ts(value: Any) -> str | None:

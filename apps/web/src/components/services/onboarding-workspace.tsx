@@ -259,7 +259,10 @@ export function OnboardingWorkspace({ organisationId }: { organisationId: string
     ] ?? onboarding.role;
   const canManage = onboarding.permissions.includes("organisation.manage");
   const stateLabel = STATE_LABELS[onboarding.state];
-  const stateDescription = STATE_DESCRIPTIONS[onboarding.state];
+  const stateDescription =
+    onboarding.state === "ready" && !canManage
+      ? "All required steps are complete. An organisation owner can mark onboarding as complete."
+      : STATE_DESCRIPTIONS[onboarding.state];
 
   const requiredSteps = onboarding.steps.filter((s) => s.required);
   const recommendedSteps = onboarding.steps.filter((s) => !s.required);

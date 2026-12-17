@@ -8,16 +8,21 @@ from datetime import UTC, datetime
 
 import pytest
 from opspilot_api.email.adapters import (
+    BrevoAdapter,
     HttpResponse,
     MailgunAdapter,
     PlatformAdapter,
+    ResendAdapter,
     SendGridAdapter,
     SesAdapter,
     SmtpAdapter,
+    adapter_for,
     email_address_valid,
     sigv4_headers,
     validate_provider_config,
 )
+from opspilot_api.email.adapters_brevo import BrevoAdapter as PublicBrevoAdapter
+from opspilot_api.email.adapters_resend import ResendAdapter as PublicResendAdapter
 from opspilot_api.email.provider import (
     EmailConfigError,
     OutboundEmail,
@@ -328,3 +333,76 @@ def test_validation_sender_and_provider_specific_fields() -> None:
             "platform", {}, {}, "ops@example.com"
         )
     assert exc.value.code == "platform_provider_managed_centrally"
+
+def test_brevo_send_and_verify_use_api_key_header() -> None:
+    calls = []
+
+    def transport(method, url, headers, body, timeout):
+        calls.append((method, url, headers, body))
+        if method == "POST":
+            return HttpResponse(201, {}, b'{"messageId":"brevo-123"}')
+        return HttpResponse(200, {}, b'{"email":"ops@example.com"}')
+
+    adapter = BrevoAdapter(transport)
+    result = adapter.send(_message(), {}, {"api_key": "brevo-test"})
+    assert result.delivered is True
+    assert result.provider_message_id == "brevo-123"
+    assert calls[0][2]["api-key"] == "brevo-test"
+    assert "Authorization" not in calls[0][2]
+    assert adapter.verify({}, {"api_key": "brevo-test"}).ok is True
+    assert calls[1][2]["api-key"] == "brevo-test"
+
+
+def test_resend_send_and_verify_use_bearer_auth() -> None:
+    calls = []
+
+    def transport(method, url, headers, body, timeout):
+        calls.append((method, url, headers, body))
+        if method == "POST":
+            return HttpResponse(200, {}, b'{"id":"re_123"}')
+        return HttpResponse(200, {}, b'{"data":[]}')
+
+    adapter = ResendAdapter(transport)
+    result = adapter.send(_message(), {}, {"api_key": "re_test"})
+    assert result.delivered is True
+    assert result.provider_message_id == "re_123"
+    assert calls[0][2]["Authorization"] == "Bearer re_test"
+    assert adapter.verify({}, {"api_key": "re_test"}).ok is True
+    assert calls[1][0] == "GET"
+    assert calls[1][1] == "https://api.resend.com/domains"
+    assert calls[1][2]["Authorization"] == "Bearer re_test"
+
+
+@pytest.mark.parametrize("provider", ["brevo", "resend"])
+def test_new_provider_config_validation_and_registry(provider: str) -> None:
+    config, credentials = validate_provider_config(
+        provider, {}, {"api_key": "provider-test-key"}, "ops@example.com"
+    )
+    assert config["timeout_seconds"] == 30.0
+    assert credentials == {"api_key": "provider-test-key"}
+    assert adapter_for(provider).provider_type == provider
+
+    with pytest.raises(EmailConfigError) as exc:
+        validate_provider_config(provider, {}, {}, "ops@example.com")
+    assert exc.value.code == "missing_api_key"
+
+
+@pytest.mark.parametrize(
+    ("adapter", "provider"),
+    [(BrevoAdapter, "brevo"), (ResendAdapter, "resend")],
+)
+def test_free_provider_throttling_is_retryable(adapter, provider: str) -> None:
+    def transport(method, url, headers, body, timeout):
+        return HttpResponse(429, {"retry-after": "45"}, b'{"message":"rate limit"}')
+
+    result = adapter(transport).send(_message(), {}, {"api_key": f"{provider}-test"})
+    assert result.delivered is False
+    assert result.error_code == "throttled"
+    assert result.permanent is False
+    assert result.response_status == 429
+    assert result.retry_after_seconds == 45
+
+
+def test_public_provider_adapter_modules_export_registry_implementations() -> None:
+    assert PublicBrevoAdapter is BrevoAdapter
+    assert PublicResendAdapter is ResendAdapter

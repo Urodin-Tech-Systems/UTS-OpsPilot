@@ -6,9 +6,10 @@
 
 UTS OpsPilot is an actively developed engineering project from [Urodin Tech Systems](https://github.com/Urodin-Tech-Systems). It combines a Next.js operations workspace, a FastAPI application boundary and PostgreSQL-backed tenant isolation in a multi-tenant IT operations platform. The foundation covers identity, sessions, authorisation, inventory and auditability; MVP 2 adds service monitoring, incident management, notifications, reporting, webhook integrations and limited automation.
 
-> **Current status: MVP 1 and MVP 2 are implemented and merged into `main`.** MVP 2 (Service Registry & Monitoring, Incident Management, Notifications & Reporting, Integrations & Automation) was consolidated through [PR #8](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/8), merge `008a952`. The integrated CI run `49738163338` passed Backend, Frontend, Browser E2E and Nginx E2E checks. This is internal engineering verification, **not production approval**.
+> **Current status: MVP 1 and MVP 2 are merged into `main`; MVP 3 local integrated acceptance has passed on the current feature branch. Live-provider email delivery remains unverified, and production release is not approved.** MVP 2 (Service Registry & Monitoring, Incident Management, Notifications & Reporting, Integrations & Automation) was consolidated through [PR #8](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/8), merge `008a952`. The integrated CI run `49738163338` passed Backend, Frontend, Browser E2E and Nginx E2E checks. This is internal engineering verification, **not production approval**.
 > MVP 1 remains demo-ready and internally verified, not production-approved. Independent G-13/G-14/G-15 reviews and G-16 acceptance remain deferred. See [Phase 1 readiness](docs/release/PHASE-1-MVP-READINESS.md), [MVP scope](docs/product/MVP-SCOPE.md), the [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md) and [evidence index](docs/quality/EVIDENCE-INDEX.md).
-> Outbound webhook deliveries currently use the persisted outbox and API-triggered `process-due` processing. A continuously running background worker is a follow-on MVP 3/4 item. Production email delivery and production hosting/identity-provider setup are not verified or approved.
+> MVP 3 adds a continuous background worker, email provider administration/delivery, onboarding readiness and Brevo/Resend adapters. The free-provider adapters are deterministically tested; real sender-domain verification and live delivery are not yet verified. Production hosting/identity-provider setup and formal release acceptance remain outstanding.
+> Local evidence: 434 backend tests, 102 PostgreSQL integration tests, 75 browser E2E tests (8 skipped), 95 frontend unit tests, production build, tenant migrations and logical backup/restore drill passed. See the [MVP 3 operational acceptance report](docs/quality/MVP3-OPERATIONAL-ACCEPTANCE.md) and [email provider setup](docs/operations/EMAIL-PROVIDER-SETUP.md).
 
 ## Why I built this
 
@@ -64,7 +65,7 @@ The product direction is a multi-tenant platform for managing infrastructure and
 
 ## Current milestone and roadmap
 
-**Current milestone: MVP 2 complete and consolidated into `main` (PR #8, merge `008a952`).** MVP 1 and MVP 2 are internally implemented and CI-verified; neither is production-approved.
+**Current milestone: MVP 3 local integrated acceptance passed.** The remaining external gate is real Brevo/Resend delivery using a verified sender domain and approved recipient; independent reviews and production release approval remain outstanding.
 
 | Milestone | Status |
 |---|---|

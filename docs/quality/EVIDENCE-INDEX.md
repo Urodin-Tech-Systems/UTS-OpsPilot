@@ -195,3 +195,8 @@ MVP 3 or MVP 4); see INTEGRATIONS-AUTOMATION.md limitations.
   verifying their commits/merge parents are present in `main`. The
   `docs/production-readiness-sec001` branch and
   `v0.3.0-mvp1-internal.1` tag remain preserved.
+
+## MVP 3 integrated operational acceptance ? 17 December 2026
+
+- [MVP 3 operational acceptance report](MVP3-OPERATIONAL-ACCEPTANCE.md): local browser, PostgreSQL, tenant-isolation, worker/email, migration, frontend and backup/restore evidence; explicit live-provider and production-release blockers.
+- [Transactional email provider setup](../operations/EMAIL-PROVIDER-SETUP.md): Brevo/Resend configuration, sender-domain prerequisites, quota notes and safe live-delivery procedure.
