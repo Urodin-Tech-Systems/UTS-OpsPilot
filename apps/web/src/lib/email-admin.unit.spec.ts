@@ -160,3 +160,36 @@ test("scheduled report helpers use documented routes and JSON bodies", async () 
     globalThis.fetch = original;
   }
 });
+
+
+test("createEmailProvider accepts Brevo and Resend API-key provider types", async () => {
+  const original = globalThis.fetch;
+  try {
+    for (const type of ["brevo", "resend"] as const) {
+      const capture: Capture = { url: "" };
+      const restore = stubFetch({ id: ID }, capture);
+      try {
+        await createEmailProvider(
+          ORG,
+          {
+            name: `${type} provider`,
+            type,
+            config: { timeout_seconds: 30 },
+            credentials: { api_key: "synthetic-test-key" },
+            sender_address: "ops@example.com",
+          },
+          "csrf-token",
+        );
+      } finally {
+        globalThis.fetch = restore;
+      }
+      expect(capture.url).toBe(`/api/v1/organisations/${ORG}/email/providers`);
+      expect(JSON.parse(String(capture.init?.body))).toMatchObject({
+        type,
+        credentials: { api_key: "synthetic-test-key" },
+      });
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});

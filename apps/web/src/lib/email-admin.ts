@@ -2,7 +2,7 @@ import { ApiError, type ApiFieldErrors, type InventoryAccess } from "@/lib/inven
 
 export type EmailAccess = InventoryAccess;
 
-export type EmailProviderType = "smtp" | "sendgrid" | "mailgun" | "ses";
+export type EmailProviderType = "smtp" | "sendgrid" | "mailgun" | "ses" | "brevo" | "resend";
 export type EmailProviderHealth = "healthy" | "unverified" | "error" | "disabled";
 
 export type EmailProvider = {
