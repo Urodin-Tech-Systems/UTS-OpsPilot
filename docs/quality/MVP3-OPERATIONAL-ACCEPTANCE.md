@@ -23,6 +23,7 @@
 | Production frontend build | **Passed** | `npm run build`; onboarding and email-administration routes included. Next.js emitted a non-blocking multiple-lockfile workspace-root warning. |
 | Brevo / Resend adapter and API tests | **35 passed** | Deterministic transport tests for send payloads, authentication headers, provider verification endpoints, registry/config validation, error classification and API behaviour. No external provider calls. |
 | Nginx reverse-proxy gate | **1 passed** | Dedicated disposable stack; authenticated write through Nginx, TLS/HTTP redirect, security headers, request correlation, query-string redaction, OIDC rate limiting and fail-closed invalid-origin configuration. No skips. |
+| GitHub PR CI on final implementation commit | **4 / 4 jobs passed** | [Run #50121459855](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/actions/runs/50121459855) on `d925403`: backend, frontend, browser E2E and Nginx E2E. |
 | Backup / restore drill | **Passed** | PostgreSQL 16 `pg_dump` / `pg_restore` into a disposable scratch database; verified all 24 migration entries, sampled table counts, RLS summary, forced RLS and OIDC function catalog; scratch database removed. This is not off-site/PITR or RPO/RTO proof. |
 | Persistent demo health | **Passed** | `https://localhost:8443/api/v1/health/ready` returned `{"status":"ready","database":"available"}` after testing. Demo database and Docker volumes were not reset or deleted. |
 

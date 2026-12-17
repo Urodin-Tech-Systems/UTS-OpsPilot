@@ -74,7 +74,7 @@ The product direction is a multi-tenant platform for managing infrastructure and
 | MVP 2B — Incident Management | **Merged into `main`** (PR #8). |
 | MVP 2C — Notifications & Operational Reporting | **Merged into `main`** (PR #8). Email delivery is not verified with a production provider. |
 | MVP 2D — Integrations & Automation Foundations | **Merged into `main`** (PR #8). Outbound delivery is persisted and retryable but currently API-triggered; a background worker remains outstanding. |
-| MVP 3.5 — customer onboarding and readiness | **Implemented on feature branch; local integrated acceptance passed; PR #13 CI verification in progress:** computed readiness checklist and audited completion acknowledgement. |
+| MVP 3.5 — customer onboarding and readiness | **Implemented on feature branch; local integrated acceptance passed; PR #13 CI passed all four jobs on d925403; PR remains open:** computed readiness checklist and audited completion acknowledgement. |
 | MVP 3/4 — operational maturity | Follow-on: continuous outbound worker, production delivery configuration, stronger operational controls and customer/pilot readiness, sequenced by validated need. |
 | AI-assisted investigation and remediation | Deferred; any future actions must remain bounded, auditable and subject to explicit authorization. |
 
