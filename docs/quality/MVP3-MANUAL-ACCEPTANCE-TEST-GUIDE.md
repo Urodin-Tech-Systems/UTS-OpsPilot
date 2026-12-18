@@ -1,6 +1,6 @@
 # OpsPilot MVP 1–3 Manual Acceptance Test Guide
 
-- **Purpose:** guide Fortune through the current OpsPilot product after the last manual review, which covered MVP 1.
+- **Purpose:** the guide through the current OpsPilot product after the last manual review, which covered MVP 1.
 - **Status:** manual exploratory acceptance; not production approval.
 - **Version under test:** **v0.4.0-mvp3-internal.1**.
 - **Environment:** disposable E2E PostgreSQL/API stack, current web source, synthetic identities and organisations.
