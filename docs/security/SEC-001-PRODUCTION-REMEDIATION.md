@@ -6,7 +6,7 @@
   the historical record and is preserved unchanged. Migrations 0001–0012
   unchanged; 0013 adds the control-plane registry.
 - **Decision authority:** Managing Director decision 2026-12-14 — approved to
-  proceed with remediation investigation and design; MD delegates the technical
+  proceed with remediation investigation and design; I delegated the technical
   recommendation to the project technical decision process. SEC-001 must not be
   preserved as an accepted *production* residual risk.
 - **Companion records:** [SEC-001 residual risk](SEC-001-tenant-guc-residual-risk.md)
@@ -151,7 +151,7 @@ or backup/restore — see migration plan.
 ## 6. Recommendation
 
 **Adopt D (hybrid), with C as the tenant-data mechanism** — see ADR-010
-(Proposed until MD accepts). Rationale: it is the only option that removes
+(Proposed until I accept). Rationale: it is the only option that removes
 caller-settable tenant identity from the data boundary using PostgreSQL's own
 authentication, at operational cost proportionate to a Malawi-market SaaS
 starting with few tenants and scaling by automation to 1,000. It fits the

@@ -29,8 +29,8 @@ viewer/CSV, reproducible demo environment) is implemented, locally tested
 on 2026-12-14, and demonstrated live through the Nginx/Keycloak demo stack.
 The previously open product blockers R-05, WEB-01, SEC-01 and SEC-02 are
 resolved in code (see the decisions document). G-18 (Platform Control
-Plane) is **deferred past Phase 1 by MD decision of 2026-12-14**
-(ADR-006 remains `Proposed`), and Phase 1 integration received an MD
+Plane) is **deferred past Phase 1 by my decision on 2026-12-14**
+(ADR-006 remains `Proposed`), and Phase 1 integration received my
 **CONDITIONAL GO** the same day: a single draft PR to `main` is authorised
 for preparation/validation, with CI required to pass and merge gated on
 satisfactory evidence plus final PR review. Release classification:
@@ -75,12 +75,12 @@ represented as satisfied.
 | Phase | Content | State |
 |---|---|---|
 | P0.1 | Foundation (main): modular monolith, health endpoints, migrations 0001–0002 | MERGED to `main` (`bfedb22`) |
-| P0.2 / 0.2A | OIDC session boundary, tenant RBAC/RLS, Inventory Core; MD G-19 GO 2026-12-12 for restricted non-production scope at `13527aa` | Implemented on `release/0.2a-verification`, ancestor of P0.6; prior CI evidence at `48ddd29` (run 48858535393) |
+| P0.2 / 0.2A | OIDC session boundary, tenant RBAC/RLS, Inventory Core; my G-19 GO 2026-12-12 for restricted non-production scope at `13527aa` | Implemented on `release/0.2a-verification`, ancestor of P0.6; prior CI evidence at `48ddd29` (run 48858535393) |
 | P0.3 | Organisation & member administration (`684d829`) | Implemented; **not CI-verified** |
 | P0.4 | Asset accountability transfers (`6608be7`) | Implemented; **not CI-verified** |
 | P0.5 | Audit viewer, dashboard, CSV export (`fbcd144`) | Implemented; **not CI-verified** |
 | P0.6 | Demo environment, guided demo, manual test guide (`10a6dd6`, `8552010`) | Implemented |
-| Logout fix | RP-initiated Keycloak logout + account switching, migration 0012 (`3956de4`) | Implemented; account switching **manually verified by the MD** per task brief; **not CI-verified** |
+| Logout fix | RP-initiated Keycloak logout + account switching, migration 0012 (`3956de4`) | Implemented; account switching **manually verified by me** per task brief; **not CI-verified** |
 
 Stale-issue check: no source-level residue was found for R-05, WEB-01,
 SEC-01 or SEC-02 (details in the decisions document). Historical gate rows
@@ -171,13 +171,13 @@ sign-off is claimed or implied by this document.
    PostgreSQL suites. Record the run ID on the PR.
 4. Close PR #1 as superseded (do not merge both; P0.6 contains PR #1's
    head commit `0c1a662` as an ancestor) — after the new PR's CI is green.
-5. ~~Obtain the MD G-19 disposition~~ — **recorded 2026-12-14 as
-   CONDITIONAL GO (see §4 item 2)**; final merge review by the MD remains
+5. ~~Obtain my G-19 disposition~~ — **recorded 2026-12-14 as
+   CONDITIONAL GO (see §4 item 2)**; I retain final merge review
    required before merging.
 6. Only after satisfactory CI evidence and final PR review: mark PR ready,
    merge `feat/p0.6-demo-documentation` → `main` (merge commit, preserving
    the stacked history). **Do not delete any P0.3–P0.6 feature branches
-   until integration is completed and verified** (MD instruction
+   until integration is completed and verified** (my instruction
    2026-12-14); delete the stacked branches and `release/0.2a-verification`
    only afterwards, after verifying no unmerged commits remain
    (`git branch --merged origin/main`).
