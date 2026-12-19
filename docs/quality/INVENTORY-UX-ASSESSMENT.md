@@ -1,5 +1,7 @@
 # Inventory UI/UX assessment — Phase 1
 
+> **Historical UX assessment.** This review predates the MVP 3 operational overview and drawer refinements. It remains useful for design history, but is not a current assessment of every operational screen.
+
 - **Date:** 2026-12-14
 - **Branch:** `feat/p0.6-demo-documentation` @ `3956de4` (+ carrying commit)
 - **Method (actual inspection, not invention):**

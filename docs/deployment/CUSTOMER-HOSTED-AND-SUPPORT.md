@@ -1,5 +1,7 @@
 # Customer-hosted, dedicated and hybrid deployment with managed support
 
+> **Deployment/support proposal only.** Customer-hosted, hybrid and managed-support modes are not current product capabilities.
+
 - **Status:** `DESIGN ONLY`; no dedicated/on-premise/hybrid packaging or managed
   support capability is implemented.
 - **Date:** 2026-12-02.

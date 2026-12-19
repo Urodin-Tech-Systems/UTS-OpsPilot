@@ -1,5 +1,7 @@
 # Real Open-Source System Exercise — Keycloak through OpsPilot
 
+> **Scope note:** this is a controlled integration exercise against a local Keycloak realm and an isolated synthetic OpsPilot test database. It is not a production identity deployment, a continuous monitoring collector test or an independent security review. The final MVP 3 report links the current acceptance result.
+
 - **Execution date:** 17 December 2026
 - **Result:** **PASS — controlled local end-to-end exercise**
 - **Target:** Keycloak 26.3.2, the actual open-source identity server already running in the local OpsPilot demo environment.

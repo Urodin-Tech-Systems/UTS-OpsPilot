@@ -1,5 +1,7 @@
 # Guided OpsPilot demo walkthrough
 
+> **Demo environment caveat (19 December 2026):** this walkthrough was written for the persistent local demo stack. A repeat smoke test authenticated but found a legacy inventory pagination issue, and that database predates the current email schema. Treat screenshots and exact screen behaviour as historical until the demo stack is safely refreshed and re-accepted. Do not reset or delete its volumes as part of this documentation update.
+
 This is the walkthrough I use to show OpsPilot end-to-end. It follows one
 connected story — sign in, look at the estate, manage who has access, move an
 asset to a new custodian, then prove afterwards what happened — rather than

@@ -1,5 +1,7 @@
 # Phase 1 MVP readiness assessment
 
+> **Historical Phase 1 assessment.** This assessment predates the merged MVP 2 and MVP 3 work. It is retained as a milestone record, not a current release verdict. See [MVP 3 acceptance](../quality/MVP3-FINAL-AUTOMATED-ACCEPTANCE-2026-12-19.md).
+
 - **Date:** 2026-12-14
 - **Branch:** `feat/p0.6-demo-documentation`
 - **Baseline commit:** `3956de4` (RP-initiated Keycloak logout and account

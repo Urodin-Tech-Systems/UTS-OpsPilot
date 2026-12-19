@@ -1,5 +1,7 @@
 # ADR-006: UTS Platform Control Plane
 
+> **Historical proposal.** The tenant registry and routing foundations are implemented, but the broader platform administration described here is not. This ADR records the original direction; see [current architecture](README.md).
+
 - **Status:** Proposed — pending independent architecture, security, database, and QA review. Scope approved by the Managing Director for Release 0.2. **Not implementation-approved.** Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**; that review produced findings and recommendations only, conferred no approval, and did not close any Managing Director decision. Release 0.2A remains **NOT READY**.
 - **Date:** 2026-11-26
 - **Decision owners:** Managing Director (commercial governance, access scope, audit retention); AI Operations Director / CTO (technical design and security boundaries)

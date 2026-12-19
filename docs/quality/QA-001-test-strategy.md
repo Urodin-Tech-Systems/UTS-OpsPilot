@@ -1,8 +1,10 @@
 # QA-001 Independent Test Strategy
 
-**Project:** UTS OpsPilot foundation  
-**Role:** QA-001, independent quality assurance  
-**Scope:** Review requirements and implementation; maintain project-level checks under `tests/` and QA evidence under `docs/quality/`. The API suite under `apps/api/tests/` is owned by its implementation team and is not changed here.  
+> **QA policy and historical baseline.** This document retains the original QA requirements and traceability. Its milestone status/counts are not current. Use the [quality index](README.md) for current evidence.
+
+**Project:** UTS OpsPilot foundation
+**Role:** QA-001, independent quality assurance
+**Scope:** Review requirements and implementation; maintain project-level checks under `tests/` and QA evidence under `docs/quality/`. The API suite under `apps/api/tests/` is owned by its implementation team and is not changed here.
 **Status:** Release 0.1 QA assessment remains OPEN / NOT APPROVED by QA. The Managing Director separately declared Release 0.1 complete and published at `02c5cb8` / `v0.1.0`; that release decision is recorded below and does not convert this independent QA assessment into a PASS.
 
 **Release 0.2A status: NOT READY.** This verdict is explicitly retained and nothing in this document clears it. The current gate register is [RELEASE-0.2A-GATE-RECONCILIATION.md](RELEASE-0.2A-GATE-RECONCILIATION.md). QA-001 was reconciled on 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**. That review's findings are reviewer opinions recorded for traceability; they are not QA execution evidence and confer no approval. Repository-verified facts are labelled as such and come from direct inspection of the worktree and Git state.
@@ -50,7 +52,7 @@ Evidence in this revision reflects the latest reported Linux Docker runner and l
 | Layer | Cases | Current state |
 |---|---|---|
 | Unit/API | Liveness independent of DB; readiness success, DB unavailable, recovery, unexpected probe errors | Full suite passed: **18 passed**, with one Starlette deprecation warning. Live DB up/down/recovery checks returned the expected 200/503 behavior. |
-| Migration/config contract | RLS enabled and forced on tenant tables; policies scope reads/writes to transaction tenant; audit actor FK stays within organization; Compose constraints | Compose config quiet check passed; clean disposable migrations 0001/0002 succeeded and migration records were confirmed. All three tenant tables had RLS and FORCE enabled. Primary DB restart preserved migration records. | 
+| Migration/config contract | RLS enabled and forced on tenant tables; policies scope reads/writes to transaction tenant; audit actor FK stays within organization; Compose constraints | Compose config quiet check passed; clean disposable migrations 0001/0002 succeeded and migration records were confirmed. All three tenant tables had RLS and FORCE enabled. Primary DB restart preserved migration records. |
 | Database integration | As `opspilot_app` against migrated PostgreSQL, verify role flags, RLS across tenant tables, A/B scoped reads, cross-tenant write denial, missing context denial, transaction-local cleanup; roll back synthetic data | Expanded automated suite across all tenant tables passed as part of the full suite. Runtime role observed `NOSUPERUSER NOBYPASSRLS`. |
 | Authentication/authorization API | Valid/invalid credentials; generic failure; protected route without/with expired session; logout invalidation; absent membership; forged organization selectors; cross-tenant read and mutation denial | **NOT VERIFIED**: auth/session/RBAC/organization workflows are Release 0.2 scope. |
 | UI | Render app; verify readiness success/failure/recovery; keyboard/accessibility and responsive layout | Next page and same-origin ready proxy returned 200 with DB healthy. Browser UI inspection was blocked by computer-use URL policy. Visual, interaction, accessibility, and error-state UI checks are **NOT VERIFIED**. |

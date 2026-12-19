@@ -1,5 +1,7 @@
 # Geographic recovery and failback design
 
+> **Recovery design only.** No geographic failover/failback service or production RPO/RTO has been implemented or approved.
+
 - **Status:** `DESIGN ONLY`; no multi-region infrastructure, replication,
   automatic failover or failback is implemented.
 - **Date:** 2026-12-02.

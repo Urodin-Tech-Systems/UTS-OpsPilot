@@ -2,8 +2,8 @@
 
 **Date:** 19 December 2026
 **Repository:** Urodin-Tech-Systems/UTS-OpsPilot
-**Branch:** `feat/mvp3.5-customer-onboarding-readiness`
-**Code under test:** `5d42dae` plus the previously validated MVP3 implementation and the local platform-SMTP Compose wiring
+**Merged baseline:** `main` at `b64bdf7` (PR #13)
+**Code under test:** final MVP 3 feature head `72be9b0`, merged into `main`
 **Environment:** Local Windows development machine; isolated synthetic E2E PostgreSQL/API stack, existing local Keycloak demo realm, and a private ignored `.env.email` overlay for provider verification.
 
 ## Executive result
@@ -19,7 +19,7 @@ The current MVP3 feature branch has passed the complete GitHub Actions pipeline 
 | Backend unit/API tests | **439 passed** |
 | Backend Ruff | **Passed** |
 | PostgreSQL integration suites | **132 passed** |
-| PostgreSQL schema migrations | **23 shared migrations; tenant schema through 0011** |
+| PostgreSQL schema migrations | **24 shared migrations; tenant schema through 0012** |
 | Frontend unit tests | **97 passed** |
 | TypeScript typecheck | **Passed** |
 | ESLint | **Passed** |
@@ -134,7 +134,7 @@ Both existing local project configurations supplied SMTP credentials that succes
 - The real OIDC login smoke test used the existing demo application and Keycloak realm. It created a normal authentication session and read the seeded organisation/inventory; no business records were created, edited or deleted.
 - No database reset, Docker volume deletion, or persistent demo business-data cleanup was performed.
 - The existing demo stack and its volumes were left intact.
-- No merge or deployment was performed.
+- The acceptance test run itself did not deploy the application. PR #13 was subsequently merged into `main`; no production deployment was performed.
 
 ## Recommendation
 

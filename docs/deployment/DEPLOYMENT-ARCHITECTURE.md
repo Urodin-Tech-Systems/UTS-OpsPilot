@@ -1,5 +1,7 @@
 # Deployment architecture
 
+> **Deployment design, not a deployed environment.** Local and CI components exist, but production hosting has not been implemented or approved. See [operational readiness](../operations/OPERATIONAL-READINESS.md).
+
 - **Status:** `ACCEPTED DIRECTION`; local development subset `IMPLEMENTED /
   LOCAL EVIDENCE`; production hosting `NOT IMPLEMENTED`.
 - **Date:** 2026-12-02.

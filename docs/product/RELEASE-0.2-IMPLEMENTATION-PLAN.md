@@ -1,5 +1,7 @@
 # OpsPilot Release 0.2 Implementation Plan
 
+> **Historical delivery plan.** Release 0.2 planning has been superseded by the merged MVP 1?3 baseline. Keep this file for the original sequencing and decisions; use [current product scope](MVP-SCOPE.md) for the active roadmap.
+
 | Field | Value |
 |---|---|
 | Work item | PM-001 / Release 0.2 |

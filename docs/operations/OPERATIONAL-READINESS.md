@@ -1,178 +1,54 @@
 # Operational readiness
 
-- **Status:** `PARTIAL`; local development and tests exist, production operations
-  are `NOT IMPLEMENTED`.
-- **Date:** 2026-12-02 (2026-12-11 status update for access-log sanitisation,
-  migration runner, restore drill, retention, request correlation and rate
-  limiting).
-- **Related:** [Deployment architecture](../deployment/DEPLOYMENT-ARCHITECTURE.md),
-  [Geographic recovery](../deployment/GEOGRAPHIC-RECOVERY.md),
-  [Command catalogue](../setup/COMMAND-CATALOGUE.md),
-  [ADR-007](../architecture/ADR-007-nginx-reverse-proxy.md).
+**Status:** Internal engineering baseline. Not a production-readiness approval.
+**Updated:** 19 December 2026
+**Current code baseline:** MVP 3 merged to `main`.
 
-## Purpose
+This document describes what the repository currently provides and what UTS still needs to decide or implement before operating OpsPilot for external organisations.
 
-Record the operational properties the platform must keep as it grows, and state
-honestly which are implemented today. This is not a production readiness
-approval.
+## Current position
 
-## Status summary
-
-| Capability | Status | Notes |
+| Area | Current state | Boundary |
 |---|---|---|
-| Stateless web/API request handling | `PARTIAL / LOCAL EVIDENCE` | Sessions are server-side in PostgreSQL. Process-local caches must not carry authorization or tenant state. |
-| Server-side sessions | `IMPLEMENTED / LOCAL EVIDENCE` | Opaque digest sessions with idle/absolute expiry, rotation and revocation. |
-| Background worker boundary | `NOT IMPLEMENTED` | Design requirement; jobs must carry tenant context and enforce the same rules. |
-| Storage abstraction | `NOT IMPLEMENTED` | Uploads/reports/files must use an S3-compatible abstraction, not local disk. |
-| Structured logging | `IMPLEMENTED / LOCAL EVIDENCE` | JSON logs to stdout with a validated `X-Request-ID`. Nginx logs the normalized path (`$uri`) and not the raw request target; the Uvicorn access logger is disabled in favour of the path-only structured record. Query strings are excluded, so OIDC callback codes and state are not retained. |
-| Health endpoints | `IMPLEMENTED / LOCAL EVIDENCE` | Liveness and readiness; readiness checks PostgreSQL. |
-| Central observability | `NOT IMPLEMENTED` | Prometheus/Grafana are the intended direction. |
-| Environment configuration | `IMPLEMENTED / LOCAL EVIDENCE` | Environment-based settings; unknown environments, debug outside development, placeholder secrets, shared secrets and loopback origins are rejected outside development. |
-| Secrets handling | `PARTIAL` | Environment/local secrets with placeholder and reuse rejection; production secret store not selected. |
-| Migration discipline | `IMPLEMENTED / LOCAL EVIDENCE` | Reviewed SQL files applied by `scripts/db/apply-migrations.sh`, which discovers files, verifies the ledger and fails on recorded-but-missing files. |
-| Backup/recovery | `PARTIAL / LOCAL EVIDENCE` | Disposable logical dump/restore drill verifies schema, ledger, row counts and RLS; off-site backup, PITR and RPO/RTO remain `NOT IMPLEMENTED`. |
-| Nginx ingress | `IMPLEMENTED / LOCAL EVIDENCE` | TLS, headers, limits, dedicated OIDC-start limit and request-ID replacement; production TLS not implemented. |
-| Rate limiting | `IMPLEMENTED / LOCAL EVIDENCE` | General per-IP zones plus a configurable dedicated `/api/v1/auth/oidc/start` zone; per-instance and in-memory, so a shared limiter is still needed at scale. |
+| API and web | Implemented; local/demo stack and CI exercised | Production hosting and scaling not qualified |
+| Identity | OIDC and application sessions implemented; real Keycloak login tested | Production IdP, client registration and operational ownership not selected |
+| Tenant isolation | Separate tenant databases and LOGIN roles in production mode | Independent review and production deployment validation outstanding |
+| Authorisation | Server-side permissions and tenant checks | Independent review outstanding |
+| Database migrations | Ordered migrations and tenant schema provisioning | Production change window and rollback procedures need deployment-specific validation |
+| Background worker | Separate worker, leases, fencing, retry and health file | Production monitoring/alerting and capacity validation outstanding |
+| Email | Provider adapters, routing, outbox and worker integration; controlled SMTP adapter delivery confirmed | UTS-owned sender domain and live full outbox-to-worker test outstanding |
+| Monitoring | Service registry, authenticated ingestion and derived health | Continuous collector not yet included |
+| Logging | Structured application logging and request correlation | Central log collection, retention and alerting not selected |
+| Backup/restore | Disposable logical backup/restore drill passed | Off-site backup, PITR and recovery objectives not approved |
+| Ingress | Local Nginx HTTPS/reverse-proxy foundation | Production TLS, WAF/edge and certificate lifecycle not deployed |
+| Object storage | Not implemented | Required if durable file storage is introduced |
+| Geographic recovery | Design only | No failover service or tested regional recovery |
 
-## Statelessness
+## Before a pilot
 
-- No authentication, authorization or tenant state may live only in process
-  memory.
-- Sessions are stored in PostgreSQL and validated on each request.
-- Web/API instances can be restarted or replicated without losing sessions.
-- Local caches, if added, are performance aids only and must never be an
-  authorization source.
-- Background workers receive tenant context explicitly from a verified source,
-  never from an untrusted message field without revalidation.
+1. Choose hosting provider, region, network boundary and environment separation.
+2. Provision production OIDC client/realm and verify redirect, logout, session and account lifecycle.
+3. Configure a sender domain controlled by UTS or the deploying organisation; publish and verify SPF, DKIM and DMARC.
+4. Select the first monitoring collector and validate its placement, credentials, network reachability and failure handling.
+5. Configure central logs, worker/queue alerts and incident ownership.
+6. Establish encrypted backups, off-site retention, restore testing and approved RPO/RTO.
+7. Review tenant isolation, secrets, webhook SSRF controls and administrative access independently.
+8. Test migrations and restore against the actual deployment topology.
+9. Complete the manual UI/accessibility review and user acceptance.
+10. Document support ownership, escalation and customer data handling.
 
-## Background worker boundary
+## Worker operation
 
-When introduced, workers must:
+The worker is a separate process. Run it with the same current application configuration and tenant database credentials as the API. Its health file and logs provide local process visibility; they are not a substitute for production metrics and alerting. See [RUNBOOK-004](RUNBOOK-004-background-worker.md).
 
-- consume durable jobs from a queue or database boundary;
-- carry explicit tenant and actor identifiers;
-- revalidate authorization where actions affect tenant data;
-- be idempotent for retries where practical;
-- write audit events for sensitive actions;
-- expose health and lag metrics;
-- fail closed on missing tenant context.
+## Monitoring semantics
 
-No worker, queue or Redis deployment exists today. It must be introduced only
-when a concrete workload justifies it.
+OpsPilot currently derives service health from the latest event received. It does not independently prove that a target is reachable unless a collector sends that evidence. A stale service means the expected event has not arrived within the configured freshness window; a not-monitored service has no monitoring event.
 
-## Storage abstraction
+## Email semantics
 
-Uploads, generated reports and other files must go through an application-owned
-storage interface. The initial local implementation may use a development
-backend, but production must support S3-compatible/object storage so that:
+A provider's SMTP authentication check is not the same as successful delivery. Provider acceptance is not the same as inbox receipt. Keep these stages separate in operational reports. The MVP 3 controlled email test reached inbox receipt through the platform SMTP adapter. Production sender-domain verification and a live full outbox-to-worker email run remain open.
 
-- files survive instance loss;
-- multiple stateless instances can serve the same file;
-- backups and retention apply to object storage;
-- tenant isolation applies to file paths and access checks.
+## Recovery and data safety
 
-No storage abstraction exists today.
-
-## Observability
-
-- Emit structured logs to stdout with timestamp, severity, service, environment,
-  request/correlation ID, route, status and duration. The API binds a
-  validated `X-Request-ID` (generated when absent or malformed, at most 128
-  printable characters) to every log record and returns it on the response.
-  Nginx replaces any client value with `$request_id`, and the Next.js proxy
-  validates or generates the header it forwards.
-- Never log tokens, cookies, session digests, passwords, API keys or unnecessary
-  personal/tenant data. Request logs contain method, path, status and duration
-  only; query strings are excluded. Nginx uses `$uri` (normalized path) rather
-  than `$request`, and the default Uvicorn access logger is disabled because it
-  records the raw request target. A regression check sends a sentinel query
-  through the real Nginx gate and fails if either log contains it. This closes a
-  confirmed 2026-12-11 finding where OIDC callback `code`/`state` appeared in
-  both access logs; the production log pipeline still needs its own
-  sanitisation review.
-- Health:
-  - liveness must not depend on optional providers;
-  - readiness must check PostgreSQL and required migrations.
-- When Prometheus/Grafana are adopted, export request rate, error rate, latency,
-  database pool saturation, replication lag (where applicable) and backup
-  success/failure.
-- Alerting must be tested, not just configured.
-
-## Configuration and secrets
-
-- The same image runs in every environment; behaviour is configuration-driven.
-- Secrets come from the environment or an approved secret store, never from
-  images or the repository.
-- `APP_ENV` must be one of `development`, `test`, `staging` or `production`.
-  Outside development the API rejects `APP_DEBUG=true`, placeholder secret
-  markers, OIDC state/CSRF secrets that are identical or shorter than 32 bytes,
-  and loopback-only public/OIDC URLs.
-- Production rejects insecure cookie settings and requires secure, correctly
-  prefixed session cookies.
-- Database credentials are separated by purpose: tenant runtime, auth runtime,
-  migrator and function owners.
-- Changes to secrets require a controlled rotation procedure and audit.
-
-## Migrations and deployment discipline
-
-- Migration files are reviewed, numbered and applied in ascending order.
-- Migrations are not run automatically at application startup.
-- Back up before destructive or risky changes.
-- Forward correction is preferred over automatic destructive rollback.
-- Application instances run the same migration ledger; readiness can assert it.
-- `scripts/db/apply-migrations.sh` discovers every checked-in migration, applies
-  only missing versions, verifies each file recorded itself and fails if the
-  ledger names a version with no checked-in file. `--check` verifies without
-  applying.
-- The deployment pipeline, production change record and rollback authority
-  remain future work; see
-  [RUNBOOK-003](RUNBOOK-003-database-migration-and-restore-drill.md).
-
-## Backups and recovery
-
-- Backups must be independent of the running database and off-site.
-- Restore must be tested on a schedule and recorded.
-- `scripts/db/verify-backup-restore.sh` proves a logical dump restores into a
-  scratch database with the same ledger, sampled row counts, forced RLS and the
-  OIDC creation function. It is not an off-site backup, PITR or RPO/RTO test.
-- Define RPO/RTO before claiming any recovery objective.
-- Distinguish backups from replication and high availability.
-- See [Geographic recovery](../deployment/GEOGRAPHIC-RECOVERY.md).
-
-## Nginx operations
-
-- Local verification: `scripts/proxy/run-nginx.ps1` (loopback 8080/8443).
-- Configuration is rendered from `infra/nginx/templates/opspilot.conf.template`.
-- `nginx -t` must pass before deployment.
-- The dedicated `opspilot_oidc_start` bucket applies only to
-  `GET /api/v1/auth/oidc/start`; tune `OIDC_START_RATE` and `OIDC_START_BURST`
-  from measured load. Defaults are `2r/m` and `20` (three immediate requests are
-  admitted with a burst of 2, then `429`).
-- `X-Request-ID` is set from `$request_id`, replacing client input so log
-  correlation cannot be spoofed through the proxy.
-- The access-log format records `$request_method $uri $server_protocol`, not
-  `$request`, and omits `$http_referer`; `/nginx-health` and
-  `/api/v1/health/` use `access_log off`. The `/api/v1/auth/oidc/callback`
-  query string therefore never reaches the access log.
-- `scripts/ci/run-nginx-e2e.sh` must pass before deployment; it now fails if a
-  sentinel query appears in either the Nginx or FastAPI log.
-- Production requires an approved certificate source, DNS and monitoring.
-- The local self-signed certificate is gitignored and must never be used in
-  production.
-
-## Known gaps and decisions
-
-| Gap | Decision needed |
-|---|---|
-| RPO/RTO/backup retention | MD |
-| Production hosting/region | MD/engineering |
-| Secret store | Security/engineering |
-| Monitoring stack and retention | Operations |
-| Production log pipeline sanitisation (query strings, cookies, headers) | Operations/security |
-| Worker/queue technology | Engineering when justified |
-| Object storage provider | Engineering/security |
-| Shared rate limiting at scale | Architecture |
-| Production migration/deployment pipeline and rollback authority | Engineering/release owner |
-| Production retention period and housekeeping schedule | Security/operations |
-
-None of the gaps above is closed by this document.
+Never use `docker compose down -v`, delete a named volume or reset a persistent database as routine troubleshooting. First identify the database, inspect its migration ledger, take a backup and agree the recovery path. The disposable restore drill is evidence of the procedure in a test environment, not proof of production recovery.

@@ -1,9 +1,11 @@
 # UTS Platform Control Plane Architecture
 
+> **Design proposal, not a delivered platform-administration product.** Some control-plane foundations exist for tenant registry and routing. The broader capabilities described here are not all implemented. See [current architecture](README.md).
+
 **Status:** Scope approved by the Managing Director for Release 0.2; architecture proposed for independent architecture/security/database/QA review. **Platform Control Plane implementation has not started.** The separate Release 0.2A identity/session boundary is committed on `release/0.2a-verification` (PR #1, draft) but is not approved. The superseded draft `0003_identity_control_plane.sql` is archived unapproved and is not an implementation of this document.
-**Date:** 2026-11-26  
-**Reconciliation:** Revised 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**. That review's findings are reviewer opinions; they are distinguished from facts verified by direct repository inspection in this document set, and they confer no approval. Security, Database and QA review gates remain open.  
-**Decision record:** [ADR-006: Platform Control Plane](ADR-006-platform-control-plane.md)  
+**Date:** 2026-11-26
+**Reconciliation:** Revised 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**. That review's findings are reviewer opinions; they are distinguished from facts verified by direct repository inspection in this document set, and they confer no approval. Security, Database and QA review gates remain open.
+**Decision record:** [ADR-006: Platform Control Plane](ADR-006-platform-control-plane.md)
 **Companions:** [Identity and access architecture](identity-access-architecture.md), [ADR-005](ADR-005-identity-provider-and-session-boundary.md), [Release 0.2 implementation plan](../product/RELEASE-0.2-IMPLEMENTATION-PLAN.md), [QA-001](../quality/QA-001-test-strategy.md)
 
 > This document describes a target architecture and the Release 0.2 minimum foundation. It must not be read as evidence that any module, table, route, permission, or test exists. The repository currently exposes only anonymous health routes; no platform control-plane code, schema, or route is implemented.

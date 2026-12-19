@@ -1,5 +1,7 @@
 # G-13 Independent security review package
 
+> **Independent review input, not an approval.** This package records evidence prepared for review. No signed independent security approval is implied.
+
 - **Date prepared:** 2026-12-14; **updated:** 2026-12-15 on consolidation into PR #3 · **Gate:** G-13 APPROVED TO PROCEED (MD, 2026-12-14)
 - **Status:** PACKAGE PREPARED — independent review NOT performed, NOT complete. Deferred until the product is sufficiently advanced. Internal/Codex checks must never be cited as this review.
 - **Source baseline:** SEC-001 implementation commit `b16494b` (annotated milestone tag `v0.3.0-mvp1-internal.1`), consolidated to `main` via PR #3.

@@ -1,11 +1,13 @@
 # UTS OpsPilot Foundation Architecture
 
+> **Earlier foundation baseline.** This document predates the completed MVP 2 and MVP 3 modules. Treat it as background design, not a complete description of the current system. See [current architecture](README.md).
+
 | Property | Value |
 |---|---|
 | Status | Proposed foundation baseline |
 | Scope | Initial application foundation |
 | Stack | Next.js + TypeScript, FastAPI + Python, PostgreSQL, Docker Compose |
-| Related specification | [UTS OpsPilot Official System Architecture](<UTS OpsPilot Official System Architecture.md>) |
+| Related specification | [UTS OpsPilot Official System Architecture](UTS%20OpsPilot%20Official%20System%20Architecture.md) |
 
 ## Purpose and scope
 

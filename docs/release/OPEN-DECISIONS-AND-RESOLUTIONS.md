@@ -1,5 +1,7 @@
 # Open decisions and resolutions — Phase 1
 
+> **Decision history.** Some entries refer to earlier release gates and require revalidation against the current product. Do not treat an old proposed disposition as current approval. Current product and release status is in [MVP scope](../product/MVP-SCOPE.md) and the [MVP 3 acceptance report](../quality/MVP3-FINAL-AUTOMATED-ACCEPTANCE-2026-12-19.md).
+
 - **Date:** 2026-12-14
 - **Branch:** `feat/p0.6-demo-documentation` @ `3956de4` (+ carrying commit)
 - **Status authority:** This document records engineering assessments and

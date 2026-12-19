@@ -1,5 +1,7 @@
 # Release 0.2A gate reconciliation
 
+> **Historical Release 0.2A gate record.** Its status and test totals belong to the earlier release review. It is not the current MVP 3 acceptance or production verdict. See [current quality index](README.md) and [MVP 3 acceptance report](MVP3-FINAL-AUTOMATED-ACCEPTANCE-2026-12-19.md).
+
 - **Status:** Current reconciliation record. **Release 0.2A remains NOT READY.**
 - **Date:** 2026-12-10 (original reconciliation 2026-12-01; WEB-01, SEC-01 and
   SEC-02 addenda 2026-12-08; dependency audit addendum 2026-12-09; release-control
