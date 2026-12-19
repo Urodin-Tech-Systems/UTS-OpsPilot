@@ -94,6 +94,8 @@ test("MVP3.5 owner reviews persisted readiness and step navigation", async ({ pa
   await expect(page).toHaveURL(`/organisations/${ORGANISATIONS.a}/services`);
   await page.getByRole("link", { name: "Onboarding", exact: true }).click();
   await expect(page).toHaveURL(`/organisations/${ORGANISATIONS.a}/onboarding`);
+  await expect(page.getByRole("heading", { name: "E2E Organisation A" })).toBeVisible();
+  await expect(page).toHaveTitle("Onboarding – OpsPilot");
   await expectNoSeriousA11yViolations(page);
 });
 

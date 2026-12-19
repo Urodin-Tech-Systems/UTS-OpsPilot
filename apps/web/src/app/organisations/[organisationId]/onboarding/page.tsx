@@ -1,4 +1,4 @@
-import { Metadata } from "next";
+import type { Metadata } from "next";
 import { OnboardingWorkspace } from "@/components/services/onboarding-workspace";
 
 export const dynamic = "force-dynamic";
