@@ -23,17 +23,30 @@ These are provider-side plan limits, not an OpsPilot service-level guarantee. Pr
 
 ## Platform-managed provider
 
-For a single platform-managed sender, inject the following settings into the API process environment. Leave them unset until the provider account and sender domain have been verified.
+A single platform-managed sender can use SMTP, Brevo API, Resend, or another supported adapter. The API **and background worker must receive the same provider settings**. For a Brevo SMTP relay, use a private environment file or secret manager:
 
 ```dotenv
-EMAIL_PLATFORM_PROVIDER=brevo
+EMAIL_PLATFORM_PROVIDER=smtp
 EMAIL_PLATFORM_SENDER_ADDRESS=notifications@your-verified-domain.example
 EMAIL_PLATFORM_SENDER_NAME=UTS OpsPilot
-EMAIL_PLATFORM_BREVO_API_KEY=<inject-through-secret-manager>
 EMAIL_PLATFORM_TIMEOUT_SECONDS=30
+SMTP_HOST=smtp-relay.brevo.com
+SMTP_PORT=587
+SMTP_USERNAME=<Brevo-SMTP-login>
+SMTP_PASSWORD=<Brevo-SMTP-key>
 ```
 
-For Resend, use `EMAIL_PLATFORM_PROVIDER=resend` and `EMAIL_PLATFORM_RESEND_API_KEY`. Do not set both keys and expect automatic fallback: provider selection is explicit. Restart/redeploy the API process after changing environment secrets. The application must report the platform provider as available before onboarding can count platform-managed email as ready.
+For Brevo API, use `EMAIL_PLATFORM_PROVIDER=brevo` and `EMAIL_PLATFORM_BREVO_API_KEY`. For Resend, use `EMAIL_PLATFORM_PROVIDER=resend` and `EMAIL_PLATFORM_RESEND_API_KEY`. Provider selection is explicit; there is no automatic switch between these credentials. The SMTP adapter uses STARTTLS on port 587 and verifies SMTP authentication without sending a message. A successful SMTP verification does **not** prove that the sender address is approved or that a message reaches an inbox.
+
+For this repository's local Compose demo, keep real provider credentials in a separate ignored `.env.email` file and load it after `.env.demo`:
+
+```powershell
+docker compose --env-file .env.demo --env-file .env.email --profile demo up -d --build api worker
+```
+
+The Compose API and worker services receive the same variables. Use this only for controlled local acceptance with synthetic OpsPilot data and an explicitly approved test recipient. Do not expose the demo stack publicly. For a deployed environment, inject the secrets through its secret manager and use a sender domain the organisation controls; a personal Gmail sender is not suitable for production/pilot delivery. Restart both API and worker after changing provider configuration.
+
+For Brevo API, provider verification additionally checks the account, authenticated sender domain, and active sender identity. For Resend, verification checks that the exact sender domain is verified and sending is enabled. The application must report the platform provider as available before onboarding can count platform-managed email as ready.
 
 ## Tenant-managed provider
 
