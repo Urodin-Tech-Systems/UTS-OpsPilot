@@ -3,7 +3,7 @@
 **Date:** 19 December 2026
 **Repository:** Urodin-Tech-Systems/UTS-OpsPilot
 **Branch:** `feat/mvp3.5-customer-onboarding-readiness`
-**Code under test:** `a25b608` plus the previously validated MVP3 implementation and the local platform-SMTP Compose wiring
+**Code under test:** `5d42dae` plus the previously validated MVP3 implementation and the local platform-SMTP Compose wiring
 **Environment:** Local Windows development machine; isolated synthetic E2E PostgreSQL/API stack, existing local Keycloak demo realm, and a private ignored `.env.email` overlay for provider verification.
 
 ## Executive result
@@ -102,6 +102,7 @@ OpsPilot's broader login/session security cases also passed in `apps/web/e2e/aut
 7. Moved one-time monitoring ingestion-token disclosure into the service drawer so it remains visible and interactive.
 8. Corrected modal/drawer stacking, dashboard colour contrast, responsive layout and navigation back to the operational overview.
 9. Anchored Next.js output tracing to the repository root to avoid unrelated lockfile discovery.
+10. Added explicit document titles for the services and onboarding routes, with browser assertions after client-side navigation to prevent a missing-title accessibility regression.
 
 The new regression tests are in:
 - `apps/web/e2e/overview.spec.ts`
@@ -111,14 +112,14 @@ Existing service, incident and transfer E2E tests were updated for the drawer in
 
 ## Real email-provider configuration check
 
-The existing local MOVA configuration supplied a working Brevo SMTP relay account. AgriFlow also contains provider settings, but its Resend and Brevo API keys returned HTTP 403 authorization errors on the provider account/domain verification endpoints; they were not treated as usable API credentials.
+Both existing local project configurations supplied SMTP credentials that successfully authenticate against the Brevo SMTP relay through OpsPilot's own adapter. AgriFlow's environment declares `EMAIL_PROVIDER=resend`, while its Django email backend and host are configured for Brevo SMTP; this is a mixed configuration, not proof of a working Resend API integration. Its Resend and Brevo API keys returned HTTP 403 authorization errors on the provider account/domain verification endpoints, so they were not treated as usable API credentials.
 
 - OpsPilot platform-provider resolution: **passed** (`smtp`).
 - OpsPilot `SmtpAdapter.verify`: **passed** using STARTTLS, SMTP authentication and the server NOOP check.
 - Compose configuration: **passed**; the API and background worker both receive the same platform provider, sender, SMTP host, username and password settings.
 - A private `.env.email` overlay was created from the existing local MOVA SMTP settings. It is covered by the repository `.env.*` ignore rule. No credentials were written to tracked files, printed, or committed.
 - No test email was sent. The source configuration does not establish an explicitly approved test recipient, and its recipient-verification flag is false. SMTP authentication alone does not prove sender approval, message acceptance or inbox delivery.
-- The configured sender in the source project is a personal Gmail address. It is acceptable only for a tightly controlled local diagnostic if the relay permits it; it is **not** a production/pilot sender. A domain controlled by UTS or the deploying organisation must be verified with SPF, DKIM and DMARC before release.
+- MOVA's configured sender is a personal Gmail address; AgriFlow's is a Resend test-domain address despite its Brevo SMTP backend. Neither is accepted as a production sender for OpsPilot without provider-side sender verification. A domain controlled by UTS or the deploying organisation must be verified with SPF, DKIM and DMARC before release.
 - The existing persistent demo database predates the current email-provider schema (the `email_providers` table is absent). I did not migrate or alter that database, restart its services, or touch its Docker volumes. The new Compose wiring and ignored email overlay are ready for a current-schema test environment; they are not activated in the older persistent demo stack.
 
 ## Operational limitations still open
