@@ -196,3 +196,18 @@ All writes require CSRF/Origin validation. Tenant/organisation resolved server-s
 | POST | `/integrations/inbound` | Bearer integration token (+ optional HMAC signature); **not proxied** |
 
 All session writes require CSRF/Origin validation. Secrets are returned exactly once (create/rotate) and never in list/get responses.
+
+## MVP 3.5 routes (customer onboarding and readiness)
+
+Design: [CUSTOMER-ONBOARDING-READINESS.md](../product/CUSTOMER-ONBOARDING-READINESS.md).
+
+| Method | Route | Permission | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/v1/organisations/{id}/onboarding` | `organisation.read` | Validated tenant only; computed readiness plus persisted completion; `Cache-Control: no-store`; step actions hidden without the step read permission |
+| POST | `/api/v1/organisations/{id}/onboarding/complete` | `organisation.manage` (owner only) | Session + Origin/CSRF; `409 ONBOARDING_NOT_READY`; audit row on transition |
+| POST | `/api/v1/organisations/{id}/onboarding/reopen` | `organisation.manage` (owner only) | Session + Origin/CSRF; clears acknowledgement; audit row on transition |
+| GET | `/organisations/{id}/onboarding` (web page) | Session (web); upstream enforces | Validated tenant only; owner completion/reopen controls and read-only role views |
+
+The Next.js proxy allowlists only these three API route shapes. Tests:
+`apps/api/tests/test_onboarding.py`, `tests/test_onboarding_database.py`,
+`apps/web/src/lib/onboarding.unit.spec.ts`, `apps/web/e2e/onboarding.spec.ts`.

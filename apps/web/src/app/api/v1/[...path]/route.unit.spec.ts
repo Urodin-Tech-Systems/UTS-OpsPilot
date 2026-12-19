@@ -252,6 +252,34 @@ test.describe("proxy incident allowlist", () => {
   }
 });
 
+test.describe("MVP 3.5 onboarding proxy allowlist", () => {
+  const org = "c0000000-0000-4000-8000-000000000001";
+
+  test("allows only onboarding read, complete and reopen shapes", async () => {
+    for (const path of [
+      ["organisations", org, "onboarding"],
+      ["organisations", org, "onboarding", "complete"],
+      ["organisations", org, "onboarding", "reopen"],
+    ]) {
+      const response = await proxyGetPath(path);
+      expect(response.status, path.join("/")).toBe(200);
+    }
+  });
+
+  test("rejects onboarding lookalikes and invalid tenant selectors", async () => {
+    for (const path of [
+      ["organisations", org, "onboarding", "extra"],
+      ["organisations", org, "onboarding", "complete", "extra"],
+      ["organisations", org, "onboarding", "settings"],
+      ["organisations", "not-a-uuid", "onboarding"],
+      ["organisations", org, "onboarding", "delete"],
+    ]) {
+      const response = await proxyGetPath(path);
+      expect(response.status, path.join("/")).toBe(404);
+    }
+  });
+});
+
 test.describe("proxy Set-Cookie forwarding", () => {
   test("forwards multiple independent cookies without combining or dropping", async () => {
     const response = await proxyGet([

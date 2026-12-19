@@ -7,6 +7,7 @@ import {
   fetchEmailAccess,
   listEmailOutbox,
   listScheduledReportExecutions,
+  providerVerificationErrorMessage,
   runScheduledReportNow,
   testSendEmailProvider,
   updateScheduledReport,
@@ -159,4 +160,54 @@ test("scheduled report helpers use documented routes and JSON bodies", async () 
   } finally {
     globalThis.fetch = original;
   }
+});
+
+
+test("createEmailProvider accepts Brevo and Resend API-key provider types", async () => {
+  const original = globalThis.fetch;
+  try {
+    for (const type of ["brevo", "resend"] as const) {
+      const capture: Capture = { url: "" };
+      const restore = stubFetch({ id: ID }, capture);
+      try {
+        await createEmailProvider(
+          ORG,
+          {
+            name: `${type} provider`,
+            type,
+            config: { timeout_seconds: 30 },
+            credentials: { api_key: "synthetic-test-key" },
+            sender_address: "ops@example.com",
+          },
+          "csrf-token",
+        );
+      } finally {
+        globalThis.fetch = restore;
+      }
+      expect(capture.url).toBe(`/api/v1/organisations/${ORG}/email/providers`);
+      expect(JSON.parse(String(capture.init?.body))).toMatchObject({
+        type,
+        credentials: { api_key: "synthetic-test-key" },
+      });
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+
+test("provider verification errors explain sender-domain and identity requirements", () => {
+  expect(providerVerificationErrorMessage("sender_domain_not_configured")).toContain(
+    "Add this sender domain",
+  );
+  expect(providerVerificationErrorMessage("sender_domain_not_verified")).toContain(
+    "SPF/DKIM authentication",
+  );
+  expect(providerVerificationErrorMessage("sender_not_verified")).toContain(
+    "Verify this exact sender address",
+  );
+  expect(providerVerificationErrorMessage("unexpected_error")).toBe(
+    "Provider verification failed (unexpected_error).",
+  );
+  expect(providerVerificationErrorMessage(null)).toBeNull();
 });

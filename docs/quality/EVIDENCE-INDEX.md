@@ -27,6 +27,8 @@ Database, Backend/API and QA reviews are still open.
 | Frontend typecheck/lint/unit | `apps/web` (`npm run typecheck|lint|test:unit`) | P0.5: clean; 45 unit tests |
 | Browser E2E against OIDC stub | `apps/web/e2e/{auth,tenant-security,inventory,nginx-proxy}.spec.ts`, `scripts/e2e/run-e2e.ps1` | 43 passed in CI run `47622254409` (historical, stub stack) |
 | Live demo-stack Playwright (opt-in) | `apps/web/e2e/{demo,members,transfers,audit}.spec.ts` | Sequential runs: demo, members, transfers, audit specs pass against `https://localhost:8443` (see README P0.3–P0.5 tables) |
+| Real open-source target exercise | `apps/web/e2e/real-keycloak-acceptance.spec.ts` | 1 passed against real Keycloak 26.3.2; current OpsPilot code ran on disposable E2E tenant; controlled synthetic critical event, incident lifecycle and recovery verified. See [exercise report](REAL-OPEN-SOURCE-SYSTEM-TEST-KEYCLOAK.md). |
+| Manual full-product acceptance | [MVP 1–3 manual guide](MVP3-MANUAL-ACCEPTANCE-TEST-GUIDE.md) | Prepared for user execution; not yet manually executed. |
 
 Run the demo specs one file at a time: they share the persistent demo
 database, and parallel runs race on role/transfer state.
@@ -195,3 +197,11 @@ MVP 3 or MVP 4); see INTEGRATIONS-AUTOMATION.md limitations.
   verifying their commits/merge parents are present in `main`. The
   `docs/production-readiness-sec001` branch and
   `v0.3.0-mvp1-internal.1` tag remain preserved.
+
+## MVP 3 integrated operational acceptance — 17 December 2026
+
+- **Milestone tag:** `v0.4.0-mvp3-internal.1` at `70cc5a9` on `feat/mvp3.5-customer-onboarding-readiness`; PR #13 remains open and unmerged.
+- [MVP 3 operational acceptance report](MVP3-OPERATIONAL-ACCEPTANCE.md): local browser, PostgreSQL, tenant-isolation, worker/email, migration, frontend and backup/restore evidence; explicit live-provider and production-release blockers.
+- [Full manual acceptance guide](MVP3-MANUAL-ACCEPTANCE-TEST-GUIDE.md): first end-to-end user pass across MVP 1–3; prepared, not yet executed by the user.
+- [Real Keycloak target-system exercise](REAL-OPEN-SOURCE-SYSTEM-TEST-KEYCLOAK.md): 1 passed; real Keycloak discovery, authenticated monitoring events, duplicate replay, invalid-token rejection, incident lifecycle and recovery on disposable E2E tenant.
+- [Transactional email provider setup](../operations/EMAIL-PROVIDER-SETUP.md): Brevo/Resend configuration, sender-domain prerequisites, quota notes and safe live-delivery procedure.

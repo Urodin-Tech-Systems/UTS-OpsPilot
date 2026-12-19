@@ -25,6 +25,7 @@ import {
   listScheduledReportExecutions,
   listScheduledReports,
   processDueEmail,
+  providerVerificationErrorMessage,
   retryEmailOutbox,
   runScheduledReportNow,
   testSendEmailProvider,
@@ -57,7 +58,15 @@ type Tab = "providers" | "routing" | "history" | "operations" | "schedules";
 
 const ORGANISATION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PROVIDER_TYPES: EmailProviderType[] = ["smtp", "sendgrid", "mailgun", "ses"];
+const PROVIDER_TYPES: EmailProviderType[] = ["smtp", "sendgrid", "mailgun", "ses", "brevo", "resend"];
+const PROVIDER_TYPE_LABELS: Record<EmailProviderType, string> = {
+  smtp: "SMTP",
+  sendgrid: "SendGrid",
+  mailgun: "Mailgun",
+  ses: "Amazon SES",
+  brevo: "Brevo",
+  resend: "Resend",
+};
 const REPORT_TYPES: ReportType[] = ["incident_summary", "service_health", "operational_summary"];
 const OUTBOX_STATUSES: EmailOutboxStatus[] = ["pending", "processing", "delivered", "failed", "dead"];
 const CATEGORIES = [
@@ -429,7 +438,7 @@ export function EmailAdminWorkspace({ organisationId }: { organisationId: string
       setNotice(
         result.verification_ok
           ? `${provider.name} verified successfully.`
-          : `Verification failed${result.error_code ? `: ${result.error_code}` : "."}`,
+          : providerVerificationErrorMessage(result.error_code) ?? "Provider verification failed. Check the configuration and try again.",
       );
     });
   }
@@ -502,8 +511,8 @@ export function EmailAdminWorkspace({ organisationId }: { organisationId: string
 
   return (
     <main className="inventory-page">
-      <Link className="inventory-back-link" href="/">
-        All organizations
+      <Link className="inventory-back-link" href={`/organisations/${organisationId}/overview`}>
+        Operations overview
       </Link>
       <header className="inventory-header">
         <div>
@@ -528,6 +537,9 @@ export function EmailAdminWorkspace({ organisationId }: { organisationId: string
           </Link>
           <Link className="secondary-button" href={`/organisations/${organisationId}/integrations`}>
             Integrations
+          </Link>
+          <Link className="secondary-button" href={`/organisations/${organisationId}/onboarding`}>
+            Onboarding
           </Link>
         </nav>
       </header>
@@ -596,7 +608,7 @@ export function EmailAdminWorkspace({ organisationId }: { organisationId: string
                       >
                         {PROVIDER_TYPES.map((type) => (
                           <option key={type} value={type}>
-                            {type}
+                            {PROVIDER_TYPE_LABELS[type]}
                           </option>
                         ))}
                       </select>
@@ -650,8 +662,15 @@ export function EmailAdminWorkspace({ organisationId }: { organisationId: string
                         rows={3}
                         value={providerCredentials}
                         onChange={(e) => setProviderCredentials(e.target.value)}
-                        placeholder='{"username":"ops","password":"..."}'
+                        placeholder={
+                          providerType === "brevo" || providerType === "resend"
+                            ? '{"api_key":"..."}'
+                            : '{"username":"ops","password":"..."}'
+                        }
                       />
+                      {providerType === "brevo" || providerType === "resend" ? (
+                        <p>Use the provider API key as <code>api_key</code>. OpsPilot checks the exact sender domain during verification; publish the provider DNS records and verify the sender first.</p>
+                      ) : null}
                     </div>
                   </div>
                   <div className="inventory-form-actions">
@@ -685,7 +704,9 @@ export function EmailAdminWorkspace({ organisationId }: { organisationId: string
                         </div>
                         <div>
                           Verified: {formatWhen(provider.verified_at)} · Last used: {formatWhen(provider.last_used_at)}
-                          {provider.verification_error ? ` · Error: ${provider.verification_error}` : ""}
+                          {provider.verification_error
+                            ? ` | Error: ${providerVerificationErrorMessage(provider.verification_error) ?? provider.verification_error}`
+                            : ""}
                         </div>
                       </div>
                       {canManage ? (

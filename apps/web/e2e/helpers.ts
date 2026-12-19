@@ -114,6 +114,32 @@ export function resetDatabase(): void {
      WHERE id = '${ACCOUNTS.disabled}';
     UPDATE auth.web_sessions SET revoked_at = now() WHERE revoked_at IS NULL;
     DELETE FROM auth.oidc_transactions;
+    DELETE FROM organisation_onboarding
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+
+    -- Email and scheduled-worker rows must be cleared before provider/member
+    -- fixtures are rebuilt; otherwise one spec's verified provider can make
+    -- onboarding appear ready in a later test.
+    DELETE FROM scheduled_report_executions
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM worker_jobs
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM scheduled_reports
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM email_delivery_attempts
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM email_outbox
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM email_routing_policies
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM email_templates
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM email_providers
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM email_branding
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
+    DELETE FROM worker_heartbeats
+     WHERE organisation_id IN ('${ORGANISATIONS.a}', '${ORGANISATIONS.b}');
 
     -- Service/monitoring rows first: their composite FKs (RESTRICT) would
     -- otherwise block the asset/site cleanup below.

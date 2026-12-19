@@ -366,8 +366,8 @@ export function IntegrationsWorkspace({ organisationId }: { organisationId: stri
 
   return (
     <main className="inventory-page">
-      <Link className="inventory-back-link" href="/">
-        All organizations
+      <Link className="inventory-back-link" href={`/organisations/${organisationId}/overview`}>
+        Operations overview
       </Link>
       <header className="inventory-header">
         <div>
@@ -386,6 +386,9 @@ export function IntegrationsWorkspace({ organisationId }: { organisationId: stri
           </Link>
           <Link className="secondary-button" href={`/organisations/${organisationId}/notifications`}>
             Notifications
+          </Link>
+          <Link className="secondary-button" href={`/organisations/${organisationId}/onboarding`}>
+            Onboarding
           </Link>
         </nav>
       </header>

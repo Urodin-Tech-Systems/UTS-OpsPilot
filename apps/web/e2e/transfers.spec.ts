@@ -36,14 +36,19 @@ async function openFirstAssetTransfers(page: Page) {
   ).toBeVisible({ timeout: 30000 });
   await page.getByRole("tab", { name: /assets/i }).click();
   const assetsList = page.getByRole("list", { name: "Assets" });
-  const assetItem = assetsList.getByRole("listitem").first();
-  await expect(assetItem).toBeVisible({ timeout: 30000 });
-  const assetName = (await assetItem.locator("h3").first().innerText()).trim();
+  const assetRow = assetsList.getByRole("listitem").first();
+  await expect(assetRow).toBeVisible({ timeout: 30000 });
+  const assetName = (await assetRow.locator("h3").first().innerText()).trim();
   expect(assetName).not.toBe("");
-  await assetItem
+  await assetRow
+    .getByRole("button", { name: `View details for ${assetName}`, exact: true })
+    .click();
+  const assetDrawer = page.getByRole("dialog", { name: assetName });
+  await expect(assetDrawer).toBeVisible();
+  await assetDrawer
     .getByRole("button", { name: `Transfers for ${assetName}`, exact: true })
     .click();
-  return { assetItem, assetName };
+  return { assetDrawer, assetName };
 }
 
 test("owner transfers asset custody: initiate then complete", async ({
@@ -57,9 +62,9 @@ test("owner transfers asset custody: initiate then complete", async ({
   page.on("pageerror", (e) => errors.push(String(e)));
 
   await login(page, "demo.admin", "demo-admin-password");
-  const { assetItem, assetName } = await openFirstAssetTransfers(page);
+  const { assetDrawer, assetName } = await openFirstAssetTransfers(page);
 
-  const custodianHint = assetItem
+  const custodianHint = assetDrawer
     .locator("p")
     .filter({ hasText: "Custodian:" })
     .first();
@@ -70,7 +75,7 @@ test("owner transfers asset custody: initiate then complete", async ({
   const targetCustodian =
     currentCustodian === "Demo User" ? "Demo Admin" : "Demo User";
 
-  const transfersList = assetItem.getByRole("list", {
+  const transfersList = assetDrawer.getByRole("list", {
     name: `Transfers for ${assetName}`,
   });
   const pendingHeading = transfersList.getByRole("heading", {
@@ -80,17 +85,17 @@ test("owner transfers asset custody: initiate then complete", async ({
   // A previous interrupted run may have left a pending transfer for
   // this asset; completing it still exercises the same workflow.
   if ((await pendingHeading.count()) === 0) {
-    await assetItem.getByLabel("New custodian").selectOption({
+    await assetDrawer.getByLabel("New custodian").selectOption({
       label: targetCustodian,
     });
-    await assetItem.getByLabel("Notes (optional)").fill("E2E transfer check");
-    await assetItem
+    await assetDrawer.getByLabel("Notes (optional)").fill("E2E transfer check");
+    await assetDrawer
       .getByRole("button", { name: "Review transfer", exact: true })
       .click();
-    await expect(assetItem.getByText(/Review this transfer/)).toBeVisible({
+    await expect(assetDrawer.getByText(/Review this transfer/)).toBeVisible({
       timeout: 15000,
     });
-    await assetItem
+    await assetDrawer
       .getByRole("button", { name: "Confirm transfer", exact: true })
       .click();
     await expect(pendingHeading).toBeVisible({ timeout: 15000 });
@@ -99,7 +104,7 @@ test("owner transfers asset custody: initiate then complete", async ({
     console.log("TRANSFER_PENDING_FROM_EARLIER_RUN");
   }
 
-  await assetItem
+  await assetDrawer
     .getByRole("button", {
       name: `Complete transfer for ${assetName}`,
       exact: true,
@@ -136,25 +141,25 @@ test("viewer can view transfers but cannot initiate or complete", async ({
   test.skip(process.env.E2E_DEMO !== "1", "demo stack only (set E2E_DEMO=1)");
 
   await login(page, "demo.viewer", "demo-viewer-password");
-  const { assetItem } = await openFirstAssetTransfers(page);
+  const { assetDrawer } = await openFirstAssetTransfers(page);
 
   await expect(
-    assetItem.locator("p").filter({ hasText: "Custodian:" }).first(),
+    assetDrawer.locator("p").filter({ hasText: "Custodian:" }).first(),
   ).toBeVisible({ timeout: 15000 });
   await expect(
-    assetItem.getByRole("button", { name: "Initiate transfer", exact: true }),
+    assetDrawer.getByRole("button", { name: "Initiate transfer", exact: true }),
   ).toHaveCount(0);
   await expect(
-    assetItem.getByRole("button", { name: "Review transfer", exact: true }),
+    assetDrawer.getByRole("button", { name: "Review transfer", exact: true }),
   ).toHaveCount(0);
   await expect(
-    assetItem.getByRole("button", { name: "Confirm transfer", exact: true }),
+    assetDrawer.getByRole("button", { name: "Confirm transfer", exact: true }),
   ).toHaveCount(0);
   await expect(
-    assetItem.getByRole("button", { name: /complete transfer/i }),
+    assetDrawer.getByRole("button", { name: /complete transfer/i }),
   ).toHaveCount(0);
   await expect(
-    assetItem.getByRole("button", { name: /cancel transfer/i }),
+    assetDrawer.getByRole("button", { name: /cancel transfer/i }),
   ).toHaveCount(0);
   console.log("VIEWER_READ_ONLY_OK");
 });

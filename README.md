@@ -6,9 +6,10 @@
 
 UTS OpsPilot is an actively developed engineering project from [Urodin Tech Systems](https://github.com/Urodin-Tech-Systems). It combines a Next.js operations workspace, a FastAPI application boundary and PostgreSQL-backed tenant isolation in a multi-tenant IT operations platform. The foundation covers identity, sessions, authorisation, inventory and auditability; MVP 2 adds service monitoring, incident management, notifications, reporting, webhook integrations and limited automation.
 
-> **Current status: MVP 1 and MVP 2 are implemented and merged into `main`.** MVP 2 (Service Registry & Monitoring, Incident Management, Notifications & Reporting, Integrations & Automation) was consolidated through [PR #8](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/8), merge `008a952`. The integrated CI run `49738163338` passed Backend, Frontend, Browser E2E and Nginx E2E checks. This is internal engineering verification, **not production approval**.
+> **Current status: MVP 1 and MVP 2 are merged into `main`; MVP 3 local integrated acceptance is complete and tagged `v0.4.0-mvp3-internal.1` on the current feature branch. PR #13 remains open and unmerged. A real Keycloak target-system exercise passed on the disposable E2E stack. Live-provider email delivery remains unverified, and production release is not approved.** MVP 2 (Service Registry & Monitoring, Incident Management, Notifications & Reporting, Integrations & Automation) was consolidated through [PR #8](https://github.com/Urodin-Tech-Systems/UTS-OpsPilot/pull/8), merge `008a952`. The integrated CI run `49738163338` passed Backend, Frontend, Browser E2E and Nginx E2E checks. This is internal engineering verification, **not production approval**.
 > MVP 1 remains demo-ready and internally verified, not production-approved. Independent G-13/G-14/G-15 reviews and G-16 acceptance remain deferred. See [Phase 1 readiness](docs/release/PHASE-1-MVP-READINESS.md), [MVP scope](docs/product/MVP-SCOPE.md), the [QA matrix](docs/quality/QA-ACCEPTANCE-MATRIX.md) and [evidence index](docs/quality/EVIDENCE-INDEX.md).
-> Outbound webhook deliveries currently use the persisted outbox and API-triggered `process-due` processing. A continuously running background worker is a follow-on MVP 3/4 item. Production email delivery and production hosting/identity-provider setup are not verified or approved.
+> MVP 3 adds a continuous background worker, email provider administration/delivery, onboarding readiness and Brevo/Resend adapters. The free-provider adapters are deterministically tested; real sender-domain verification and live delivery are not yet verified. Production hosting/identity-provider setup and formal release acceptance remain outstanding.
+> Local evidence: 439 backend tests, 102 PostgreSQL integration tests, 78 browser E2E tests (7 skipped), 9 onboarding lifecycle tests, 97 frontend unit tests, 35 Brevo/Resend adapter/API tests, Nginx E2E, production build, tenant migrations and logical backup/restore drill passed. See the [MVP 3 operational acceptance report](docs/quality/MVP3-OPERATIONAL-ACCEPTANCE.md), [full manual acceptance guide](docs/quality/MVP3-MANUAL-ACCEPTANCE-TEST-GUIDE.md), [real Keycloak system exercise](docs/quality/REAL-OPEN-SOURCE-SYSTEM-TEST-KEYCLOAK.md) and [email provider setup](docs/operations/EMAIL-PROVIDER-SETUP.md).
 
 ## Why I built this
 
@@ -60,10 +61,11 @@ The product direction is a multi-tenant platform for managing infrastructure and
 | Audit viewer, dashboard and CSV export (P0.5) | Owners and admins (`audit.read`) can browse the organisation's recorded audit events — member administration, inventory changes and asset transfers — with action/resource/actor/date filters, bounded pagination, a summary dashboard (totals, last-24h/7d/30d counts, breakdowns by action, resource type and actor), and a CSV export capped at 1,000 rows. Records are read-only and tenant-scoped server-side under the existing forced-RLS `audit_events` table; sensitive detail keys are stripped and CSV cells are neutralised against spreadsheet formula injection. |
 | Platform Control Plane | **Foundation implemented (SEC-001):** `control.tenants` registry, routing metadata and provisioning status exist; the broader platform-administration product (ADR-006) remains deferred. |
 | Incident response and automation | **MVP 2 implemented:** incident lifecycle, notifications, operational reporting, inbound/outbound webhooks and limited automation rules. Continuous outbound worker and AI-assisted operations remain follow-on work. |
+| Customer onboarding and readiness (MVP 3.5) | Organisation-scoped onboarding checklist computed from current profile, team, service, monitoring, email, integration and scheduled-report facts. The owner can record or reopen a persisted, audited completion acknowledgement; regressions surface as `needs_attention`. See [onboarding design](docs/product/CUSTOMER-ONBOARDING-READINESS.md). |
 
 ## Current milestone and roadmap
 
-**Current milestone: MVP 2 complete and consolidated into `main` (PR #8, merge `008a952`).** MVP 1 and MVP 2 are internally implemented and CI-verified; neither is production-approved.
+**Current milestone: MVP 3 local integrated acceptance passed.** The remaining external gate is real Brevo/Resend delivery using a verified sender domain and approved recipient; independent reviews and production release approval remain outstanding.
 
 | Milestone | Status |
 |---|---|
@@ -72,6 +74,7 @@ The product direction is a multi-tenant platform for managing infrastructure and
 | MVP 2B — Incident Management | **Merged into `main`** (PR #8). |
 | MVP 2C — Notifications & Operational Reporting | **Merged into `main`** (PR #8). Email delivery is not verified with a production provider. |
 | MVP 2D — Integrations & Automation Foundations | **Merged into `main`** (PR #8). Outbound delivery is persisted and retryable but currently API-triggered; a background worker remains outstanding. |
+| MVP 3.5 — customer onboarding and readiness | **Implemented on feature branch; local integrated acceptance passed; PR #13 CI passed all four jobs on d925403; PR remains open:** computed readiness checklist and audited completion acknowledgement. |
 | MVP 3/4 — operational maturity | Follow-on: continuous outbound worker, production delivery configuration, stronger operational controls and customer/pilot readiness, sequenced by validated need. |
 | AI-assisted investigation and remediation | Deferred; any future actions must remain bounded, auditable and subject to explicit authorization. |
 

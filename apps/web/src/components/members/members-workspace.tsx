@@ -244,8 +244,8 @@ export function MembersWorkspace({
 
   return (
     <main className="inventory-page">
-      <Link className="inventory-back-link" href="/">
-        ← All organizations
+      <Link className="inventory-back-link" href={`/organisations/${organisationId}/overview`}>
+        ← Operations overview
       </Link>
 
       <header className="inventory-header">
@@ -268,6 +268,12 @@ export function MembersWorkspace({
             href={`/organisations/${organisationId}/audit`}
           >
             Audit trail
+          </Link>
+          <Link
+            className="secondary-button"
+            href={`/organisations/${organisationId}/onboarding`}
+          >
+            Onboarding
           </Link>
         </nav>
       </header>

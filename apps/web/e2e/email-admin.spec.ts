@@ -62,3 +62,28 @@ test("MVP3.4 owner configures an email provider and scheduled report", async ({ 
   await expect(schedule.getByText("disabled")).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 });
+
+
+test("owner can configure Brevo and Resend providers using API-key credentials", async ({ page }) => {
+  await loginAs(page, USERS.owner);
+  await page.goto(`/organisations/${ORGANISATIONS.a}/email`);
+  await expect(page.getByRole("heading", { name: "Email administration" })).toBeVisible();
+
+  for (const type of ["brevo", "resend"] as const) {
+    const name = `E2E ${type} Provider`;
+    await page.locator("#email-provider-name").fill(name);
+    await page.locator("#email-provider-type").selectOption(type);
+    await expect(page.locator("#email-provider-credentials")).toHaveAttribute("placeholder", '{"api_key":"..."}');
+    await page.locator("#email-provider-sender").fill("ops@e2e.invalid");
+    await page.locator("#email-provider-config").fill(JSON.stringify({ timeout_seconds: 30 }));
+    await page.locator("#email-provider-credentials").fill(JSON.stringify({ api_key: `${type}-synthetic-key` }));
+    await page.getByRole("button", { name: "Add provider" }).click();
+
+    await expect(page.getByText("Email provider created.")).toBeVisible();
+    const provider = page.getByRole("listitem").filter({ hasText: name });
+    await expect(provider).toBeVisible();
+    await expect(provider).toContainText(type);
+    await expect(provider.getByText("configured")).toBeVisible();
+    await expect(page.getByText(`${type}-synthetic-key`)).toHaveCount(0);
+  }
+});

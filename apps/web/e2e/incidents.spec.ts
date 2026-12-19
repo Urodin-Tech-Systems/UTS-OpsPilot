@@ -63,10 +63,15 @@ test.describe("incident management", () => {
       .getByRole("button", { name: "View incident" })
       .click();
     const detail = page.locator('section[aria-labelledby="incident-detail-title"]');
+    await expect(detail).toBeVisible();
+    await expect(detail).toHaveAttribute("role", "dialog");
+    await expect(page.locator(".inventory-detail-backdrop")).toBeVisible();
     await expect(detail.getByText(/E2E Service A1/)).toBeVisible();
     await expect(
       detail.getByRole("button", { name: "Acknowledge" }),
     ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
     await expectNoSeriousA11yViolations(page);
   });
 
@@ -87,6 +92,7 @@ test.describe("incident management", () => {
 
     await expect(page.getByText(/incident INC-/i)).toBeVisible();
     const detail = page.locator('section[aria-labelledby="incident-detail-title"]');
+    await expect(detail).toHaveAttribute("role", "dialog");
     await expect(detail.getByText("E2E manual outage")).toBeVisible();
 
     await detail.getByRole("button", { name: "Acknowledge" }).click();

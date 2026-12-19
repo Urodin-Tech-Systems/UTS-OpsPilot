@@ -75,6 +75,8 @@ export function AssetPanel({
   const [sitesError, setSitesError] = useState<string | null>(null);
   const [formMode, setFormMode] = useState<FormMode | null>(null);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
+  const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
+  const selectedAssetId = selectedAsset?.id ?? null;
   const [formSaving, setFormSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -118,11 +120,9 @@ export function AssetPanel({
     return () => clearTimeout(handle);
   }, [searchInput]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Asset[]> => {
     const sequence = ++requestSequence.current;
-    // Keep the current list mounted during background reloads (e.g.
-    // after a transfer completes): replacing it with the loading
-    // state would unmount rows and lose per-asset panel state.
+    // Keep the current list mounted during background reloads.
     setState((previous) =>
       previous.status === "ready" ? previous : { status: "loading" },
     );
@@ -142,19 +142,30 @@ export function AssetPanel({
           total: result.total,
         });
       }
+      return result.items;
     } catch (error) {
-      if (sequence !== requestSequence.current) return;
+      if (sequence !== requestSequence.current) return [];
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         onAccessLost();
-        return;
+        return [];
       }
       setState({ status: "error", message: errorMessage(error) });
+      return [];
     }
   }, [appliedSearch, filter, offset, onAccessLost, organisationId, siteFilter]);
 
   useEffect(() => {
     void load();
   }, [load, reloadToken]);
+
+  useEffect(() => {
+    if (!selectedAssetId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedAsset(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [selectedAssetId]);
 
   const siteNames = useMemo(() => {
     const map = new Map<string, Site>();
@@ -463,6 +474,14 @@ export function AssetPanel({
                     </dl>
                   </div>
                   <div className="inventory-record-actions">
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => setSelectedAsset(asset)}
+                      aria-label={`View details for ${asset.name}`}
+                    >
+                      View details
+                    </button>
                     {canWrite && asset.status !== "archived" ? (
                       <button
                         type="button"
@@ -495,20 +514,60 @@ export function AssetPanel({
                       )
                     ) : null}
                   </div>
-                  <TransfersPanel
-                    organisationId={organisationId}
-                    asset={asset}
-                    csrf={csrf}
-                    canManage={canManage}
-                    sites={sites}
-                    onNotify={onNotify}
-                    onAccessLost={onAccessLost}
-                    onAssetChanged={() => void load()}
-                  />
                 </li>
               );
             })}
           </ul>
+          {selectedAsset ? (
+            <div className="inventory-detail-backdrop" onClick={() => setSelectedAsset(null)}>
+              <section
+                className="inventory-panel inventory-detail-drawer"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="asset-detail-title"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="inventory-panel-header">
+                  <div>
+                    <p className="eyebrow">ASSET DETAILS</p>
+                    <h2 id="asset-detail-title">{selectedAsset.name}</h2>
+                    <p className="inventory-record-meta">
+                      <StatusBadge status={selectedAsset.status} /> {ASSET_TYPE_LABELS[selectedAsset.asset_type] ?? selectedAsset.asset_type}
+                    </p>
+                  </div>
+                  <button type="button" className="secondary-button" onClick={() => setSelectedAsset(null)}>
+                    Close
+                  </button>
+                </div>
+                <dl className="inventory-record-meta asset-detail-meta">
+                  <div><dt>Site</dt><dd>{selectedAsset.site_id ? siteNames.get(selectedAsset.site_id)?.name ?? "Site unavailable" : "Unassigned"}</dd></div>
+                  <div><dt>Custodian</dt><dd>{selectedAsset.custodian_label ?? "Unassigned"}</dd></div>
+                  <div><dt>Hostname</dt><dd>{selectedAsset.hostname ?? "Not recorded"}</dd></div>
+                  <div><dt>Serial number</dt><dd>{selectedAsset.serial_number ?? "Not recorded"}</dd></div>
+                  <div><dt>Created</dt><dd>{new Date(selectedAsset.created_at).toLocaleString()}</dd></div>
+                  <div><dt>Last updated</dt><dd>{new Date(selectedAsset.updated_at).toLocaleString()}</dd></div>
+                  <div><dt>Asset reference</dt><dd><code>{selectedAsset.id}</code></dd></div>
+                </dl>
+                <TransfersPanel
+                  organisationId={organisationId}
+                  asset={selectedAsset}
+                  csrf={csrf}
+                  canManage={canManage}
+                  sites={sites}
+                  onNotify={onNotify}
+                  onAccessLost={onAccessLost}
+                  onAssetChanged={async () => {
+                    const refreshedAssets = await load();
+                    setSelectedAsset((current) =>
+                      current
+                        ? refreshedAssets.find((asset) => asset.id === current.id) ?? current
+                        : current,
+                    );
+                  }}
+                />
+              </section>
+            </div>
+          ) : null}
           <div className="inventory-pagination">
             <p>
               {total !== undefined && total > 0

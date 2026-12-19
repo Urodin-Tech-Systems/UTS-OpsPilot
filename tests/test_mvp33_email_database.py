@@ -215,6 +215,7 @@ def test_provider_credentials_encrypted_and_verified(engines):
     assert decrypt_credentials(row["credentials_enc"])["password"] == "super-secret-password"
     assert row["status"] == "verified"
     assert registry.adapters["smtp"].verify_calls
+    assert registry.adapters["smtp"].verify_calls[0][0]["sender_address"] == "ops@example.com"
 
     with pytest.raises(EmailValidationError) as exc:
         store.create_provider(
