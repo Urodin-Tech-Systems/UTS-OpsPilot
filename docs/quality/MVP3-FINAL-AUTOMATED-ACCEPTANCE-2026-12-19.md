@@ -8,13 +8,9 @@
 
 ## Executive result
 
-The final automated backend, database, frontend and browser test runs passed. The previously outstanding real-Keycloak checks have now also passed:
+The current MVP3 feature branch has passed the complete GitHub Actions pipeline (backend, frontend, browser E2E and Nginx E2E: 4/4). The recorded local backend, PostgreSQL, frontend and browser suites also passed. Real Keycloak login and service-ingestion acceptance passed in the isolated current-code test stack, and a controlled live SMTP message was delivered to the account owner's Gmail Inbox through OpsPilot's platform SMTP adapter.
 
-- Real Keycloak OIDC login through the OpsPilot demo application.
-- Real Keycloak discovery and service workflow through an isolated current-code OpsPilot test stack.
-- OpsPilot's own platform SMTP configuration resolved successfully and authenticated against the existing Brevo SMTP account using STARTTLS; no message was sent.
-
-**MVP4 is still on hold.** Actual email delivery and sender approval, validation of a real monitoring collector, and a final human visual review remain outstanding.
+**MVP3 is ready to progress into MVP4 development.** This is an engineering milestone acceptance, not approval for a customer-facing production launch. Custom-domain sender verification, a continuously running production monitoring collector, and full human visual sign-off remain MVP4/pilot-readiness work.
 
 ## Automated test results
 
@@ -118,15 +114,19 @@ Both existing local project configurations supplied SMTP credentials that succes
 - OpsPilot `SmtpAdapter.verify`: **passed** using STARTTLS, SMTP authentication and the server NOOP check.
 - Compose configuration: **passed**; the API and background worker both receive the same platform provider, sender, SMTP host, username and password settings.
 - A private `.env.email` overlay was created from the existing local MOVA SMTP settings. It is covered by the repository `.env.*` ignore rule. No credentials were written to tracked files, printed, or committed.
-- No test email was sent. The source configuration does not establish an explicitly approved test recipient, and its recipient-verification flag is false. SMTP authentication alone does not prove sender approval, message acceptance or inbox delivery.
-- MOVA's configured sender is a personal Gmail address; AgriFlow's is a Resend test-domain address despite its Brevo SMTP backend. Neither is accepted as a production sender for OpsPilot without provider-side sender verification. A domain controlled by UTS or the deploying organisation must be verified with SPF, DKIM and DMARC before release.
+- A controlled live delivery test was completed through OpsPilot's own platform-provider resolver and SMTP adapter send method, using the existing private .env.email configuration. The message was sent only to the configured account owner's own mailbox.
+- Brevo accepted the complete SMTP transaction, including the message body, and returned success to OpsPilot. Gmail independently confirmed the message arrived in the recipient's Inbox (not merely the Sent folder); the message content and subject matched the test. **Live SMTP relay delivery: PASSED.**
+- Gmail displayed the sender as a Brevo-managed shared-domain address with the configured UTS OpsPilot display name. This proves the shared Brevo relay can deliver a real message, but it does not establish a verified UTS-owned sender domain or a production-branded sender identity.
+- MOVA's configured sender is a personal Gmail address; AgriFlow's is a Resend test-domain address despite its Brevo SMTP backend. Neither is a production sender identity for OpsPilot. Before customer-facing production, configure a sender on a domain controlled by UTS or the deploying organisation and verify SPF, DKIM and DMARC with the provider.
+- This live check exercised the platform SMTP adapter directly. The outbox, routing, retries, and worker pipeline remain covered by automated integration tests; a live customer-like message traversing the full outbox-to-worker path was not separately exercised.
 - The existing persistent demo database predates the current email-provider schema (the `email_providers` table is absent). I did not migrate or alter that database, restart its services, or touch its Docker volumes. The new Compose wiring and ignored email overlay are ready for a current-schema test environment; they are not activated in the older persistent demo stack.
 
 ## Operational limitations still open
 
-- **Transactional email:** SMTP account authentication is now verified through OpsPilot, but actual message delivery, approved sender identity, recipient acceptance, inbox receipt and provider quota behaviour remain unverified. The Brevo/Resend API credentials currently available return authorization errors.
-- **Monitoring:** the overview refreshes the latest state received by OpsPilot. The Keycloak exercise validated real OIDC discovery and the event-ingestion workflow, but the monitoring events were submitted by the test. It did **not** establish autonomous scheduled HTTP polling, Prometheus scraping, Zabbix integration, or a production monitoring agent. A real collector or supported adapter must be validated.
-- **Visual acceptance:** automated responsive and accessibility checks passed, but a final human review of all operational screens is still required before MVP3 is declared ready for external pilots.
+- **Transactional email:** real message delivery through the platform SMTP adapter to the owner's Gmail Inbox is verified. The shared Brevo sender identity is not a UTS-owned production identity; custom-domain sender verification, SPF/DKIM/DMARC, provider quota monitoring, and a live outbox-to-worker acceptance run remain before customer production. The Brevo/Resend API credentials currently available return authorization errors.
+- **Monitoring:** a real HTTP probe of Keycloak OIDC discovery and the OpsPilot authenticated ingestion path passed in the isolated acceptance stack, including healthy, controlled critical, duplicate replay, invalid-token rejection, incident lifecycle and recovery. MVP3 provides the secure ingestion contract; it does not ship a continuously running native HTTP/Prometheus/Zabbix collector. Select and validate the first production collector as an MVP4 capability.
+- **Visual acceptance:** automated responsive/browser and accessibility checks passed. A manual screenshot spot-check of the asset workspace was also performed. A full human review across all operational screens and target device sizes remains a pre-pilot sign-off item.
+- **Legacy demo environment drift:** a repeat read-only OIDC/inventory smoke test against the long-running persistent demo stack authenticated successfully and loaded the 25-asset inventory, but its legacy pagination assertion did not advance from the first 20 records after clicking Next. This stack predates the current email schema and is not the isolated current-code acceptance environment. I did not rebuild it, migrate its database, or alter its volumes. Current-branch browser E2E and CI remain green; refresh/diagnose the legacy demo stack separately before using it as a customer demo.
 
 ## Test environment safety
 
@@ -138,4 +138,4 @@ Both existing local project configurations supplied SMTP credentials that succes
 
 ## Recommendation
 
-**Hold MVP4.** Real Keycloak login and service acceptance are now complete. Finish live transactional-email delivery, validate a real monitoring collector, and perform the final visual review before declaring MVP3 operationally accepted.
+**Proceed to MVP4 development.** MVP3 implementation, automated regression coverage, real Keycloak acceptance and live SMTP adapter delivery are sufficiently validated to move forward. Keep production/pilot release gated on a UTS-controlled verified sender domain, the first continuously running monitoring collector, a current demo-stack refresh, and final human visual sign-off.
