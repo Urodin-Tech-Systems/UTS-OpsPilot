@@ -3,14 +3,17 @@
 **Date:** 19 December 2026
 **Repository:** Urodin-Tech-Systems/UTS-OpsPilot
 **Branch:** `feat/mvp3.5-customer-onboarding-readiness`
-**Starting commit:** `31a79fd`
-**Environment:** Local Windows development machine; dedicated synthetic E2E PostgreSQL database and isolated API/OIDC test containers.
+**Code under test:** `7519778` plus the previously validated MVP3 implementation
+**Environment:** Local Windows development machine; isolated synthetic E2E PostgreSQL/API stack and the existing local Keycloak demo realm.
 
 ## Executive result
 
-The current MVP3 implementation has passed the final automated backend, database, frontend and browser test runs after the frontend operational-experience corrections in this report.
+The final automated backend, database, frontend and browser test runs passed. The previously outstanding real-Keycloak checks have now also passed:
 
-**MVP4 is not authorised by this report.** MVP3 still requires a controlled manual visual review, live transactional-email delivery with real provider credentials, validation of real monitoring collectors, and the dedicated real-Keycloak acceptance run.
+- Real Keycloak OIDC login through the OpsPilot demo application.
+- Real Keycloak discovery and service workflow through an isolated current-code OpsPilot test stack.
+
+**MVP4 is still on hold.** Live transactional-email delivery with real provider credentials, validation of a real monitoring collector, and a final human visual review remain outstanding.
 
 ## Automated test results
 
@@ -26,18 +29,66 @@ The current MVP3 implementation has passed the final automated backend, database
 | Next.js production build | **Passed** |
 | Full Playwright browser E2E | **84 passed, 9 skipped** |
 | Operations overview targeted E2E | **2 passed** (included in full browser suite) |
-| Real Keycloak service acceptance | **Skipped / not run in final suite** |
 | New operations UI regression tests | **4 passed** (included in full browser suite) |
+| Real Keycloak service acceptance | **1 passed** |
+| Real Keycloak OIDC login and inventory smoke test | **1 passed** |
 
 The PostgreSQL integration total combines 88 passing database tests from the main integration run and 44 passing identity-database tests. The identity suite was run on the host because the isolated API test container does not include the Docker CLI required by that suite. No product failures remained in those suites.
 
 The backend unit run reported five upstream Starlette/httpx deprecation warnings; no test failures.
 
-## Keycloak and authentication evidence
+## Real Keycloak acceptance evidence
 
-- OpsPilot login/session security cases passed in `apps/web/e2e/auth.spec.ts`, using the isolated OIDC test stub. These cover successful and failed OIDC callbacks, state/nonce/issuer/audience validation, expiry, replay, session renewal, logout and disabled identities.
-- `apps/web/e2e/real-keycloak-acceptance.spec.ts` is present but was **skipped** in the final full browser run because it requires `E2E_DEMO=1`. It exercises the actual Keycloak realm as a monitored service, including discovery, synthetic monitoring ingestion, incident handling and recovery.
-- **Keycloak limitation:** the real realm/service acceptance was not completed in this final run, and a live user login against the actual Keycloak realm was not tested. The authentication test results are from the isolated OIDC stub.
+### 1. Actual OpsPilot login through Keycloak
+
+**Test:** `apps/web/e2e/demo.spec.ts`
+**Command:** `E2E_DEMO=1 E2E_NGINX_PROXY=1 E2E_BASE_URL=https://localhost:8443 E2E_IGNORE_HTTPS_ERRORS=1 npx playwright test e2e/demo.spec.ts --project=chromium`
+**Result:** **1 passed**.
+
+Verified:
+- OpsPilot redirected the browser to the actual `opspilot-demo` realm on Keycloak at `http://localhost:8081`.
+- The seeded demo identity authenticated successfully through Keycloak.
+- OpsPilot established an authenticated application session.
+- The expected organisation and owner role were visible.
+- Inventory sites loaded; asset pagination, serial-number search and asset detail display worked.
+- No browser console or page errors were reported.
+
+The test only read organisation and inventory data. It created a normal authentication session as part of login; it did not create, edit or delete business records.
+
+### 2. Keycloak monitored as a real service in OpsPilot
+
+**Test:** `apps/web/e2e/real-keycloak-acceptance.spec.ts`
+**Result:** **1 passed** (14.9-second test; 28.0 seconds total).
+
+This test used the real running Keycloak 26.3.2 realm as its target and the isolated synthetic OpsPilot E2E database/API for application records.
+
+| Check | Result |
+|---|---|
+| Keycloak OIDC discovery before test | HTTP 200; issuer and endpoints validated |
+| Register Keycloak service in OpsPilot | Passed |
+| Create monitoring ingestion source | Passed |
+| Submit healthy event | HTTP 202 |
+| Submit controlled critical event | HTTP 202; incident created |
+| Replay the same event ID | HTTP 202; duplicate correctly identified |
+| Submit invalid ingestion token | HTTP 401 |
+| Acknowledge and investigate incident | Passed |
+| Add investigation note | Passed |
+| Resolve incident | Passed |
+| Submit recovery event | HTTP 202; service returned to Healthy |
+| Recheck real Keycloak discovery | HTTP 200 |
+| Browser page errors | None |
+
+Evidence:
+- Service ID: `5985891f-a99c-403b-b950-9e7a4541e0a4`
+- Service identifier: `keycloak-idp-20261219131854`
+- Screenshot: `apps/web/test-results/real-keycloak-opspilot-acceptance.png`
+- Browser screenshot from real login/inventory test: `apps/web/test-results/demo-inventory.png`
+
+The critical condition was a controlled synthetic monitoring event. No Keycloak process, container or authentication endpoint was stopped. The OpsPilot service/incident records were written to the isolated E2E database, not the persistent demo database.
+
+### 3. Authentication security regression coverage
+
+OpsPilot's broader login/session security cases also passed in `apps/web/e2e/auth.spec.ts`, using the isolated OIDC test stub. These cover successful and failed OIDC callbacks, state/nonce/issuer/audience validation, expiry, replay, session renewal, logout and disabled identities. These tests complement, but do not replace, the real Keycloak login above.
 
 ## Frontend corrections delivered
 
@@ -60,18 +111,17 @@ Existing service, incident and transfer E2E tests were updated for the drawer in
 ## Operational limitations still open
 
 - **Transactional email:** Brevo and Resend provider configuration paths are covered by automated tests, but no real provider credentials were used. Actual message delivery, provider quota behaviour and sender-domain authentication (SPF/DKIM/DMARC) remain unverified.
-- **Monitoring:** the overview refreshes the latest state received by OpsPilot. It does not independently probe servers or network devices. Continuous health updates require an active collector or integration to send monitoring events.
-- **Real Keycloak validation:** the dedicated real-Keycloak service acceptance test was skipped in this final run. Actual realm discovery, service monitoring integration and live user login remain to be executed.
+- **Monitoring:** the overview refreshes the latest state received by OpsPilot. The Keycloak exercise validated real OIDC discovery and the event-ingestion workflow, but the monitoring events were submitted by the test. It did **not** establish autonomous scheduled HTTP polling, Prometheus scraping, Zabbix integration, or a production monitoring agent. A real collector or supported adapter must be validated.
 - **Visual acceptance:** automated responsive and accessibility checks passed, but a final human review of all operational screens is still required before MVP3 is declared ready for external pilots.
 
 ## Test environment safety
 
-- Tests used the dedicated `opspilot-e2e-db` database container and synthetic data.
-- Temporary E2E API containers and the E2E database container were stopped after testing; their Docker volumes were retained.
-- The existing OpsPilot demo stack remained running and healthy.
-- The persistent OpsPilot demo database and its data were not reset or modified by these acceptance runs.
+- The Keycloak service workflow used the dedicated `opspilot-e2e-db` database and isolated E2E API/OIDC containers with synthetic test records.
+- The real OIDC login smoke test used the existing demo application and Keycloak realm. It created a normal authentication session and read the seeded organisation/inventory; no business records were created, edited or deleted.
+- No database reset, Docker volume deletion, or persistent demo business-data cleanup was performed.
+- The existing demo stack and its volumes were left intact.
 - No merge or deployment was performed.
 
 ## Recommendation
 
-**Hold MVP4.** Continue MVP3 stabilisation and frontend quality work, then complete controlled live email delivery, monitoring-collector validation and the real-Keycloak acceptance run before declaring MVP3 operationally accepted.
+**Hold MVP4.** Real Keycloak login and service acceptance are now complete. Finish live transactional-email delivery, validate a real monitoring collector, and perform the final visual review before declaring MVP3 operationally accepted.
