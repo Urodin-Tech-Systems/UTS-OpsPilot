@@ -96,6 +96,7 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
   const [assigneeFilter, setAssigneeFilter] = useState("");
   const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
   const [listError, setListError] = useState("");
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const [services, setServices] = useState<Service[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
@@ -116,6 +117,7 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
   });
 
   const [selected, setSelected] = useState<IncidentDetail | null>(null);
+  const selectedId = selected?.id ?? null;
   const [detailError, setDetailError] = useState("");
   const [noteText, setNoteText] = useState("");
   const [resolutionText, setResolutionText] = useState("");
@@ -175,7 +177,8 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
   }, [organisationId, reloadToken]);
 
   const loadList = useCallback(async () => {
-    setListState("loading");
+    setListError("");
+    setListState((current) => (current === "ready" ? "ready" : "loading"));
     try {
       const result = await listIncidents(organisationId, {
         status: STATUSES.includes(statusFilter as IncidentStatus)
@@ -196,10 +199,11 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
       setActiveTotal(result.active_total ?? 0);
       setHighTotal(result.high_total ?? 0);
       setUnassignedTotal(result.unassigned_total ?? 0);
+      setLastUpdated(new Date());
       setListState("ready");
     } catch (error) {
       setListError(errorMessage(error));
-      setListState("error");
+      setListState((current) => (current === "ready" ? "ready" : "error"));
     }
   }, [organisationId, statusFilter, severityFilter, assigneeFilter, appliedSearch, offset]);
 
@@ -242,13 +246,15 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
   }, [organisationId, page]);
 
   const loadDetail = useCallback(
-    async (incidentId: string) => {
+    async (incidentId: string, preserveDrafts = false) => {
       setDetailError("");
       try {
         const detail = await getIncident(organisationId, incidentId);
         setSelected(detail);
-        setAssignValue(detail.assignee_member_id ?? "");
-        setSeverityValue(detail.severity);
+        if (!preserveDrafts) {
+          setAssignValue(detail.assignee_member_id ?? "");
+          setSeverityValue(detail.severity);
+        }
         // Drafts (resolution/reopen text) are intentionally NOT reset here:
         // a background reload landing after the user starts typing must not
         // wipe their draft. Drafts are cleared on successful submit.
@@ -258,6 +264,32 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
     },
     [organisationId],
   );
+
+  // Incident queues refresh automatically while visible; operators can keep
+  // the queue open without manually reloading after monitoring events arrive.
+  useEffect(() => {
+    if (page.kind !== "ready") return;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void loadList();
+      if (selectedId) void loadDetail(selectedId, true);
+    };
+    const interval = window.setInterval(refresh, 15_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [page.kind, loadList, loadDetail, selectedId]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelected(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [selectedId]);
 
   async function handleAccessLost(error: unknown) {
     if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
@@ -419,7 +451,7 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
 
   return (
     <main className="inventory-page">
-      <Link className="inventory-back-link" href="/">← All organizations</Link>
+      <Link className="inventory-back-link" href={`/organisations/${organisationId}/overview`}>← Operations overview</Link>
       <header className="inventory-header">
         <div>
           <p className="eyebrow">UTS OPSPILOT</p>
@@ -449,10 +481,18 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
 
       <section className="inventory-panel" aria-labelledby="incidents-title">
         <div className="inventory-panel-header">
-          <h2 id="incidents-title">Incident queue</h2>
-          <p className="inventory-record-meta">
-            {activeTotal} active · {highTotal} high or critical · {unassignedTotal} unassigned
-          </p>
+          <div>
+            <h2 id="incidents-title">Incident queue</h2>
+            <p className="inventory-record-meta">
+              {activeTotal} active · {highTotal} high or critical · {unassignedTotal} unassigned
+            </p>
+          </div>
+        </div>
+        <div className="inventory-live-strip" role="status">
+          <span className={`inventory-live-indicator${listError ? " is-stale" : ""}`}><i /> {listError ? "Updates delayed" : "Live updates"}</span>
+          <span>{listError ? "Last successful update" : "Updated"} {lastUpdated ? lastUpdated.toLocaleTimeString() : "when data loads"} · refreshes every 15 seconds</span>
+          {listError ? <span className="inventory-live-error">{listError}</span> : null}
+          <button type="button" className="link-button" onClick={() => { void loadList(); if (selected) void loadDetail(selected.id); }}>Refresh now</button>
         </div>
         <div className="inventory-toolbar">
           <form
@@ -565,14 +605,26 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
       </section>
 
       {selected ? (
-        <section className="inventory-panel" aria-labelledby="incident-detail-title">
+        <div className="inventory-detail-backdrop" onClick={() => setSelected(null)}>
+          <section
+            className="inventory-panel inventory-detail-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="incident-detail-title"
+            onClick={(event) => event.stopPropagation()}
+          >
           <div className="inventory-panel-header">
-            <h2 id="incident-detail-title">
-              {selected.reference} · {selected.title}
-            </h2>
-            <p className="inventory-record-meta">
-              <StatusBadge incident={selected} /> <SeverityBadge incident={selected} />
-            </p>
+            <div>
+              <h2 id="incident-detail-title">
+                {selected.reference} · {selected.title}
+              </h2>
+              <p className="inventory-record-meta">
+                <StatusBadge incident={selected} /> <SeverityBadge incident={selected} />
+              </p>
+            </div>
+            <button type="button" className="secondary-button" onClick={() => setSelected(null)}>
+              Close
+            </button>
           </div>
           {detailError ? <p className="inventory-form-error" role="alert">{detailError}</p> : null}
           <p className="inventory-record-meta">
@@ -733,7 +785,8 @@ export function IncidentsWorkspace({ organisationId }: { organisationId: string 
               ))}
             </ul>
           )}
-        </section>
+          </section>
+        </div>
       ) : null}
 
       {canWrite && showForm ? (

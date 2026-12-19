@@ -269,8 +269,8 @@ export function OnboardingWorkspace({ organisationId }: { organisationId: string
 
   return (
     <main className="inventory-page">
-      <Link className="inventory-back-link" href="/">
-        ← All organizations
+      <Link className="inventory-back-link" href={`/organisations/${organisationId}/overview`}>
+        ← Operations overview
       </Link>
       <header className="inventory-header">
         <div>

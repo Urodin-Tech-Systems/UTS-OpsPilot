@@ -81,15 +81,17 @@ test.describe("service registry and monitoring foundation", () => {
       page.getByRole("button", { name: "Register your first service" }),
     ).toHaveCount(0);
 
-    await page
-      .getByRole("listitem")
-      .filter({ hasText: "E2E Service A1" })
-      .getByRole("button", { name: "Details & health" })
-      .click();
-    await expect(
-      page.getByText(/not yet monitored: no monitoring events/i),
-    ).toBeVisible();
+    const serviceRow = page.getByRole("listitem").filter({ hasText: "E2E Service A1" });
+    await serviceRow.getByRole("button", { name: "Details & health" }).click();
+    const detail = page.locator('section[aria-labelledby="service-detail-title"]');
+    await expect(detail).toBeVisible();
+    await expect(detail).toHaveAttribute("role", "dialog");
+    await expect(page.locator(".inventory-detail-backdrop")).toBeVisible();
+    await expect(page.getByText(/not yet monitored: no monitoring events/i)).toBeVisible();
     await expect(page.getByText("E2E Asset A1")).toBeVisible();
+    await expect(page.getByText(/refreshes every 15 seconds/i)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
     await expectNoSeriousA11yViolations(page);
   });
 
@@ -147,6 +149,7 @@ test.describe("service registry and monitoring foundation", () => {
 
     await row.getByRole("button", { name: "Details & health" }).click();
     const detail = page.locator('section[aria-labelledby="service-detail-title"]');
+    await expect(detail).toHaveAttribute("role", "dialog");
     await expect(
       detail.getByText(/not yet monitored: no monitoring events/i),
     ).toBeVisible();

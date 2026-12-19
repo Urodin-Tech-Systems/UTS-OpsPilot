@@ -78,6 +78,7 @@ export function ServicesWorkspace({ organisationId }: { organisationId: string }
   const [envFilter, setEnvFilter] = useState("");
   const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
   const [listError, setListError] = useState("");
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const [sites, setSites] = useState<Site[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -100,6 +101,7 @@ export function ServicesWorkspace({ organisationId }: { organisationId: string }
   });
 
   const [selected, setSelected] = useState<Service | null>(null);
+  const selectedId = selected?.id ?? null;
   const [events, setEvents] = useState<MonitoringEvent[]>([]);
   const [sources, setSources] = useState<MonitoringSource[]>([]);
   const [detailError, setDetailError] = useState("");
@@ -155,7 +157,8 @@ export function ServicesWorkspace({ organisationId }: { organisationId: string }
   }, [organisationId, reloadToken]);
 
   const loadList = useCallback(async () => {
-    setListState("loading");
+    setListError("");
+    setListState((current) => (current === "ready" ? "ready" : "loading"));
     try {
       const result = await listServices(organisationId, {
         status: statusFilter === "active" || statusFilter === "archived" ? statusFilter : undefined,
@@ -169,10 +172,11 @@ export function ServicesWorkspace({ organisationId }: { organisationId: string }
       });
       setItems(result.items);
       setTotal(result.total ?? result.items.length);
+      setLastUpdated(new Date());
       setListState("ready");
     } catch (error) {
       setListError(errorMessage(error));
-      setListState("error");
+      setListState((current) => (current === "ready" ? "ready" : "error"));
     }
   }, [organisationId, statusFilter, envFilter, appliedSearch, offset]);
 
@@ -230,6 +234,31 @@ export function ServicesWorkspace({ organisationId }: { organisationId: string }
     },
     [organisationId],
   );
+
+  // Keep operational health current without polling in background tabs.
+  useEffect(() => {
+    if (page.kind !== "ready") return;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void loadList();
+      if (selectedId) void loadDetail(selectedId);
+    };
+    const interval = window.setInterval(refresh, 15_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [page.kind, loadList, loadDetail, selectedId]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelected(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [selectedId]);
 
   function openCreate() {
     setEditing(null);
@@ -464,7 +493,7 @@ export function ServicesWorkspace({ organisationId }: { organisationId: string }
 
   return (
     <main className="inventory-page">
-      <Link className="inventory-back-link" href="/">← All organizations</Link>
+      <Link className="inventory-back-link" href={`/organisations/${organisationId}/overview`}>← Operations overview</Link>
       <header className="inventory-header">
         <div>
           <p className="eyebrow">SERVICE REGISTRY</p>
@@ -480,21 +509,18 @@ export function ServicesWorkspace({ organisationId }: { organisationId: string }
       </header>
 
       <div className="inventory-announcement" role="status" aria-live="polite">{notice}</div>
-      {newToken && (
-        <div className="inventory-error" role="alert">
-          <p><strong>New ingestion token (shown once):</strong></p>
-          <p><code>{newToken}</code></p>
-          <p>Copy it now and store it in your monitoring system. It cannot be retrieved again; rotate the source if it is lost.</p>
-          <button type="button" className="secondary-button" onClick={() => setNewToken(null)}>I have saved it</button>
-        </div>
-      )}
-
       <section className="inventory-panel" aria-labelledby="services-title">
         <div className="inventory-panel-header">
           <h2 id="services-title">Registered services</h2>
           {canWrite && (
             <button type="button" className="primary-button" onClick={openCreate}>Register service</button>
           )}
+        </div>
+        <div className="inventory-live-strip" role="status">
+          <span className={`inventory-live-indicator${listError ? " is-stale" : ""}`}><i /> {listError ? "Updates delayed" : "Live updates"}</span>
+          <span>{listError ? "Last successful update" : "Updated"} {lastUpdated ? lastUpdated.toLocaleTimeString() : "when data loads"} · refreshes every 15 seconds</span>
+          {listError ? <span className="inventory-live-error">{listError}</span> : null}
+          <button type="button" className="link-button" onClick={() => { void loadList(); if (selected) void loadDetail(selected.id); }}>Refresh now</button>
         </div>
         <div className="inventory-toolbar">
           <form
@@ -700,11 +726,26 @@ export function ServicesWorkspace({ organisationId }: { organisationId: string }
       )}
 
       {selected && (
-        <section className="inventory-panel" aria-labelledby="service-detail-title">
+        <div className="inventory-detail-backdrop" onClick={() => setSelected(null)}>
+          <section
+            className="inventory-panel inventory-detail-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="service-detail-title"
+            onClick={(event) => event.stopPropagation()}
+          >
           <div className="inventory-panel-header">
             <h2 id="service-detail-title">{selected.name} — health &amp; history</h2>
             <button type="button" className="secondary-button" onClick={() => setSelected(null)}>Close</button>
           </div>
+          {newToken && (
+            <div className="inventory-error" role="alert">
+              <p><strong>New ingestion token (shown once):</strong></p>
+              <p><code>{newToken}</code></p>
+              <p>Copy it now and store it in your monitoring system. It cannot be retrieved again; rotate the source if it is lost.</p>
+              <button type="button" className="secondary-button" onClick={() => setNewToken(null)}>I have saved it</button>
+            </div>
+          )}
           {detailError && <p className="inventory-form-error" role="alert">{detailError}</p>}
           <p className="inventory-record-meta">
             <HealthBadge service={selected} /> {selected.identifier} · {selected.environment} · {selected.criticality}
@@ -798,7 +839,8 @@ export function ServicesWorkspace({ organisationId }: { organisationId: string }
               </div>
             </form>
           )}
-        </section>
+          </section>
+        </div>
       )}
     </main>
   );
