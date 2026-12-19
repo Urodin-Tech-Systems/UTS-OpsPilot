@@ -698,6 +698,215 @@ class SesAdapter(_HttpProviderAdapter):
         )
 
 
+class BrevoAdapter(_HttpProviderAdapter):
+    provider_type = "brevo"
+
+    def send(self, message, config, credentials):
+        api_key = str(credentials.get("api_key") or "").strip()
+        if not api_key:
+            return DeliveryResult(delivered=False, error_code="missing_api_key", permanent=True)
+        timeout = _timeout(config.get("timeout_seconds"))
+        payload = {
+            "sender": {"email": message.sender_address, "name": message.sender_name},
+            "to": [{"email": message.recipient_email}],
+            "subject": message.subject,
+            "htmlContent": message.html_body,
+            "textContent": message.text_body,
+        }
+        if message.reply_to_address:
+            payload["headers"] = {"Reply-To": message.reply_to_address}
+        headers = {"api-key": api_key, "Content-Type": "application/json"}
+        try:
+            response = self._request(
+                "POST",
+                "https://api.brevo.com/v3/smtp/email",
+                headers,
+                json.dumps(payload).encode("utf-8"),
+                timeout,
+            )
+        except Exception as error:
+            return self._transport_failure(error)
+        delivered, error_code, permanent = classify_http_status(response.status_code)
+        return DeliveryResult(
+            delivered=delivered,
+            error_code=error_code,
+            permanent=permanent,
+            response_status=response.status_code,
+            provider_message_id=(response.json().get("messageId") if delivered else None),
+            retry_after_seconds=_retry_after(response.headers) if not delivered else None,
+        )
+
+    def verify(self, config, credentials):
+        api_key = str(credentials.get("api_key") or "").strip()
+        if not api_key:
+            return VerificationResult(ok=False, error_code="missing_api_key")
+        sender_address = str(config.get("sender_address") or "").strip().lower()
+        if not email_address_valid(sender_address):
+            return VerificationResult(ok=False, error_code="invalid_sender_address")
+        sender_domain = sender_address.rsplit("@", 1)[1]
+        timeout = _timeout(config.get("timeout_seconds"))
+        headers = {"api-key": api_key}
+        try:
+            account = self._request(
+                "GET", "https://api.brevo.com/v3/account", headers, b"", timeout
+            )
+            if not 200 <= account.status_code < 300:
+                _, error_code, _ = classify_http_status(account.status_code)
+                return VerificationResult(
+                    ok=False, error_code=error_code, response_status=account.status_code
+                )
+            domain = self._request(
+                "GET",
+                f"https://api.brevo.com/v3/senders/domains/{sender_domain}",
+                headers,
+                b"",
+                timeout,
+            )
+            if domain.status_code == 404:
+                return VerificationResult(
+                    ok=False,
+                    error_code="sender_domain_not_configured",
+                    response_status=domain.status_code,
+                )
+            if not 200 <= domain.status_code < 300:
+                _, error_code, _ = classify_http_status(domain.status_code)
+                return VerificationResult(
+                    ok=False, error_code=error_code, response_status=domain.status_code
+                )
+            domain_data = domain.json()
+            if not domain_data.get("verified") or not domain_data.get("authenticated"):
+                return VerificationResult(
+                    ok=False,
+                    error_code="sender_domain_not_verified",
+                    response_status=domain.status_code,
+                )
+            senders = self._request(
+                "GET", "https://api.brevo.com/v3/senders", headers, b"", timeout
+            )
+            if not 200 <= senders.status_code < 300:
+                _, error_code, _ = classify_http_status(senders.status_code)
+                return VerificationResult(
+                    ok=False, error_code=error_code, response_status=senders.status_code
+                )
+            sender_rows = senders.json().get("senders", [])
+            sender = next(
+                (
+                    item
+                    for item in sender_rows
+                    if str(item.get("email") or "").strip().lower() == sender_address
+                ),
+                None,
+            )
+            if sender is None or sender.get("active") is not True:
+                return VerificationResult(
+                    ok=False,
+                    error_code="sender_not_verified",
+                    response_status=senders.status_code,
+                )
+            return VerificationResult(ok=True, response_status=senders.status_code)
+        except Exception as error:
+            return VerificationResult(
+                ok=False, error_code=self._transport_failure(error).error_code
+            )
+
+
+
+class ResendAdapter(_HttpProviderAdapter):
+    provider_type = "resend"
+
+    def send(self, message, config, credentials):
+        api_key = str(credentials.get("api_key") or "").strip()
+        if not api_key:
+            return DeliveryResult(delivered=False, error_code="missing_api_key", permanent=True)
+        timeout = _timeout(config.get("timeout_seconds"))
+        payload = {
+            "from": message.sender_address,
+            "to": [message.recipient_email],
+            "subject": message.subject,
+            "html": message.html_body,
+            "text": message.text_body,
+        }
+        if message.reply_to_address:
+            payload["reply_to"] = message.reply_to_address
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        try:
+            response = self._request(
+                "POST",
+                "https://api.resend.com/emails",
+                headers,
+                json.dumps(payload).encode("utf-8"),
+                timeout,
+            )
+        except Exception as error:
+            return self._transport_failure(error)
+        delivered, error_code, permanent = classify_http_status(response.status_code)
+        return DeliveryResult(
+            delivered=delivered,
+            error_code=error_code,
+            permanent=permanent,
+            response_status=response.status_code,
+            provider_message_id=(response.json().get("id") if delivered else None),
+            retry_after_seconds=_retry_after(response.headers) if not delivered else None,
+        )
+
+    def verify(self, config, credentials):
+        api_key = str(credentials.get("api_key") or "").strip()
+        if not api_key:
+            return VerificationResult(ok=False, error_code="missing_api_key")
+        sender_address = str(config.get("sender_address") or "").strip().lower()
+        if not email_address_valid(sender_address):
+            return VerificationResult(ok=False, error_code="invalid_sender_address")
+        sender_domain = sender_address.rsplit("@", 1)[1]
+        timeout = _timeout(config.get("timeout_seconds"))
+        try:
+            response = self._request(
+                "GET",
+                "https://api.resend.com/domains?limit=100",
+                {"Authorization": f"Bearer {api_key}"},
+                b"",
+                timeout,
+            )
+        except Exception as error:
+            return VerificationResult(
+                ok=False, error_code=self._transport_failure(error).error_code
+            )
+        if not 200 <= response.status_code < 300:
+            _, error_code, _ = classify_http_status(response.status_code)
+            return VerificationResult(
+                ok=False, error_code=error_code, response_status=response.status_code
+            )
+        domains = response.json().get("data", [])
+        domain = next(
+            (
+                item
+                for item in domains
+                if str(item.get("name") or "").strip().lower() == sender_domain
+            ),
+            None,
+        )
+        if domain is None:
+            return VerificationResult(
+                ok=False,
+                error_code="sender_domain_not_configured",
+                response_status=response.status_code,
+            )
+        if str(domain.get("status") or "").lower() != "verified":
+            return VerificationResult(
+                ok=False,
+                error_code="sender_domain_not_verified",
+                response_status=response.status_code,
+            )
+        sending = (domain.get("capabilities") or {}).get("sending")
+        if sending is not None and str(sending).lower() != "enabled":
+            return VerificationResult(
+                ok=False,
+                error_code="sender_domain_not_enabled",
+                response_status=response.status_code,
+            )
+        return VerificationResult(ok=True, response_status=response.status_code)
+
+
+
 class PlatformAdapter(EmailAdapter):
     """Delegates to the centrally configured platform provider adapter."""
 
@@ -836,6 +1045,12 @@ def validate_provider_config(
         if credentials.get("session_token"):
             creds["session_token"] = str(credentials["session_token"])
         return normalized, creds
+    if provider_type in {EmailProviderType.BREVO.value, EmailProviderType.RESEND.value}:
+        api_key = str(credentials.get("api_key") or "").strip()
+        if not api_key or len(api_key) > 512:
+            raise EmailConfigError("missing_api_key")
+        normalized = {"timeout_seconds": _timeout(config.get("timeout_seconds"))}
+        return normalized, {"api_key": api_key}
     raise EmailConfigError("invalid_provider_type")
 
 
@@ -856,11 +1071,17 @@ def adapter_for(
         return MailgunAdapter(transport)
     if value == EmailProviderType.SES.value:
         return SesAdapter(transport)
+    if value == EmailProviderType.BREVO.value:
+        return BrevoAdapter(transport)
+    if value == EmailProviderType.RESEND.value:
+        return ResendAdapter(transport)
     raise EmailConfigError("invalid_provider_type")
 
 
 __all__ = [
+    "BrevoAdapter",
     "HttpResponse",
+    "ResendAdapter",
     "MailgunAdapter",
     "PlatformAdapter",
     "SendGridAdapter",

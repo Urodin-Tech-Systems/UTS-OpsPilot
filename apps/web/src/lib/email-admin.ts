@@ -2,7 +2,7 @@ import { ApiError, type ApiFieldErrors, type InventoryAccess } from "@/lib/inven
 
 export type EmailAccess = InventoryAccess;
 
-export type EmailProviderType = "smtp" | "sendgrid" | "mailgun" | "ses";
+export type EmailProviderType = "smtp" | "sendgrid" | "mailgun" | "ses" | "brevo" | "resend";
 export type EmailProviderHealth = "healthy" | "unverified" | "error" | "disabled";
 
 export type EmailProvider = {
@@ -235,6 +235,19 @@ const CODE_MESSAGES: Record<string, string> = {
   TENANT_UNAVAILABLE: "The organisation service is temporarily unavailable. Try again shortly.",
   SERVICE_UNAVAILABLE: "The service is temporarily unavailable. Try again shortly.",
 };
+
+const PROVIDER_VERIFICATION_MESSAGES: Record<string, string> = {
+  invalid_sender_address: "Enter the exact sender email address configured with the provider.",
+  sender_domain_not_configured: "Add this sender domain to the provider account before verifying it.",
+  sender_domain_not_verified: "Complete the provider's domain verification and SPF/DKIM authentication, then try again.",
+  sender_domain_not_enabled: "Enable sending for this domain in the Resend account, then try again.",
+  sender_not_verified: "Verify this exact sender address in Brevo, then try again.",
+};
+
+export function providerVerificationErrorMessage(errorCode: string | null | undefined): string | null {
+  if (!errorCode) return null;
+  return PROVIDER_VERIFICATION_MESSAGES[errorCode] ?? `Provider verification failed (${errorCode}).`;
+}
 
 type ErrorPayload = { detail?: unknown };
 

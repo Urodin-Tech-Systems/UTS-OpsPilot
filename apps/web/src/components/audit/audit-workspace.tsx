@@ -246,7 +246,7 @@ export function AuditWorkspace({ organisationId }: { organisationId: string }) {
 
   return (
     <main className="inventory-page">
-      <Link className="inventory-back-link" href="/">← All organizations</Link>
+      <Link className="inventory-back-link" href={`/organisations/${organisationId}/overview`}>← Operations overview</Link>
       <header className="inventory-header">
         <div>
           <p className="eyebrow">AUDIT TRAIL</p>
@@ -256,6 +256,7 @@ export function AuditWorkspace({ organisationId }: { organisationId: string }) {
         <nav className="organisation-nav" aria-label="Organisation sections">
           <Link className="secondary-button" href={`/organisations/${organisationId}/inventory`}>Inventory</Link>
           <Link className="secondary-button" href={`/organisations/${organisationId}/members`}>Members</Link>
+          <Link className="secondary-button" href={`/organisations/${organisationId}/onboarding`}>Onboarding</Link>
         </nav>
       </header>
 

@@ -72,6 +72,8 @@ TENANT_PROVIDER_TYPES = frozenset(
         EmailProviderType.SENDGRID.value,
         EmailProviderType.MAILGUN.value,
         EmailProviderType.SES.value,
+        EmailProviderType.BREVO.value,
+        EmailProviderType.RESEND.value,
     }
 )
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -381,6 +383,10 @@ def resolve_platform_provider(
     elif provider_type == EmailProviderType.MAILGUN.value:
         config["domain"] = getattr(settings, "email_platform_mailgun_domain", None) or ""
         credentials = {"api_key": getattr(settings, "email_platform_mailgun_api_key", None) or ""}
+    elif provider_type == EmailProviderType.BREVO.value:
+        credentials = {"api_key": getattr(settings, "email_platform_brevo_api_key", None) or ""}
+    elif provider_type == EmailProviderType.RESEND.value:
+        credentials = {"api_key": getattr(settings, "email_platform_resend_api_key", None) or ""}
     elif provider_type == EmailProviderType.SES.value:
         config["region"] = getattr(settings, "email_platform_ses_region", None) or "us-east-1"
         credentials = {
@@ -1133,7 +1139,7 @@ class EmailStore:
             credentials_enc = row["credentials_enc"]
         try:
             credentials = decrypt_credentials(credentials_enc)
-            config = provider.config
+            config = {**provider.config, "sender_address": provider.sender_address}
             adapter = self._adapter_factory(provider.type)
             result = adapter.verify(config, credentials)
         except EmailConfigError as error:

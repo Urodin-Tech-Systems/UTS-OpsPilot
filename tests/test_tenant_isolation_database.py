@@ -132,6 +132,14 @@ def env_ctx():
                 ),
                 {"id": str(uuid.uuid4()), "o": str(org), "m": str(mid)},
             )
+            c.execute(
+                text(
+                    "INSERT INTO organisation_onboarding "
+                    "  (organisation_id,completed_at,completed_by_member_id) "
+                    "VALUES(:o,now(),:m)"
+                ),
+                {"o": str(org), "m": str(mid)},
+            )
         eng.dispose()
         # re-provision (idempotent) to sync membership_index from seeded tenant DB
         provision_tenant(admin_url=ADMIN_URL, organisation_id=org, password=pw, activate=True)
@@ -405,6 +413,10 @@ def test_migration_copy_and_reconcile(env_ctx):
             organisation_id=env_ctx["orgs"]["A"],
         )
         assert report["status"] == "reconciled" and report["tables"]["assets"] == {
+            "source": 1,
+            "tenant": 1,
+        }
+        assert report["tables"]["organisation_onboarding"] == {
             "source": 1,
             "tenant": 1,
         }

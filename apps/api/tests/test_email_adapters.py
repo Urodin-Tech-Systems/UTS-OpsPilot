@@ -8,16 +8,21 @@ from datetime import UTC, datetime
 
 import pytest
 from opspilot_api.email.adapters import (
+    BrevoAdapter,
     HttpResponse,
     MailgunAdapter,
     PlatformAdapter,
+    ResendAdapter,
     SendGridAdapter,
     SesAdapter,
     SmtpAdapter,
+    adapter_for,
     email_address_valid,
     sigv4_headers,
     validate_provider_config,
 )
+from opspilot_api.email.adapters_brevo import BrevoAdapter as PublicBrevoAdapter
+from opspilot_api.email.adapters_resend import ResendAdapter as PublicResendAdapter
 from opspilot_api.email.provider import (
     EmailConfigError,
     OutboundEmail,
@@ -114,9 +119,7 @@ def test_smtp_oauthbearer_and_verify() -> None:
     fake = FakeSmtpClient()
     adapter = SmtpAdapter(lambda config: fake)
     config = {"host": "mail.example.com", "port": 465, "auth_mode": "oauth_bearer"}
-    result = adapter.send(
-        _message(), config, {"username": "u", "access_token": "tok"}
-    )
+    result = adapter.send(_message(), config, {"username": "u", "access_token": "tok"})
     assert result.delivered is True
     auth_call = [c for c in fake.calls if isinstance(c, tuple) and c[0] == "auth"][0]
     assert auth_call[1] == "OAUTHBEARER"
@@ -240,9 +243,7 @@ def test_ses_sigv4_is_deterministic_and_send_classifies_errors() -> None:
     def rejected_transport(method, url, headers, body, timeout):
         return HttpResponse(400, {}, b'{"__type": "MessageRejected"}')
 
-    rejected = SesAdapter(rejected_transport).send(
-        _message(), {"region": "eu-west-1"}, creds
-    )
+    rejected = SesAdapter(rejected_transport).send(_message(), {"region": "eu-west-1"}, creds)
     assert rejected.delivered is False
     assert rejected.permanent is True
     assert rejected.error_code == "invalid_sender"
@@ -250,9 +251,7 @@ def test_ses_sigv4_is_deterministic_and_send_classifies_errors() -> None:
     def throttled_transport(method, url, headers, body, timeout):
         return HttpResponse(400, {}, b'{"__type": "ThrottlingException"}')
 
-    throttled = SesAdapter(throttled_transport).send(
-        _message(), {"region": "eu-west-1"}, creds
-    )
+    throttled = SesAdapter(throttled_transport).send(_message(), {"region": "eu-west-1"}, creds)
     assert throttled.delivered is False
     assert throttled.permanent is False
     assert throttled.error_code == "throttled"
@@ -306,25 +305,169 @@ def test_validation_sender_and_provider_specific_fields() -> None:
     assert email_address_valid("ops@example.com")
     assert not email_address_valid("not-an-email")
     with pytest.raises(EmailConfigError) as exc:
-        validate_provider_config(
-            "sendgrid", {}, {"api_key": "SG.x"}, "bad-address"
-        )
+        validate_provider_config("sendgrid", {}, {"api_key": "SG.x"}, "bad-address")
     assert exc.value.code == "invalid_sender_address"
     with pytest.raises(EmailConfigError) as exc:
         validate_provider_config("sendgrid", {}, {}, "ops@example.com")
     assert exc.value.code == "missing_api_key"
     with pytest.raises(EmailConfigError) as exc:
-        validate_provider_config(
-            "mailgun", {}, {"api_key": "k"}, "ops@example.com"
-        )
+        validate_provider_config("mailgun", {}, {"api_key": "k"}, "ops@example.com")
     assert exc.value.code == "invalid_mailgun_domain"
     with pytest.raises(EmailConfigError) as exc:
-        validate_provider_config(
-            "ses", {"region": "eu-west-1"}, {}, "ops@example.com"
-        )
+        validate_provider_config("ses", {"region": "eu-west-1"}, {}, "ops@example.com")
     assert exc.value.code == "missing_credentials"
     with pytest.raises(EmailConfigError) as exc:
-        validate_provider_config(
-            "platform", {}, {}, "ops@example.com"
-        )
+        validate_provider_config("platform", {}, {}, "ops@example.com")
     assert exc.value.code == "platform_provider_managed_centrally"
+
+
+def test_brevo_send_and_verify_use_api_key_header() -> None:
+    calls = []
+
+    def transport(method, url, headers, body, timeout):
+        calls.append((method, url, headers, body))
+        if method == "POST":
+            return HttpResponse(201, {}, b'{"messageId":"brevo-123"}')
+        if url.endswith("/v3/account"):
+            return HttpResponse(200, {}, b'{"email":"ops@example.com"}')
+        if url.endswith("/v3/senders/domains/example.com"):
+            return HttpResponse(
+                200, {}, b'{"domain":"example.com","verified":true,"authenticated":true}'
+            )
+        if url.endswith("/v3/senders"):
+            return HttpResponse(200, {}, b'{"senders":[{"email":"ops@example.com","active":true}]}')
+        raise AssertionError(f"Unexpected Brevo request: {method} {url}")
+
+    adapter = BrevoAdapter(transport)
+    result = adapter.send(_message(), {}, {"api_key": "brevo-test"})
+    assert result.delivered is True
+    assert result.provider_message_id == "brevo-123"
+    assert calls[0][2]["api-key"] == "brevo-test"
+    assert "Authorization" not in calls[0][2]
+    assert (
+        adapter.verify({"sender_address": "ops@example.com"}, {"api_key": "brevo-test"}).ok is True
+    )
+    assert calls[1][2]["api-key"] == "brevo-test"
+    assert calls[2][1].endswith("/v3/senders/domains/example.com")
+    assert calls[3][1].endswith("/v3/senders")
+
+
+def test_resend_send_and_verify_use_bearer_auth() -> None:
+    calls = []
+
+    def transport(method, url, headers, body, timeout):
+        calls.append((method, url, headers, body))
+        if method == "POST":
+            return HttpResponse(200, {}, b'{"id":"re_123"}')
+        return HttpResponse(
+            200,
+            {},
+            b'{"data":[{"name":"example.com","status":"verified",'
+            b'"capabilities":{"sending":"enabled"}}],"has_more":false}',
+        )
+
+    adapter = ResendAdapter(transport)
+    result = adapter.send(_message(), {}, {"api_key": "re_test"})
+    assert result.delivered is True
+    assert result.provider_message_id == "re_123"
+    assert calls[0][2]["Authorization"] == "Bearer re_test"
+    assert adapter.verify({"sender_address": "ops@example.com"}, {"api_key": "re_test"}).ok is True
+    assert calls[1][0] == "GET"
+    assert calls[1][1] == "https://api.resend.com/domains?limit=100"
+    assert calls[1][2]["Authorization"] == "Bearer re_test"
+
+
+@pytest.mark.parametrize("provider", ["brevo", "resend"])
+def test_new_provider_config_validation_and_registry(provider: str) -> None:
+    config, credentials = validate_provider_config(
+        provider, {}, {"api_key": "provider-test-key"}, "ops@example.com"
+    )
+    assert config["timeout_seconds"] == 30.0
+    assert credentials == {"api_key": "provider-test-key"}
+    assert adapter_for(provider).provider_type == provider
+
+    with pytest.raises(EmailConfigError) as exc:
+        validate_provider_config(provider, {}, {}, "ops@example.com")
+    assert exc.value.code == "missing_api_key"
+
+
+@pytest.mark.parametrize(
+    ("adapter", "provider"),
+    [(BrevoAdapter, "brevo"), (ResendAdapter, "resend")],
+)
+def test_free_provider_throttling_is_retryable(adapter, provider: str) -> None:
+    def transport(method, url, headers, body, timeout):
+        return HttpResponse(429, {"retry-after": "45"}, b'{"message":"rate limit"}')
+
+    result = adapter(transport).send(_message(), {}, {"api_key": f"{provider}-test"})
+    assert result.delivered is False
+    assert result.error_code == "throttled"
+    assert result.permanent is False
+    assert result.response_status == 429
+    assert result.retry_after_seconds == 45
+
+
+def test_public_provider_adapter_modules_export_registry_implementations() -> None:
+    assert PublicBrevoAdapter is BrevoAdapter
+    assert PublicResendAdapter is ResendAdapter
+
+
+def test_brevo_verification_rejects_unauthenticated_sender_domain() -> None:
+    responses = [
+        HttpResponse(200, {}, b'{"email":"ops@example.com"}'),
+        HttpResponse(200, {}, b'{"domain":"example.com","verified":true,"authenticated":false}'),
+    ]
+
+    def transport(method, url, headers, body, timeout):
+        return responses.pop(0)
+
+    result = BrevoAdapter(transport).verify(
+        {"sender_address": "ops@example.com"}, {"api_key": "brevo-test"}
+    )
+    assert result.ok is False
+    assert result.error_code == "sender_domain_not_verified"
+    assert responses == []
+
+
+def test_brevo_verification_rejects_inactive_sender_identity() -> None:
+    responses = [
+        HttpResponse(200, {}, b'{"email":"ops@example.com"}'),
+        HttpResponse(200, {}, b'{"domain":"example.com","verified":true,"authenticated":true}'),
+        HttpResponse(200, {}, b'{"senders":[{"email":"ops@example.com","active":false}]}'),
+    ]
+
+    def transport(method, url, headers, body, timeout):
+        return responses.pop(0)
+
+    result = BrevoAdapter(transport).verify(
+        {"sender_address": "ops@example.com"}, {"api_key": "brevo-test"}
+    )
+    assert result.ok is False
+    assert result.error_code == "sender_not_verified"
+
+
+def test_resend_verification_rejects_missing_or_pending_sender_domain() -> None:
+    for payload, expected in [
+        (b'{"data":[],"has_more":false}', "sender_domain_not_configured"),
+        (b'{"data":[{"name":"example.com","status":"pending"}]}', "sender_domain_not_verified"),
+        (
+            b'{"data":[{"name":"example.com","status":"verified","capabilities":{"sending":"disabled"}}]}',
+            "sender_domain_not_enabled",
+        ),
+    ]:
+        adapter = ResendAdapter(
+            lambda method, url, headers, body, timeout, response_body=payload: HttpResponse(
+                200, {}, response_body
+            )
+        )
+        result = adapter.verify({"sender_address": "ops@example.com"}, {"api_key": "re_test"})
+        assert result.ok is False
+        assert result.error_code == expected
+
+
+@pytest.mark.parametrize("provider", ["brevo", "resend"])
+def test_new_provider_verification_requires_sender_address(provider: str) -> None:
+    adapter = adapter_for(provider)
+    result = adapter.verify({}, {"api_key": "provider-test-key"})
+    assert result.ok is False
+    assert result.error_code == "invalid_sender_address"

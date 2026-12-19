@@ -50,6 +50,8 @@ from .notifications_store import (
     NotificationsValidationError,
 )
 from .oidc import OidcConfigurationError, OidcProvider
+from .onboarding import router as onboarding_router
+from .onboarding_store import OnboardingNotReady
 from .organisations import router as organisations_router
 from .reports import router as reports_router
 from .reports_store import ReportsValidationError
@@ -320,6 +322,16 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.exception_handler(OnboardingNotReady)
+    async def _onboarding_not_ready(
+        _request: Request, _exc: OnboardingNotReady
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": {"code": "ONBOARDING_NOT_READY"}},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @application.exception_handler(SQLAlchemyError)
     async def _database_unavailable(_request: Request, _exc: SQLAlchemyError) -> JSONResponse:
         structlog.get_logger(__name__).warning("database_operation_failed")
@@ -345,6 +357,7 @@ def create_app() -> FastAPI:
     application.include_router(organisations_router, prefix=settings.api_v1_prefix)
     application.include_router(inventory_router, prefix=settings.api_v1_prefix)
     application.include_router(members_router, prefix=settings.api_v1_prefix)
+    application.include_router(onboarding_router, prefix=settings.api_v1_prefix)
     application.include_router(transfers_router, prefix=settings.api_v1_prefix)
     application.include_router(audit_router, prefix=settings.api_v1_prefix)
     application.include_router(services_router, prefix=settings.api_v1_prefix)

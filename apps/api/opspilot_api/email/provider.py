@@ -21,6 +21,8 @@ class EmailProviderType(StrEnum):
     MAILGUN = "mailgun"
     SES = "ses"
     PLATFORM = "platform"
+    BREVO = "brevo"
+    RESEND = "resend"
 
 
 class SmtpAuthMode(StrEnum):

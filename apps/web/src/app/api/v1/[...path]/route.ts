@@ -98,6 +98,11 @@ const tenantScheduledReportPath = new RegExp(
   `^organisations/${uuid}/scheduled-reports(/executions|/${uuid}(/run)?)?$`,
   "i",
 );
+// Customer onboarding and operational readiness (MVP 3.5).
+const tenantOnboardingPath = new RegExp(
+  `^organisations/${uuid}/onboarding(/complete|/reopen)?$`,
+  "i",
+);
 const allowedMethods = new Set(["GET", "POST", "PATCH", "PUT", "DELETE"]);
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -124,6 +129,7 @@ function isAllowedPath(route: string): boolean {
     || tenantAutomationPath.test(route)
     || tenantEmailPath.test(route)
     || tenantScheduledReportPath.test(route)
+    || tenantOnboardingPath.test(route)
   );
 }
 const requestHeaders = ["accept", "content-type", "cookie", "origin", "referer", "x-csrf-token"];

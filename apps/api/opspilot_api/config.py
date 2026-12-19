@@ -128,6 +128,8 @@ class Settings(BaseSettings):
     email_platform_sender_name: str = "UTS OpsPilot"
     email_platform_reply_to_address: str | None = None
     email_platform_sendgrid_api_key: str | None = Field(default=None, repr=False)
+    email_platform_brevo_api_key: str | None = Field(default=None, repr=False)
+    email_platform_resend_api_key: str | None = Field(default=None, repr=False)
     email_platform_mailgun_api_key: str | None = Field(default=None, repr=False)
     email_platform_mailgun_domain: str | None = None
     email_platform_ses_access_key_id: str | None = Field(default=None, repr=False)

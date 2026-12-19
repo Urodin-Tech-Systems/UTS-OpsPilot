@@ -55,6 +55,14 @@ TENANT_SCHEMA_0010_PATH = (
     REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0010_operations_email_admin.sql"
 )
 LEDGER_VERSION_0010 = "tenant_schema_0010"
+TENANT_SCHEMA_0011_PATH = (
+    REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0011_onboarding_readiness.sql"
+)
+LEDGER_VERSION_0011 = "tenant_schema_0011"
+TENANT_SCHEMA_0012_PATH = (
+    REPO_ROOT / "infra" / "db" / "tenant" / "tenant_schema_0012_email_provider_types.sql"
+)
+LEDGER_VERSION_0012 = "tenant_schema_0012"
 
 
 class ProvisioningError(RuntimeError):
@@ -293,6 +301,8 @@ def provision_tenant(
                 (TENANT_SCHEMA_0008_PATH, LEDGER_VERSION_0008),
                 (TENANT_SCHEMA_0009_PATH, LEDGER_VERSION_0009),
                 (TENANT_SCHEMA_0010_PATH, LEDGER_VERSION_0010),
+                (TENANT_SCHEMA_0011_PATH, LEDGER_VERSION_0011),
+                (TENANT_SCHEMA_0012_PATH, LEDGER_VERSION_0012),
             ):
                 applied_version = (
                     has_ledger
@@ -422,6 +432,7 @@ def verify_tenant(*, admin_url: str, organisation_id: UUID, password: str) -> bo
                 LEDGER_VERSION_0008,
                 LEDGER_VERSION_0009,
                 LEDGER_VERSION_0010,
+                LEDGER_VERSION_0011,
             ):
                 if (
                     c.execute(
@@ -492,6 +503,16 @@ TABLES: list[tuple[str, list[str]]] = [
             "role",
             "status",
             "account_id",
+            "created_at",
+            "updated_at",
+        ],
+    ),
+    (
+        "organisation_onboarding",
+        [
+            "organisation_id",
+            "completed_at",
+            "completed_by_member_id",
             "created_at",
             "updated_at",
         ],
@@ -823,6 +844,7 @@ TABLES: list[tuple[str, list[str]]] = [
 # has a single-column ``id`` primary key used as the retry-safe conflict
 # target.
 CONFLICT_TARGETS: dict[str, str] = {
+    "organisation_onboarding": "organisation_id",
     "service_assets": "service_id, asset_id",
     "incident_events": "incident_id, event_id",
     "notification_preferences": "organisation_id, member_id",

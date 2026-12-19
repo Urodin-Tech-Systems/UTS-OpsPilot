@@ -22,6 +22,7 @@ from .inventory_store import InventoryStore
 from .members_store import MembersStore
 from .notifications_store import NotificationsStore
 from .oidc import OidcConfigurationError, OidcProvider
+from .onboarding_store import OnboardingStore
 from .reports_store import ReportsStore
 from .scheduled_reports_store import ScheduledReportsStore
 from .security import (
@@ -119,6 +120,12 @@ def get_email_store() -> EmailStore:
     if get_settings().tenant_isolation_mode == "per_tenant_database":
         return EmailStore(tenant_resolver=get_tenant_resolver())
     return EmailStore(get_session_factory())
+
+
+def get_onboarding_store() -> OnboardingStore:
+    if get_settings().tenant_isolation_mode == "per_tenant_database":
+        return OnboardingStore(tenant_resolver=get_tenant_resolver())
+    return OnboardingStore(get_session_factory())
 
 
 def get_scheduled_reports_store() -> ScheduledReportsStore:
@@ -247,6 +254,7 @@ __all__ = [
     "get_incidents_store",
     "get_integrations_store",
     "get_oidc_provider",
+    "get_onboarding_store",
     "get_scheduled_reports_store",
     "get_optional_principal",
     "get_services_store",

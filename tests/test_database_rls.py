@@ -104,7 +104,7 @@ def test_runtime_role_is_least_privileged_and_rls_is_forced(db: Connection) -> N
                WHERE n.nspname = 'public'
                  AND c.relname IN (
                      'organisations', 'organisation_members', 'audit_events',
-                     'sites', 'assets'
+                     'sites', 'assets', 'organisation_onboarding'
                  )""")
     ).all()
     assert {row.relname: (row.relrowsecurity, row.relforcerowsecurity) for row in states} == {
@@ -113,12 +113,16 @@ def test_runtime_role_is_least_privileged_and_rls_is_forced(db: Connection) -> N
         "audit_events": (True, True),
         "sites": (True, True),
         "assets": (True, True),
+        "organisation_onboarding": (True, True),
     }
     assert not db.execute(
         text("SELECT has_table_privilege(current_user, 'sites', 'DELETE')")
     ).scalar_one()
     assert not db.execute(
         text("SELECT has_table_privilege(current_user, 'assets', 'DELETE')")
+    ).scalar_one()
+    assert not db.execute(
+        text("SELECT has_table_privilege(current_user, 'organisation_onboarding', 'DELETE')")
     ).scalar_one()
 
 
@@ -168,6 +172,18 @@ def test_cross_tenant_insert_and_update_are_denied(db: Connection) -> None:
                VALUES (:tenant_id, :member_id, 'qa.cross', 'qa_test')"""),
         {"tenant_id": tenant_b, "member_id": member_b},
     )
+    _savepoint_denial(
+        db,
+        text("INSERT INTO organisation_onboarding (organisation_id) VALUES (:tenant_id)"),
+        {"tenant_id": tenant_b},
+    )
+    assert db.execute(
+        text(
+            "UPDATE organisation_onboarding SET updated_at = now() "
+            "WHERE organisation_id = :tenant_id"
+        ),
+        {"tenant_id": tenant_b},
+    ).rowcount == 0
 
     changed = db.execute(
         text("UPDATE organisations SET name = 'changed' WHERE id = :id"), {"id": tenant_b}
