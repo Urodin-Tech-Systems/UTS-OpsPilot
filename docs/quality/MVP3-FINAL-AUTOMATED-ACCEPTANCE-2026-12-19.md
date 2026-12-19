@@ -10,7 +10,7 @@
 
 The current MVP3 implementation has passed the final automated backend, database, frontend and browser test runs after the frontend operational-experience corrections in this report.
 
-**MVP4 is not authorised by this report.** MVP3 still requires a controlled manual visual review, live transactional-email delivery with real provider credentials, and validation of real monitoring collectors sending operational events.
+**MVP4 is not authorised by this report.** MVP3 still requires a controlled manual visual review, live transactional-email delivery with real provider credentials, validation of real monitoring collectors, and the dedicated real-Keycloak acceptance run.
 
 ## Automated test results
 
@@ -19,14 +19,14 @@ The current MVP3 implementation has passed the final automated backend, database
 | Backend unit/API tests | **439 passed** |
 | Backend Ruff | **Passed** |
 | PostgreSQL integration suites | **132 passed** |
-| PostgreSQL schema migrations | **24 applied** |
+| PostgreSQL schema migrations | **23 shared migrations; tenant schema through 0011** |
 | Frontend unit tests | **97 passed** |
 | TypeScript typecheck | **Passed** |
 | ESLint | **Passed** |
 | Next.js production build | **Passed** |
 | Full Playwright browser E2E | **84 passed, 9 skipped** |
 | Operations overview targeted E2E | **2 passed** (included in full browser suite) |
-| Real Keycloak service acceptance | **1 passed** |
+| Real Keycloak service acceptance | **Skipped / not run in final suite** |
 | New operations UI regression tests | **4 passed** (included in full browser suite) |
 
 The PostgreSQL integration total combines 88 passing database tests from the main integration run and 44 passing identity-database tests. The identity suite was run on the host because the isolated API test container does not include the Docker CLI required by that suite. No product failures remained in those suites.
@@ -35,10 +35,9 @@ The backend unit run reported five upstream Starlette/httpx deprecation warnings
 
 ## Keycloak and authentication evidence
 
-- The actual local Keycloak realm discovery document returned HTTP 200 and exposed the expected OIDC metadata.
-- `apps/web/e2e/real-keycloak-acceptance.spec.ts` passed: Keycloak discovery, synthetic service registration, monitoring ingestion, incident lifecycle and recovery were exercised through OpsPilot.
-- OpsPilot login/session security cases passed in `apps/web/e2e/auth.spec.ts`, using the isolated OIDC test stub.
-- **Important scope note:** the real-Keycloak acceptance spec tests Keycloak as an external monitored service. The OpsPilot browser login in the isolated E2E environment uses the OIDC stub; this run does not claim a full user login against the real Keycloak realm.
+- OpsPilot login/session security cases passed in `apps/web/e2e/auth.spec.ts`, using the isolated OIDC test stub. These cover successful and failed OIDC callbacks, state/nonce/issuer/audience validation, expiry, replay, session renewal, logout and disabled identities.
+- `apps/web/e2e/real-keycloak-acceptance.spec.ts` is present but was **skipped** in the final full browser run because it requires `E2E_DEMO=1`. It exercises the actual Keycloak realm as a monitored service, including discovery, synthetic monitoring ingestion, incident handling and recovery.
+- **Keycloak limitation:** the real realm/service acceptance was not completed in this final run, and a live user login against the actual Keycloak realm was not tested. The authentication test results are from the isolated OIDC stub.
 
 ## Frontend corrections delivered
 
@@ -62,7 +61,7 @@ Existing service, incident and transfer E2E tests were updated for the drawer in
 
 - **Transactional email:** Brevo and Resend provider configuration paths are covered by automated tests, but no real provider credentials were used. Actual message delivery, provider quota behaviour and sender-domain authentication (SPF/DKIM/DMARC) remain unverified.
 - **Monitoring:** the overview refreshes the latest state received by OpsPilot. It does not independently probe servers or network devices. Continuous health updates require an active collector or integration to send monitoring events.
-- **Real identity-provider login:** the real Keycloak realm was probed and its service integration was exercised; a separate live user-login test against the actual realm was not performed in this isolated run.
+- **Real Keycloak validation:** the dedicated real-Keycloak service acceptance test was skipped in this final run. Actual realm discovery, service monitoring integration and live user login remain to be executed.
 - **Visual acceptance:** automated responsive and accessibility checks passed, but a final human review of all operational screens is still required before MVP3 is declared ready for external pilots.
 
 ## Test environment safety
@@ -75,4 +74,4 @@ Existing service, incident and transfer E2E tests were updated for the drawer in
 
 ## Recommendation
 
-**Hold MVP4.** Continue MVP3 stabilisation and frontend quality work, then complete controlled live email delivery and monitoring-collector validation before declaring MVP3 operationally accepted.
+**Hold MVP4.** Continue MVP3 stabilisation and frontend quality work, then complete controlled live email delivery, monitoring-collector validation and the real-Keycloak acceptance run before declaring MVP3 operationally accepted.
