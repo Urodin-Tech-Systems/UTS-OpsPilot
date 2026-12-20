@@ -87,7 +87,7 @@ See [Architecture](docs/architecture/README.md) and [Security](docs/security/REA
 | MVP 3 | Worker, email administration/delivery, operational overview and customer onboarding readiness | Merged; acceptance evidence recorded |
 | MVP 4 | Monitoring collection, operational intelligence and stronger pilot/production readiness | Next |
 
-MVP 4 will build on the current event-ingestion and incident workflows. The first collector and deployment model still need to be selected and validated; they are not existing features.
+MVP 4 will build on the current event-ingestion and incident workflows. The recommended first path is a narrowly scoped, customer-hosted Linux collector using outbound TLS and tenant-scoped credentials. The [MVP 4 implementation brief](docs/product/MVP4-IMPLEMENTATION-BRIEF.md) defines the technical spike, scope and acceptance gates. Collection is not yet an existing feature.
 
 ## Run locally
 
