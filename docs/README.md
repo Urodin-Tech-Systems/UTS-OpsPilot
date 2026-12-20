@@ -2,7 +2,7 @@
 
 This documentation is written for people evaluating the engineering work, developers contributing to the product, and operators who need to understand how the current system behaves. It separates what is in the code from what remains a design decision.
 
-**Current baseline:** MVP 1, MVP 2 and MVP 3 are merged into `main`. The baseline is the merge of PR #13, commit `b64bdf7` (19 December 2026). MVP 4 is the next development milestone. OpsPilot is not deployed as a production service.
+**Current baseline:** MVP 1, MVP 2 and MVP 3 are merged into `main`. The baseline is the merge of PR #14, commit `0fc05b7` (20 December 2026), tagged `v0.4.0-mvp3-internal.2`. MVP 4 is the next development milestone. OpsPilot is not deployed as a production service.
 
 ## Start here
 
@@ -18,7 +18,7 @@ This documentation is written for people evaluating the engineering work, develo
 
 ## Current status
 
-MVP 3 completed the product foundation and operational workflows needed to begin MVP 4 development: tenant-scoped inventory, service registry, monitoring event intake, incident workflows, notifications, reporting, integrations, bounded automation, a separate worker, email administration and customer onboarding readiness.
+MVP 3 completed the product foundation and operational workflows needed to begin MVP 4 development. The [MVP 4 implementation brief](product/MVP4-IMPLEMENTATION-BRIEF.md) records the recommended collector model, technical boundaries, work packages and acceptance gates. MVP 3 delivered: tenant-scoped inventory, service registry, monitoring event intake, incident workflows, notifications, reporting, integrations, bounded automation, a separate worker, email administration and customer onboarding readiness.
 
 The recorded acceptance work includes automated tests, a real Keycloak login and service-discovery exercise, and a controlled live SMTP adapter test with inbox receipt confirmed. The full totals and limits are in the [MVP 3 acceptance report](quality/MVP3-FINAL-AUTOMATED-ACCEPTANCE-2026-12-19.md). Do not use historical test counts in older milestone documents as current totals.
 
