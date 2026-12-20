@@ -7,7 +7,7 @@
 - **Status authority:** This document records engineering assessments and
   recommendations. G-18 and G-19 below were recorded by the Managing
   Director on **2026-12-14** (see §3 and §4); all other items remain
-  assessments, not decisions, until I record them. No independent
+  assessments, not decisions, until they are formally recorded by UTS. No independent
   review sign-off is claimed anywhere in this document.
 - **Baseline records inspected:** Release 0.2A gate reconciliation
   (including R-05 row and WEB-01/SEC-01/SEC-02 addenda), ADR-005
@@ -23,8 +23,8 @@
 | WEB-01 | Public Origin validation behind Nginx | **RESOLVED in code; live-verified 2026-12-14 for inventory writes** | `proxy-origin.ts`; live site-create probe; `E2E-PROXY-002` (prior CI) |
 | SEC-01 | OIDC state browser binding | **RESOLVED in code** (implemented 2026-12-08, `3a2af77`); independent review still open (G-13/G-15) | Migration 0006; CI run 48013688271 (prior) |
 | SEC-02 | S256 PKCE enforcement via discovery | **RESOLVED in code** (implemented 2026-12-08, `52cb553`); independent review still open (G-13/G-15) | `oidc.py`; CI run 48066871011 (prior) |
-| G-18 | Platform Control Plane scope | **MY DECISION 2026-12-14: APPROVED — DEFER PAST PHASE 1 MVP.** ADR-006 remains Proposed | §3 below |
-| G-19 | Release-owner go/no-go for Phase 1 integration | **MY DECISION 2026-12-14: CONDITIONAL GO** — authorised to prepare and validate integration via a single draft PR to `main`; merging requires satisfactory CI evidence and final PR review (conditions in §4) | §4 below |
+| G-18 | Platform Control Plane scope | **UTS MANAGEMENT DECISION 2026-12-14: APPROVED — DEFER PAST PHASE 1 MVP.** ADR-006 remains Proposed | §3 below |
+| G-19 | Release-owner go/no-go for Phase 1 integration | **UTS MANAGEMENT DECISION 2026-12-14: CONDITIONAL GO** — authorised to prepare and validate integration via a single draft PR to `main`; merging requires satisfactory CI evidence and final PR review (conditions in §4) | §4 below |
 
 ## 1. R-05 — Disabled-account messaging: RESOLVED
 
@@ -121,7 +121,7 @@ function.
 
 ## 3. G-18 — Platform Control Plane: recommendation to defer past Phase 1
 
-**My decision (2026-12-14): APPROVED — the Platform Control Plane is
+**UTS management decision (2026-12-14): APPROVED — the Platform Control Plane is
 deferred past Phase 1 MVP.** The Platform Control Plane is not required
 to deliver the first usable OpsPilot MVP; existing organisation-scoped
 administration, RBAC, tenant isolation and audit sufficiently support
@@ -178,7 +178,7 @@ reviews it depends on — ADR-006 itself sequences PCP implementation
 not happened (G-13/G-15 open). Deferral is therefore also the
 sequentially correct choice, not merely a scope preference.
 
-**Recorded 2026-12-14:** I approved the deferral above. G-18 is
+**Recorded 2026-12-14:** UTS approved the deferral above. G-18 is
 therefore **deferred by decision**, not closed by implementation:
 ADR-006 stays `Proposed`, no platform schema/routes are built in Phase 1,
 and the item reopens as a production-readiness requirement before any
@@ -186,7 +186,7 @@ production tenant is onboarded.
 
 ## 4. Other open release gates (G-12 … G-19)
 
-Source: Release 0.2A gate reconciliation (2026-12-10, with my G-19 GO
+Source: Release 0.2A gate reconciliation (2026-12-10, with the UTS G-19 GO decision
 record for 0.2A dated 2026-12-12), re-assessed for Phase 1.
 
 | Gate | Requires | Satisfied by current implementation/evidence? | Still missing | Who must provide closure | Phase 1 MVP blocker? |
@@ -197,8 +197,8 @@ record for 0.2A dated 2026-12-12), re-assessed for Phase 1.
 | G-15 Independent Backend/API review | Approval of FastAPI boundary, error contracts, tenant context | No — package/tests exist; not approved | Backend reviewer verdict | Independent backend reviewer | **No** for demo; **yes** for production |
 | G-16 QA acceptance | QA disposition of executable evidence; QA-001 OPEN/NOT APPROVED | No — evidence exists (prior CI + 2026-12-14 local runs) but is unaccepted | QA acceptance, incl. suites not rerun 2026-12-14 | Independent QA | **No** for demo; **yes** for production |
 | G-17 Inventory Core DB/API + web UI | Implementation + evidence + reviews | **Implemented** (migration 0005+, P0.4 transfers, live-verified site write 2026-12-14); reviews outstanding per G-13–G-16 | Independent reviews only | Reviewers above | **No** (implementation complete) |
-| G-18 Platform Control Plane | ADR-006 minimum foundation | Not implemented (by design — see §3) | Eventual scoped packages before production tenants | Me (deferred 2026-12-14), then reviewers | **No — deferred by my decision on 2026-12-14** |
-| G-19 Release-owner go/no-go | My explicit disposition on complete evidence | **CONDITIONAL GO recorded 2026-12-14** for preparing/validating integration (single draft PR to `main`, CI must pass, failures documented, reviews stay visible, no production claim, merge only after satisfactory evidence + final PR review). Release classification: **Phase 1 non-production MVP / demonstration release** | Satisfactory CI evidence on the exact PR HEAD; final PR review before merge | Managing Director (final merge review) | **Satisfied for preparation/validation; merge itself remains gated by condition 5** |
+| G-18 Platform Control Plane | ADR-006 minimum foundation | Not implemented (by design — see §3) | Eventual scoped packages before production tenants | UTS management (deferred 2026-12-14), then reviewers | **No — deferred by my decision on 2026-12-14** |
+| G-19 Release-owner go/no-go | UTS release-owner disposition on complete evidence | **CONDITIONAL GO recorded 2026-12-14** for preparing/validating integration (single draft PR to `main`, CI must pass, failures documented, reviews stay visible, no production claim, merge only after satisfactory evidence + final PR review). Release classification: **Phase 1 non-production MVP / demonstration release** | Satisfactory CI evidence on the exact PR HEAD; final PR review before merge | Managing Director (final merge review) | **Satisfied for preparation/validation; merge itself remains gated by condition 5** |
 
 Related implemented-but-review-open gates from the reconciliation (G-07
 session renewal route, G-08 `authorize_organisation()` route wiring,
@@ -219,7 +219,7 @@ limb stays open under G-13/G-15.
 |---|---|---|---|
 | D-P1-1 | Expose `custodian_label` on asset read responses (LEFT JOIN mirroring `transfers_store.py`); collapsed asset rows now name the custodian for every role including viewer | Collapsed rows showed generic "Assigned member" because members/transfers load only when the panel is expanded, and viewers lack `members.read`. Accountability — the product's core promise — must be visible at list level | Targeted tests 39 passed incl. new label assertion; full backend suite, typecheck, frontend units green; live probe after rebuild |
 | D-P1-2 | No code change for WEB-01, SEC-01, SEC-02, R-05 | All four verified correct in current source; changing security code without a defect would add risk, not remove it | §1–§2 |
-| D-P1-3 | Recommend G-18 deferral; **MD approved 2026-12-14** | §3 rationale; MD decision recorded above | None for Phase 1 |
+| D-P1-3 | Recommend G-18 deferral; **UTS management approved 2026-12-14** | §3 rationale; UTS management decision recorded above | None for Phase 1 |
 
 ## 6. Deferred / future decisions (explicitly not taken now)
 
@@ -231,13 +231,13 @@ limb stays open under G-13/G-15.
   assessment as the top post-Phase-1 refinement; out of scope for this
   stabilization commit.
 - Merge of the Phase 1 PR into `main` — authorised to prepare/validate
-  (my conditional GO, 2026-12-14); actual merge requires satisfactory
+  (the conditional UTS GO decision, 2026-12-14); actual merge requires satisfactory
   integration evidence and final PR review (G-19 condition 5).
 
-## 7. My production-readiness decisions — 2026-12-14 (addendum, reconciled 2026-12-15)
+## 7. UTS production-readiness decisions — 2026-12-14 (addendum, reconciled 2026-12-15)
 
-I recorded these decisions on 2026-12-14. This section preserves what I approved and what I deliberately left open.
-This addendum supersedes earlier "my confirmation still required" notes for
+UTS recorded these decisions on 2026-12-14. This section preserves the approved scope and the decisions deliberately left open.
+This addendum supersedes earlier "formal UTS confirmation still required" notes for
 the items below; earlier sections are preserved as history. Reconciled
 2026-12-15 on consolidation into PR #3: dispositions are unchanged except
 SEC-001, whose implementation (not merely design) is now complete and
@@ -270,4 +270,4 @@ requirement is invented.
 | Backup/DR, RPO/RTO | Per-tenant DB architecture live (implemented); restore drills | Pre-production |
 | Monitoring/incident response | Production topology known | Pre-production |
 | Operator/support model (G-18 minimum) | Production onboarding planned | Before first production tenant |
-| SEC-001 independent review of the implemented ADR-010 design | G-13/G-14/G-15 reviewers (packages in `docs/quality/`) | When the product is sufficiently advanced (deferred by my direction) |
+| SEC-001 independent review of the implemented ADR-010 design | G-13/G-14/G-15 reviewers (packages in `docs/quality/`) | When the product is sufficiently advanced (deferred by UTS direction) |

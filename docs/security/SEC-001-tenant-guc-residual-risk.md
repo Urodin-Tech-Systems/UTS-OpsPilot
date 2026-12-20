@@ -1,9 +1,9 @@
 # SEC-001: Tenant GUC residual risk
 
-- **Status:** Accepted residual risk for Release 0.2A non-production implementation. I explicitly accepted the documented risk; tighter database-layer binding will be revisited only if enterprise compliance requires it.
+- **Status:** Accepted residual risk for Release 0.2A non-production implementation. UTS explicitly accepted the documented risk; tighter database-layer binding will be revisited only if enterprise compliance requires it.
 - **Date:** 2026-11-27
 - **Acceptance date:** 2026-11-29
-- **Scope:** PostgreSQL row level security (RLS) tenant context in migrations `0001`, `0002`, and `0003` (the scope explicitly accepted by me on 2026-11-29). Migration `0005` (Inventory Core) additionally puts `sites` and `assets` under the same forgeable-GUC policies with `SELECT, INSERT, UPDATE` grants to `opspilot_app` (no `DELETE`); migration `0008` later revoked the `DELETE` grant on `organisations`/`organisation_members` left by `0002`. The `0005` extension is recorded here explicitly so the independent Security/Database reviewers (gates G-13/G-14) disposition it; this document does **not** claim a separate acceptance by me for `0005`, and none is recorded (DB-CL-03).
+- **Scope:** PostgreSQL row level security (RLS) tenant context in migrations `0001`, `0002`, and `0003` (the scope explicitly accepted by UTS on 2026-11-29). Migration `0005` (Inventory Core) additionally puts `sites` and `assets` under the same forgeable-GUC policies with `SELECT, INSERT, UPDATE` grants to `opspilot_app` (no `DELETE`); migration `0008` later revoked the `DELETE` grant on `organisations`/`organisation_members` left by `0002`. The `0005` extension is recorded here explicitly so the independent Security/Database reviewers (gates G-13/G-14) disposition it; this document does **not** claim a separate UTS acceptance for `0005`, and none is recorded (DB-CL-03).
 - **Related:** [ADR-002](../architecture/ADR-002-verified-tenant-context-and-rbac.md), [ADR-005](../architecture/ADR-005-identity-provider-and-session-boundary.md), [Identity and access architecture](../architecture/identity-access-architecture.md), [Release 0.2A architecture closure](../architecture/RELEASE-0.2A-ARCHITECTURE-CLOSURE.md).
 
 ## Risk statement
@@ -82,7 +82,7 @@ parameterized SQL, least privilege, or safe query construction.
 
 ## Decision status
 
-- I **accepted** this documented residual risk for Release
+- UTS **accepted** this documented residual risk for Release
   0.2A on 2026-11-29.
 - The acceptance applies to the non-production implementation. It does not
   authorize deployment, production activation, or Release 0.2 acceptance.
@@ -102,15 +102,15 @@ parameterized SQL, least privilege, or safe query construction.
 - `tests/test_database_rls.py` — tenant RLS integration tests (opt-in, requires
   `DATABASE_URL`).
 
-## My extension decision — 2026-12-12
+## UTS extension decision — 2026-12-12
 
-- On **2026-12-12** I explicitly approved extending the
+- On **2026-12-12** UTS explicitly approved extending the
   SEC-001 acceptance recorded above from migrations `0001`–`0003` to
   migrations **`0001`–`0005`**, limited to the non-production Release 0.2A
   scope under the agreed conditions.
 - This extension covers migration `0005` (Inventory Core: `sites`/`assets`
   under the same forgeable-GUC policies, `SELECT`/`INSERT`/`UPDATE` only).
-  It resolves the previously recorded absence of my separate acceptance
+  It resolves the previously recorded absence of separate UTS acceptance
   for `0005` (DB-CL-03) and the G-13/G-14 conditions referring to it.
 - **Limits (unchanged):** non-production only; synthetic/test data only; no
   production deployment and no sensitive tenant data. This decision does not

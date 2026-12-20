@@ -4,9 +4,9 @@
 
 **A multi-tenant IT operations platform for keeping infrastructure, services and operational work accountable.**
 
-OpsPilot is a product being built by [Urodin Tech Systems (UTS)](https://github.com/Urodin-Tech-Systems). I started it around a practical problem: IT teams often keep equipment records in spreadsheets, handle handovers informally, and manage service problems in separate tools. That makes it difficult to know who is responsible, what changed and whether an issue was properly resolved. OpsPilot brings those records and workflows into one organisation-scoped workspace.
+OpsPilot is a product developed by [Urodin Tech Systems (UTS)](https://github.com/Urodin-Tech-Systems). The product addresses a practical problem: IT teams often keep equipment records in spreadsheets, handle handovers informally, and manage service problems in separate tools. That makes it difficult to know who is responsible, what changed and whether an issue was properly resolved. OpsPilot brings those records and workflows into one organisation-scoped workspace.
 
-This repository also shows how I approach engineering: establish the trust boundaries first, build around real operational needs, and verify the result with repeatable tests rather than relying on screenshots or a successful build alone.
+The engineering approach is deliberate: establish the trust boundaries first, build around real operational needs, and verify the result with repeatable tests rather than relying on screenshots or a successful build alone.
 
 > **Status — 19 December 2026:** MVP 1, MVP 2 and MVP 3 are implemented and merged into `main`. MVP 3 passed its recorded automated and integrated acceptance work. MVP 4 is the next development milestone. OpsPilot has not been deployed as a production service and is not presented as production-certified software.
 

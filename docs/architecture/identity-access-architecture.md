@@ -2,7 +2,7 @@
 
 > **Architecture reference ? verify against current code.** This document contains detailed design history. The current identity/session and tenant boundaries are summarised in [current architecture](README.md) and [security overview](../security/README.md).
 
-**Status:** Technical baseline I selected for bounded non-production implementation on 2026-11-26; provider selection remains pending. I approved the Platform Control Plane as a first-class Release 0.2 component (ADR-006); this document now reconciles platform, organisation, and future MSP authority. The identity/session boundary described below is committed on `release/0.2a-verification` (PR #1, draft); migrations `0003_identity_session_foundation.sql`, `0004_oidc_transaction_store.sql` and `0006_oidc_browser_binding.sql` remain **unapproved** until independent review. The superseded draft `0003_identity_control_plane.sql` is archived unapproved and is not executed. Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**; its findings are reviewer opinions, not implementation facts, and confer no approval.
+**Status:** Technical baseline selected by UTS for bounded non-production implementation on 2026-11-26; provider selection remains pending. UTS approved the Platform Control Plane as a first-class Release 0.2 component (ADR-006); this document now reconciles platform, organisation, and future MSP authority. The identity/session boundary described below is committed on `release/0.2a-verification` (PR #1, draft); migrations `0003_identity_session_foundation.sql`, `0004_oidc_transaction_store.sql` and `0006_oidc_browser_binding.sql` remain **unapproved** until independent review. The superseded draft `0003_identity_control_plane.sql` is archived unapproved and is not executed. Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**; its findings are reviewer opinions, not implementation facts, and confer no approval.
 **Date:** 2026-11-26
 **Scope:** OIDC, browser sessions, local accounts and memberships, platform versus organisation RBAC, PostgreSQL tenant context, and audit for the Next.js + FastAPI + PostgreSQL modular monolith.
 
@@ -14,7 +14,7 @@ Prefer a managed OIDC provider as an operating model, but select no vendor here.
 
 ### Phase technical disposition
 
-I set the technical direction for this phase. The implementation baseline is provider-neutral OIDC Authorization Code + PKCE S256; configured issuer/client/callback only; no email linking or public provisioning; operator-controlled one-time bootstrap; opaque PostgreSQL sessions with 30-minute idle and 12-hour absolute expiry; Secure/HttpOnly/SameSite=Lax host-only session cookie; cookie-bound CSRF and exact Origin validation; and deny-by-default local roles (`owner`, `admin`, `member`, `viewer`). I have not selected a production identity provider or hosting arrangement, and external login remains disabled until those choices and their configuration are approved. The technical acceptance of separate app/auth database credentials is limited to local/non-production implementation: both credentials remain inside one FastAPI process, and custom GUC tenant context remains forgeable by arbitrary SQL under the tenant credential.
+UTS set the technical direction for this phase. The implementation baseline is provider-neutral OIDC Authorization Code + PKCE S256; configured issuer/client/callback only; no email linking or public provisioning; operator-controlled one-time bootstrap; opaque PostgreSQL sessions with 30-minute idle and 12-hour absolute expiry; Secure/HttpOnly/SameSite=Lax host-only session cookie; cookie-bound CSRF and exact Origin validation; and deny-by-default local roles (`owner`, `admin`, `member`, `viewer`). I have not selected a production identity provider or hosting arrangement, and external login remains disabled until those choices and their configuration are approved. The technical acceptance of separate app/auth database credentials is limited to local/non-production implementation: both credentials remain inside one FastAPI process, and custom GUC tenant context remains forgeable by arbitrary SQL under the tenant credential.
 
 ## Constraints and current state
 
@@ -245,7 +245,7 @@ Monitor OIDC discovery/JWKS and callback failures, session-store health, invalid
 
 ### Indicative published prices (USD, checked 2026-11-24)
 
-Not quotes or procurement recommendations. Prices and feature packaging change; re-check official pages against actual user and organization counts, region, SSO/MFA, support, and contract terms before I make a decision.
+Not quotes or procurement recommendations. Prices and feature packaging change; re-check official pages against actual user and organization counts, region, SSO/MFA, support, and contract terms before an organisational decision is made.
 
 - [Auth0 pricing](https://auth0.com/pricing): page lists Free at $0, Essentials at $35/month up to 500 MAUs, Professional at $240/month up to 500 MAUs, and enterprise sales pricing; B2B/SSO features depend on plan.
 - [Clerk pricing](https://clerk.com/pricing): page lists Pro at $20/month billed annually with 50,000 retained users per app; enhanced B2B at $100/month or $85/month billed annually; SSO connections may add cost.
@@ -285,7 +285,7 @@ Release evidence must cover OIDC validation and replay rejection; cookie flags/C
 
 ## Platform, organisation, and MSP identity reconciliation
 
-The Managing Director has approved the UTS Platform Control Plane as a first-class Release 0.2 component ([ADR-006](ADR-006-platform-control-plane.md), [platform architecture](platform-control-plane-architecture.md)). This adds a distinct authority domain; it does **not** change the tenant identity model, the `(issuer, subject)` identity key, the no-email-linking rule, or the tenant-context chain.
+UTS has approved the Platform Control Plane as a first-class Release 0.2 component ([ADR-006](ADR-006-platform-control-plane.md), [platform architecture](platform-control-plane-architecture.md)). This adds a distinct authority domain; it does **not** change the tenant identity model, the `(issuer, subject)` identity key, the no-email-linking rule, or the tenant-context chain.
 
 ### Three authority domains
 
@@ -634,7 +634,7 @@ Alternatives, indicative published terms reviewed 2026-11-24 (USD; recheck befor
 | WorkOS AuthKit | AuthKit free up to 1M MAU; enterprise SSO and Directory Sync $125/connection/mo for first 15; RBAC and audit products | Clear enterprise SSO/SCIM per-connection model, org support | Often economical until many customer IdP connections; multiple products/connection costs; review AuthKit session ownership versus FastAPI-owned design. [Pricing](https://workos.com/pricing). |
 | Keycloak self-hosted | Software license $0; infrastructure and operating costs not included | OIDC/SAML, control of data location and configuration | UTS owns upgrades, HA, patching, abuse protection, backups, monitoring, email/SMS and incident response; not preferred without an IAM operations owner. [Production guide](https://www.keycloak.org/server/configuration-production). |
 
-ZITADEL is only the due-diligence lead, not a selected provider. MD approval is required for provider, hosting/data region, DPA/subprocessor terms, forecast usage/cost, support/SLA, and exit plan. Keep OIDC adapter and local OpsPilot authorization portable; export identity mapping, account/member links and audit records; document issuer migration/relink ceremony.
+ZITADEL is only the due-diligence lead, not a selected provider. Formal UTS approval is required for provider, hosting/data region, DPA/subprocessor terms, forecast usage/cost, support/SLA and exit plan. Keep OIDC adapter and local OpsPilot authorization portable; export identity mapping, account/member links and audit records; document issuer migration/relink ceremony.
 
 ### Closure decisions and remaining MD gates
 
@@ -654,7 +654,7 @@ Security, Backend/API, Database, and QA reviewers each returned **Approve with c
 4. **Session and CSRF contract.** Specify idle and absolute expiry, rotation, concurrent sessions, revocation latency after account/membership/role changes, and database-outage behavior. Define a CSRF token mechanism, unsafe methods, exact Origin/Referer validation, absent-header behavior, and callback state/replay/return-path rules.
 5. **Public origin and proxy contract.** Define the browser-visible HTTPS origin, whether FastAPI is network-private, trusted proxy-header configuration, and the exact same-origin `/api/v1/*` forwarding behavior. The current Next.js readiness proxy is not a general API proxy. Specify forwarding for methods, body, cookies, status, selected headers and `Set-Cookie`; never accept identity from proxy headers. If cross-origin browser access is unsupported, reject it and define CORS accordingly. Direct API clients must still authenticate and authorize.
 6. **Audit and lifecycle.** Specify an allowlisted, bounded event schema for global pre-organization events and tenant events, access/retention/export rules, and which high-risk actions fail closed when audit persistence fails. Define account states and linking/unlinking authority, proof, re-linking, disablement, and session invalidation behavior.
-7. **Provider and data decisions.** Provider, budget, region/data terms, initial provisioning/invitation channel, and any MFA/enterprise SSO release gate remain MD decisions. Features dependent on those decisions stay excluded until recorded.
+7. **Provider and data decisions.** Provider, budget, region/data terms, initial provisioning/invitation channel, and any MFA/enterprise SSO release gate remain decisions for UTS management. Features dependent on those decisions stay excluded until recorded.
 
 ### Candidate database policy shape for review
 

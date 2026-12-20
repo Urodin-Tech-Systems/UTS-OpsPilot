@@ -2,7 +2,7 @@
 
 > **Historical proposal.** The tenant registry and routing foundations are implemented, but the broader platform administration described here is not. This ADR records the original direction; see [current architecture](README.md).
 
-- **Status:** Proposed — pending independent architecture, security, database, and QA review. I approved the scope for Release 0.2. **Not implementation-approved.** Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**; that review produced findings and recommendations only, conferred no approval and did not close any of my outstanding decisions. Release 0.2A remains **NOT READY**.
+- **Status:** Proposed — pending independent architecture, security, database, and QA review. UTS approved the scope for Release 0.2. **Not implementation-approved.** Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free**; that review produced findings and recommendations only, conferred no approval and did not close any of my outstanding decisions. Release 0.2A remains **NOT READY**.
 - **Date:** 2026-11-26
 - **Decision owners:** Managing Director (commercial governance, access scope, audit retention); Engineering (technical design and security boundaries)
 - **Related:** [ADR-001](ADR-001-modular-monolith.md), [ADR-002](ADR-002-verified-tenant-context-and-rbac.md), [ADR-003](ADR-003-postgresql-and-migrations.md), [ADR-005](ADR-005-identity-provider-and-session-boundary.md), [Platform Control Plane architecture](platform-control-plane-architecture.md), [Identity and access architecture](identity-access-architecture.md)
@@ -13,7 +13,7 @@ OpsPilot is a multi-tenant SaaS built as a Next.js/FastAPI/PostgreSQL modular mo
 
 The repository is at Release 0.1 (`02c5cb8`, tag `v0.1.0`) with anonymous health routes and tenant RLS. A Release 0.2A identity/session slice is committed on `release/0.2a-verification` (PR #1, draft): provider-neutral OIDC Authorization Code + PKCE, PostgreSQL-backed opaque sessions, CSRF/Origin enforcement, `GET /api/v1/me`, and `GET /api/v1/me/organisations`, with migrations `0003_identity_session_foundation.sql` and `0004_oidc_transaction_store.sql` present but not release-approved. No platform schema, platform permission enforcement, or platform API exists. The prior draft `0003_identity_control_plane.sql` is archived unapproved at `docs/architecture/archive/0003_identity_control_plane.unapproved.sql` and is not executed.
 
-UTS needs to operate the SaaS — onboard and suspend tenants, manage platform staff and roles, oversee entitlements, review security audit, provide controlled customer support, and monitor operations — without creating an unrestricted super-administrator that can silently read every customer's operational data. I approved making the Platform Control Plane a first-class part of the Release 0.2 architecture, with advanced commercial and MSP capabilities deferred.
+UTS needs to operate the SaaS — onboard and suspend tenants, manage platform staff and roles, oversee entitlements, review security audit, provide controlled customer support, and monitor operations — without creating an unrestricted super-administrator that can silently read every customer's operational data. UTS approved the Platform Control Plane as a first-class part of the Release 0.2 architecture, with advanced commercial and MSP capabilities deferred.
 
 ## Decision
 
@@ -34,7 +34,7 @@ UTS needs to operate the SaaS — onboard and suspend tenants, manage platform s
 | Direct database superuser administration | No application audit, bypasses RLS and API authorization, high risk of accidental or silent cross-tenant access | Rejected |
 | Unrestricted tenant impersonation | Simple support model, but removes tenant consent and attribution; unacceptable for customer operational data | Rejected |
 | One global super-administrator role | Simplest RBAC, but violates least privilege and creates silent cross-tenant authority | Rejected |
-| Defer the control plane entirely | Avoids scope, but leaves UTS unable to operate tenants/staff/audit and encourages ad-hoc privileged access | Rejected; I approved the minimum foundation |
+| Defer the control plane entirely | Avoids scope, but leaves UTS unable to operate tenants/staff/audit and encourages ad-hoc privileged access | Rejected; UTS approved the minimum foundation |
 | Platform control plane inside the modular monolith | Reuses identity/session/audit/RLS; small team; independently reviewable packages | **Selected** |
 
 ## Consequences

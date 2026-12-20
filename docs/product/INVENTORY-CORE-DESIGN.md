@@ -87,7 +87,7 @@ restore. An unknown role or missing permission denies by default.
 
 ### 2.2 Role entitlement matrix
 
-The MD approved this least-privilege split on 2026-12-01. It resolves the earlier
+UTS approved this least-privilege split on 2026-12-01. It resolves the earlier
 ambiguity where "members manage sites" could be read as either ordinary editing
 or lifecycle administration:
 
@@ -101,7 +101,7 @@ or lifecycle administration:
 
 This is the **MD-approved default** for Inventory Core. It is intentionally not
 "members can do everything": site editing and lifecycle control stay with
-owner/admin. Any later change requires MD approval and corresponding acceptance
+owner/admin. Any later change requires UTS management approval and corresponding acceptance
 test updates; do not leave the matrix ambiguous.
 
 ### 2.3 Action-to-permission mapping
@@ -371,7 +371,7 @@ fixtures.
 
 Status against the pre-implementation prerequisites:
 
-1. MD approval of the permission matrix and member write entitlement: **DONE**
+1. UTS management approval of the permission matrix and member write entitlement: **DONE**
    (recorded 2026-12-01).
 2. Approval of the site/asset fields and lifecycle rules: **OPEN** (implemented
    as the proposed baseline, not independently approved).

@@ -720,7 +720,7 @@ on `release/0.2a-verification`:
 | BE15-01 | Closed | Docs/OpenAPI registered only in `development`; condition: set `APP_ENV` explicitly outside development. |
 | BE15-02 | Closed | Empty PATCH rejected (422 `EMPTY_UPDATE`) before any store write/audit. |
 | BE15-03 | Closed | Audit `request_id` bound from the request correlation context (unit-tested; e2e DB assertion tracked as follow-up). |
-| DB-CL-03 | Closed by MD decision | SEC-001 extension recorded above (2026-12-12). |
+| DB-CL-03 | Closed by UTS management decision | SEC-001 extension recorded above (2026-12-12). |
 
 Independent final reviews of the remediation diff (role-mapped read-only
 reviewers; Codex validated findings in source) each returned
