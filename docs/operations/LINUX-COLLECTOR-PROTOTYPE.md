@@ -73,3 +73,12 @@ Revoke the monitoring source in OpsPilot. Remove the token and state directory o
 - A 401 indicates an invalid or revoked source token. Correct the source in OpsPilot and replace the local token file with mode 0600.
 - The sample config probes local endpoints and systemd units; adjust these to the disposable host before testing.
 - No inbound network port is opened by the collector.
+
+
+## Installer and delivery hardening update — 20 December 2026
+
+The repository now includes scripts/install_linux_collector.sh and scripts/uninstall_linux_collector.sh. The installer requires root, Python 3.11+, creates the unprivileged collector account and restricted directories, installs the collector and systemd unit, and preserves an existing config, credential and queue. It does not enable or start the service automatically. The uninstaller stops the service and removes only the unit; it intentionally preserves the account, config, credential and queued data.
+
+The collector now stops on invalid/revoked credentials while preserving pending events, retains permanently rejected payloads in a dead-letter state, and retries transient failures with bounded backoff and Retry-After support. Credential files must be regular files owned by the collector account and inaccessible to group/other users. The systemd unit applies resource limits and avoids repeated restart attempts after a fatal credential/configuration exit.
+
+Validation to date: 28 collector tests passed (one POSIX-only symlink test is skipped on Windows), 467 API tests passed with one skipped, three Services/Monitoring PostgreSQL integration tests passed against a disposable PostgreSQL 16 container, Linux WSL collection returned 12 observations, shell syntax checks passed and systemd-analyze verify passed. This is not yet a signed package or a full service installation exercise. A separate short-lived enrollment exchange and a live collector-to-running-API HTTP round-trip remain outstanding.

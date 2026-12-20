@@ -123,3 +123,23 @@ Complete the full MVP4.1 build on top of this spike:
 The corrected spike demonstrates actual Linux metric collection, a valid mapping to the existing service-bound ingestion contract, tested HTTPS client request construction, a bounded persistent retry queue, 21 passing collector tests, 13 passing monitoring API regression tests, and a systemd unit accepted by systemd's verifier.
 
 It does **not** yet demonstrate live authenticated delivery into OpsPilot, live token revocation, or full customer installation. Those are explicit next-stage acceptance gates, not completed claims.
+
+
+## Implementation hardening update — 20 December 2026
+
+The follow-on implementation has superseded the initial test counts above. Current validation on the isolated feature worktree is:
+
+- Collector unit tests: 28 passed; one POSIX-only symlink test is skipped on the Windows test runner.
+- Full API unit suite: 467 passed, 1 skipped, 5 existing deprecation warnings.
+- Existing Services/Monitoring PostgreSQL integration suite: 3 passed against a fresh PostgreSQL 16 container using tmpfs storage. All 24 shared migrations were applied; the container was removed afterwards.
+- Linux WSL smoke: 12 observations collected from the live WSL host; CPU, memory, load, filesystem and heartbeat were available. Configured service and network targets that were not running were correctly reported unavailable.
+- systemd unit verification: passed. Installer and uninstaller shell syntax: passed in WSL.
+- Ruff, formatting, Python compilation and git diff checks: passed after the final local fixes.
+
+Delivery behaviour now distinguishes fatal credential rejection (401/403: exit status 2, preserve queued events), permanent payload rejection (400/413/422: retain in dead-letter state), and transient delivery failure (retry with bounded backoff and Retry-After support). Existing SQLite queue files are upgraded in place. Credential files are opened without following symlinks where supported and checked for regular-file type, ownership and restrictive permissions. The systemd unit avoids automatic restart loops on exit status 2 and applies resource limits.
+
+The Linux installer creates the dedicated service account and directories, installs the collector and unit, and preserves existing configuration and credentials. The uninstaller removes only the service unit and preserves local state. Neither script has been used to install a daemon on the developer's WSL environment.
+
+This remains a validated Python collector implementation, not a signed production package. The Go comparison is deferred because a Go toolchain is not available in the current development/Linux environment. A dedicated short-lived enrollment-token exchange and collector inventory UI remain unimplemented; administrators provision the existing service-bound monitoring-source credential through the current OpsPilot UI. No collector-originated live HTTP request to OpsPilot was run. The PostgreSQL tests exercise the existing database-backed monitoring source and ingestion store, not the collector's HTTP client against a running API.
+
+These gaps are explicit and must be closed before declaring MVP4.1 complete or approving a customer pilot.

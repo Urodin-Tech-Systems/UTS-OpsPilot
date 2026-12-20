@@ -17,6 +17,7 @@ import signal
 import socket
 import sqlite3
 import ssl
+import stat
 import subprocess
 import threading
 import time
@@ -32,6 +33,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 LOG = logging.getLogger("opspilot.collector")
+COLLECTOR_VERSION = "0.2.0"
 MAX_PAYLOAD_BYTES = 16_384
 MAX_QUEUE_ROWS = 1_000
 TOKEN_HEADER = "x-opspilot-ingestion-token"
@@ -57,8 +59,8 @@ class Observation:
         event_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
         value = "unavailable" if self.value is None else str(self.value)
         message = (
-            f"collector={collector_id} metric={self.metric} target={self.target} "
-            f"value={value} unit={self.unit}"
+            f"collector={collector_id} version={COLLECTOR_VERSION} metric={self.metric} "
+            f"target={self.target} value={value} unit={self.unit}"
         )
         return {
             "source_event_id": event_id,
@@ -169,13 +171,22 @@ def load_config(path: Path) -> CollectorConfig:
 
 
 def read_token(path: Path) -> str:
-    if os.name == "posix":
-        mode = path.stat().st_mode & 0o777
-        if mode & 0o077:
-            raise PermissionError(
-                "Collector token file must not be accessible by group or others (chmod 600)"
-            )
-    token = path.read_text(encoding="utf-8").strip()
+    flags = os.O_RDONLY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(path, flags)
+    with os.fdopen(descriptor, "r", encoding="utf-8") as handle:
+        metadata = os.fstat(handle.fileno())
+        if os.name == "posix":
+            if not stat.S_ISREG(metadata.st_mode):
+                raise PermissionError("Collector credential must be a regular file")
+            if metadata.st_uid != os.geteuid():
+                raise PermissionError("Collector credential must be owned by the collector account")
+            if metadata.st_mode & 0o077:
+                raise PermissionError(
+                    "Collector token file must not be accessible by group or others (chmod 600)"
+                )
+        token = handle.read().strip()
     if not token.startswith("opspilot_ing_") or len(token) < 24:
         raise ValueError("Collector token file does not contain a valid OpsPilot ingestion token")
     return token
@@ -337,6 +348,14 @@ def collect(config: CollectorConfig) -> list[Observation]:
     return observations
 
 
+class CredentialRejected(RuntimeError):
+    """The server rejected this collector credential; stop instead of retrying."""
+
+
+class PermanentDeliveryError(RuntimeError):
+    """The server rejected an event that will not succeed unchanged."""
+
+
 class EventSpool:
     """Small durable SQLite outbox; refuses new rows rather than growing without bound."""
 
@@ -352,8 +371,18 @@ class EventSpool:
         connection.execute(
             "CREATE TABLE IF NOT EXISTS pending_events ("
             "source_event_id TEXT PRIMARY KEY, payload TEXT NOT NULL, "
-            "attempts INTEGER NOT NULL DEFAULT 0, next_attempt REAL NOT NULL)"
+            "attempts INTEGER NOT NULL DEFAULT 0, next_attempt REAL NOT NULL, "
+            "state TEXT NOT NULL DEFAULT 'pending', last_error TEXT)"
         )
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(pending_events)")}
+        if "state" not in columns:
+            connection.execute(
+                "ALTER TABLE pending_events ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'"
+            )
+        if "last_error" not in columns:
+            connection.execute("ALTER TABLE pending_events ADD COLUMN last_error TEXT")
+        connection.execute("PRAGMA synchronous=FULL")
+        connection.execute("PRAGMA busy_timeout=5000")
         connection.commit()
         if os.name == "posix":
             os.chmod(self.path, 0o600)
@@ -383,7 +412,7 @@ class EventSpool:
         with closing(self._connect()) as db, db:
             return db.execute(
                 "SELECT source_event_id,payload,attempts FROM pending_events "
-                "WHERE next_attempt<=? ORDER BY next_attempt LIMIT ?",
+                "WHERE next_attempt<=? AND state='pending' ORDER BY next_attempt LIMIT ?",
                 (time.time(), limit),
             ).fetchall()
 
@@ -391,13 +420,34 @@ class EventSpool:
         with closing(self._connect()) as db, db:
             db.execute("DELETE FROM pending_events WHERE source_event_id=?", (event_id,))
 
-    def defer(self, event_id: str, attempts: int) -> None:
-        next_attempt = time.time() + min(300, 2 ** min(attempts, 8))
+    def defer(self, event_id: str, attempts: int, *, retry_after: float | None = None) -> None:
+        delay = (
+            min(900, max(1, retry_after))
+            if retry_after is not None
+            else min(300, 2 ** min(attempts, 8))
+        )
+        next_attempt = time.time() + delay
         with closing(self._connect()) as db, db:
             db.execute(
-                "UPDATE pending_events SET attempts=?,next_attempt=? WHERE source_event_id=?",
+                "UPDATE pending_events SET attempts=?,next_attempt=?,last_error=NULL "
+                "WHERE source_event_id=?",
                 (attempts + 1, next_attempt, event_id),
             )
+
+    def dead_letter(self, event_id: str, reason: str) -> None:
+        with closing(self._connect()) as db, db:
+            db.execute(
+                "UPDATE pending_events SET state='dead_letter',last_error=? "
+                "WHERE source_event_id=?",
+                (reason[:120], event_id),
+            )
+
+    def counts(self) -> tuple[int, int]:
+        with closing(self._connect()) as db, db:
+            row = db.execute(
+                "SELECT count(*), count(*) FILTER (WHERE state='dead_letter') FROM pending_events"
+            ).fetchone()
+        return int(row[0]), int(row[1])
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -409,12 +459,14 @@ class IngestionClient:
     def __init__(self, config: CollectorConfig, token: str) -> None:
         self.config = config
         self.token = token
+        self.retry_after: float | None = None
         self.url = f"{config.api_base_url}/services/{config.service_id}/monitoring-events"
         self.opener = urllib.request.build_opener(
             NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context())
         )
 
     def send(self, payload: dict[str, Any]) -> bool:
+        self.retry_after = None
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         if len(body) > MAX_PAYLOAD_BYTES:
             raise ValueError("Monitoring event exceeds ingestion body limit")
@@ -435,14 +487,21 @@ class IngestionClient:
                 raise RuntimeError(
                     "Ingestion endpoint redirect refused; check configured API URL"
                 ) from None
-            if exc.code == 401:
-                raise PermissionError(
-                    "OpsPilot rejected the collector credential (invalid or revoked)"
+            if exc.code in {401, 403}:
+                raise CredentialRejected(
+                    "OpsPilot rejected the collector credential (invalid, revoked or disabled)"
                 ) from None
             if exc.code in {400, 413, 422}:
-                raise ValueError(
+                raise PermanentDeliveryError(
                     f"OpsPilot rejected the monitoring event (HTTP {exc.code})"
                 ) from None
+            if exc.code == 429 or 500 <= exc.code <= 599:
+                retry_header = exc.headers.get("Retry-After") if exc.headers else None
+                try:
+                    self.retry_after = float(retry_header) if retry_header else None
+                except ValueError:
+                    self.retry_after = None
+                raise
             raise
 
 
@@ -466,18 +525,22 @@ def run_once(
             client.send(json.loads(encoded))
             spool.delivered(event_id)
             delivered += 1
-        except (
-            OSError,
-            TimeoutError,
-            urllib.error.URLError,
-            RuntimeError,
-            PermissionError,
-            ValueError,
-        ) as exc:
+        except CredentialRejected:
+            LOG.error("collector_credential_rejected; delivery_stopped")
+            raise
+        except PermanentDeliveryError as exc:
+            LOG.error(
+                "collector_event_dead_lettered event_id=%s reason=%s",
+                event_id,
+                str(exc),
+            )
+            spool.dead_letter(event_id, str(exc))
+        except (OSError, TimeoutError, urllib.error.URLError, RuntimeError, ValueError) as exc:
+            retry_after = getattr(client, "retry_after", None)
             LOG.warning(
                 "collector_delivery_deferred event_id=%s error=%s", event_id, type(exc).__name__
             )
-            spool.defer(event_id, attempts)
+            spool.defer(event_id, attempts, retry_after=retry_after)
     return queued, delivered
 
 
@@ -485,11 +548,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="OpsPilot Linux monitoring collector")
     parser.add_argument("--config", type=Path, default=Path("/etc/opscollector/collector.toml"))
     parser.add_argument("--once", action="store_true", help="collect and deliver one cycle")
+    parser.add_argument(
+        "--version", action="version", version=f"OpsPilot Collector {COLLECTOR_VERSION}"
+    )
     args = parser.parse_args()
-    config = load_config(args.config)
-    token = read_token(config.token_file)
-    spool = EventSpool(config.queue_file)
-    client = IngestionClient(config, token)
+    try:
+        config = load_config(args.config)
+        token = read_token(config.token_file)
+        spool = EventSpool(config.queue_file)
+        client = IngestionClient(config, token)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        LOG.error("collector_startup_failed error=%s", type(exc).__name__)
+        return 2
     stop_event = threading.Event()
 
     def stop_handler(_signum, _frame):
@@ -499,8 +569,18 @@ def main() -> int:
     signal.signal(signal.SIGINT, stop_handler)
     while not stop_event.is_set():
         started = time.monotonic()
-        queued, delivered = run_once(config, spool, client)
-        LOG.info("collector_cycle_complete queued=%d delivered=%d", queued, delivered)
+        try:
+            queued, delivered = run_once(config, spool, client)
+        except CredentialRejected:
+            return 2
+        pending, dead_letter = spool.counts()
+        LOG.info(
+            "collector_cycle_complete queued=%d delivered=%d pending=%d dead_letter=%d",
+            queued,
+            delivered,
+            pending,
+            dead_letter,
+        )
         if args.once:
             break
         remaining = max(0, config.interval_seconds - (time.monotonic() - started))

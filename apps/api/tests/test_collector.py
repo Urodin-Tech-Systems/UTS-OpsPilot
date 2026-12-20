@@ -12,10 +12,12 @@ from uuid import uuid4
 import pytest
 from opspilot_api.collector import (
     CollectorConfig,
+    CredentialRejected,
     EventSpool,
     IngestionClient,
     NoRedirect,
     Observation,
+    PermanentDeliveryError,
     _severity,
     cpu_percent,
     load_config,
@@ -246,7 +248,7 @@ def test_ingestion_client_surfaces_revoked_token_without_exposing_secret():
     client = IngestionClient(cfg, "opspilot_ing_" + "x" * 32)
     error = urllib.error.HTTPError(client.url, 401, "unauthorized", {}, None)
     with patch.object(client.opener, "open", side_effect=error):
-        with pytest.raises(PermissionError, match="invalid or revoked"):
+        with pytest.raises(CredentialRejected, match="invalid, revoked or disabled"):
             client.send({"source_event_id": "evt-1"})
 
 
@@ -268,3 +270,93 @@ def test_token_file_accepts_valid_token(tmp_path):
     token_path.write_text("opspilot_ing_" + "x" * 32, encoding="utf-8")
     token_path.chmod(0o600)
     assert read_token(token_path).startswith("opspilot_ing_")
+
+
+def test_spool_dead_letters_permanent_rejections_without_requeue(tmp_path):
+    spool = EventSpool(tmp_path / "queue.sqlite3")
+    spool.enqueue({"source_event_id": "invalid-event"})
+    spool.dead_letter("invalid-event", "HTTP 422 validation failed")
+    assert spool.due() == []
+    assert spool.counts() == (1, 1)
+
+
+def test_ingestion_client_classifies_revocation_as_fatal(tmp_path):
+    cfg = config(tmp_path)
+    client = IngestionClient(cfg, "opspilot_ing_" + "x" * 32)
+    error = urllib.error.HTTPError(client.url, 401, "unauthorized", {}, None)
+    with patch.object(client.opener, "open", side_effect=error):
+        with pytest.raises(CredentialRejected):
+            client.send({"source_event_id": "revoked"})
+
+
+def test_ingestion_client_classifies_invalid_event_as_permanent(tmp_path):
+    cfg = config(tmp_path)
+    client = IngestionClient(cfg, "opspilot_ing_" + "x" * 32)
+    error = urllib.error.HTTPError(client.url, 422, "invalid", {}, None)
+    with patch.object(client.opener, "open", side_effect=error):
+        with pytest.raises(PermanentDeliveryError):
+            client.send({"source_event_id": "invalid"})
+
+
+def test_spool_schema_upgrades_existing_queue_in_place(tmp_path):
+    path = tmp_path / "legacy.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "CREATE TABLE pending_events (source_event_id TEXT PRIMARY KEY, "
+            "payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, "
+            "next_attempt REAL NOT NULL)"
+        )
+        db.execute(
+            "INSERT INTO pending_events(source_event_id,payload,next_attempt) "
+            "VALUES('legacy','{}',0)"
+        )
+    spool = EventSpool(path)
+    assert spool.counts() == (1, 0)
+    assert [row[0] for row in spool.due()] == ["legacy"]
+
+
+def test_revoked_credential_keeps_queued_events_for_operator_action(tmp_path, monkeypatch):
+    from opspilot_api.collector import run_once
+
+    cfg = config(tmp_path)
+    spool = EventSpool(cfg.queue_file)
+    observed = Observation("cpu_usage", "host", 91.0, "%", "warning", datetime.now(UTC))
+    monkeypatch.setattr("opspilot_api.collector.collect", lambda _cfg: [observed])
+    client = IngestionClient(cfg, "opspilot_ing_" + "x" * 32)
+    error = urllib.error.HTTPError(client.url, 401, "unauthorized", {}, None)
+    with patch.object(client.opener, "open", side_effect=error):
+        with pytest.raises(CredentialRejected):
+            run_once(cfg, spool, client)
+    pending, dead = spool.counts()
+    assert pending == 1
+    assert dead == 0
+
+
+def test_retry_after_is_honoured_for_rate_limit(tmp_path):
+    cfg = config(tmp_path)
+    client = IngestionClient(cfg, "opspilot_ing_" + "x" * 32)
+    error = urllib.error.HTTPError(client.url, 429, "rate limited", {"Retry-After": "17"}, None)
+    with patch.object(client.opener, "open", side_effect=error):
+        with pytest.raises(urllib.error.HTTPError):
+            client.send({"source_event_id": "rate-limited"})
+    assert client.retry_after == 17.0
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="POSIX symlink semantics")
+def test_token_file_rejects_symlinks(tmp_path):
+    from opspilot_api.collector import read_token
+
+    actual = tmp_path / "actual-token"
+    actual.write_text("opspilot_ing_" + "x" * 32, encoding="utf-8")
+    actual.chmod(0o600)
+    link = tmp_path / "token-link"
+    link.symlink_to(actual)
+    with pytest.raises(OSError):
+        read_token(link)
+
+
+def test_collector_version_is_available():
+    from opspilot_api.collector import COLLECTOR_VERSION
+
+    assert COLLECTOR_VERSION
+    assert len(COLLECTOR_VERSION.split(".")) == 3
