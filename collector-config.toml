@@ -1,0 +1,24 @@
+# OpsPilot Linux Collector example configuration.
+# Create /etc/opscollector/collector.toml with owner root:collector and mode 0640.
+[collector]
+collector_id = "edge-site-01"
+api_base_url = "https://opspilot.example.org/api"
+service_id = "00000000-0000-4000-8000-000000000001"
+token_file = "/etc/opscollector/ingestion-token"
+queue_file = "/var/lib/opscollector/queue.sqlite3"
+interval_seconds = 60
+timeout_seconds = 5
+filesystem_paths = ["/", "/var"]
+
+# Only explicitly configured units and endpoints are queried.
+systemd_services = ["nginx.service", "postgresql.service"]
+http_endpoints = ["https://127.0.0.1:8443/health"]
+tcp_endpoints = [{ host = "127.0.0.1", port = 5432 }]
+
+[collector.thresholds]
+cpu_warning_percent = 80
+cpu_critical_percent = 95
+memory_warning_percent = 85
+memory_critical_percent = 95
+filesystem_warning_percent = 85
+filesystem_critical_percent = 95
