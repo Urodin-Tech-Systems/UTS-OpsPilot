@@ -1,5 +1,7 @@
 # OpsPilot command catalogue
 
+> **Verification note:** this catalogue contains commands recorded across earlier milestones. Before running a command against a persistent environment, check it against the current scripts and runbook. Historical `TESTED` labels describe the recorded environment/date; they are not blanket approval to run against production or the persistent demo database.
+
 This is the controlled catalogue of repeatable setup, database, test and CI
 commands. It does not replace the linked runbooks. Commands are classified so a
 reader can tell what was actually executed from what is merely proposed.

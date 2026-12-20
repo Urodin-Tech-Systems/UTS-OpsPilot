@@ -1,5 +1,7 @@
 # Release 0.2A gate reconciliation
 
+> **Historical Release 0.2A gate record.** Its status and test totals belong to the earlier release review. It is not the current MVP 3 acceptance or production verdict. See [current quality index](README.md) and [MVP 3 acceptance report](MVP3-FINAL-AUTOMATED-ACCEPTANCE-2026-12-19.md).
+
 - **Status:** Current reconciliation record. **Release 0.2A remains NOT READY.**
 - **Date:** 2026-12-10 (original reconciliation 2026-12-01; WEB-01, SEC-01 and
   SEC-02 addenda 2026-12-08; dependency audit addendum 2026-12-09; release-control
@@ -718,7 +720,7 @@ on `release/0.2a-verification`:
 | BE15-01 | Closed | Docs/OpenAPI registered only in `development`; condition: set `APP_ENV` explicitly outside development. |
 | BE15-02 | Closed | Empty PATCH rejected (422 `EMPTY_UPDATE`) before any store write/audit. |
 | BE15-03 | Closed | Audit `request_id` bound from the request correlation context (unit-tested; e2e DB assertion tracked as follow-up). |
-| DB-CL-03 | Closed by MD decision | SEC-001 extension recorded above (2026-12-12). |
+| DB-CL-03 | Closed by UTS management decision | SEC-001 extension recorded above (2026-12-12). |
 
 Independent final reviews of the remediation diff (role-mapped read-only
 reviewers; Codex validated findings in source) each returned

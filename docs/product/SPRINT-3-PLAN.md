@@ -1,5 +1,7 @@
 # Sprint 3 plan
 
+> **Historical sprint plan.** Sprint 3 work has been consolidated into the merged MVP 3 baseline. This is not an active task list. See [current product scope](MVP-SCOPE.md) and [MVP 3 acceptance](../quality/MVP3-FINAL-AUTOMATED-ACCEPTANCE-2026-12-19.md).
+
 - **Status:** `IN PROGRESS / NOT APPROVED`.
 - **Date:** 2026-12-07 (original plan 2026-12-01).
 - **Baseline:** S3.0 committed at `bfedb22b50770ae25db0de9a91fc002aca1cef89`

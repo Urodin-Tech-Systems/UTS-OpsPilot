@@ -1,5 +1,7 @@
 # Release 0.2A security-review package
 
+> **Historical security review package.** Prepared evidence is not a signed independent approval and does not certify the current product for production. See [current security position](README.md).
+
 **Status:** Prepared for independent review. This package is **not** a security
 approval, not a QA approval, and not a release acceptance. Release 0.2A remains
 **NOT READY** until an independent reviewer records a verdict and the Managing

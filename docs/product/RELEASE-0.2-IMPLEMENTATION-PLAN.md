@@ -1,15 +1,17 @@
 # OpsPilot Release 0.2 Implementation Plan
 
+> **Historical delivery plan.** Release 0.2 planning has been superseded by the merged MVP 1?3 baseline. Keep this file for the original sequencing and decisions; use [current product scope](MVP-SCOPE.md) for the active roadmap.
+
 | Field | Value |
 |---|---|
 | Work item | PM-001 / Release 0.2 |
 | Level | L2 — Non-production development authorized |
-| Status | Technical baseline selected under AI Operations Director authority delegated by MD on 2026-11-26; an **unapproved** identity/session implementation now exists in the worktree (OIDC Authorization Code + PKCE, PostgreSQL sessions, CSRF/Origin, `/me`, `/me/organisations`, Next.js proxy, migrations `0003_identity_session_foundation.sql` and `0004_oidc_transaction_store.sql`). No platform schema or platform API exists. The superseded draft `0003_identity_control_plane.sql` is archived unapproved. MD approved the Platform Control Plane as a first-class Release 0.2 component. Stakeholder validation and release approval not recorded. Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free** (findings reconciled, not adopted wholesale; no approval conferred). **Release 0.2A remains NOT READY.** |
+| Status | Technical baseline selected by UTS for bounded non-production implementation on 2026-11-26; an **unapproved** identity/session implementation now exists in the worktree (OIDC Authorization Code + PKCE, PostgreSQL sessions, CSRF/Origin, `/me`, `/me/organisations`, Next.js proxy, migrations `0003_identity_session_foundation.sql` and `0004_oidc_transaction_store.sql`). No platform schema or platform API exists. The superseded draft `0003_identity_control_plane.sql` is archived unapproved. UTS approved the Platform Control Plane as a first-class Release 0.2 component. Stakeholder validation and release approval not recorded. Reconciled 2026-11-26 against an independent architecture/security review performed with **Nemotron 3.5 Super VL Free** (findings reconciled, not adopted wholesale; no approval conferred). **Release 0.2A remains NOT READY.** |
 | Product outcome | Establish a verifiable identity, session, membership, authorization, and tenant-isolation boundary for the OpsPilot foundation |
-| Predecessor | MD declared Release 0.1 complete and published at `02c5cb8` / `v0.1.0`. QA-001 preserves its independent OPEN / NOT APPROVED assessment because browser evidence was blocked. These records describe separate authorities; the MD release declaration is not QA approval and does not convert blocked evidence to PASS. |
+| Predecessor | UTS declared Release 0.1 complete and published at `02c5cb8` / `v0.1.0`. QA-001 preserves its independent OPEN / NOT APPROVED assessment because browser evidence was blocked. These records describe separate authorities; the UTS release declaration is not QA approval and does not convert blocked evidence to PASS. |
 | Architecture companion | [Identity and access architecture](../architecture/identity-access-architecture.md), [ADR-005](../architecture/ADR-005-identity-provider-and-session-boundary.md) |
 
-The MD authorized the AI Operations Director on 2026-11-26 to make technical architecture decisions for this phase. This plan records those decisions and authorizes bounded local/non-production implementation. It does not authorize provider contracts, spending, legal/data-processing commitments, production deployment, external communications, or release acceptance. The R0.1 release/QA status is reconciled by recording both decisions accurately; prior browser evidence remains BLOCKED in QA-001 and is not relabeled PASS.
+On 2026-11-26, UTS set the technical direction for this phase and approved bounded local/non-production implementation. This plan records that technical baseline. It does not authorize provider contracts, spending, legal/data-processing commitments, production deployment, external communications, or release acceptance. The R0.1 release/QA status is reconciled by recording both decisions accurately; prior browser evidence remains BLOCKED in QA-001 and is not relabeled PASS.
 
 ## 1. Product outcome and measures
 
@@ -284,7 +286,7 @@ QA approval and release go/no-go are human/accountable decisions; none are asser
 
 ## 11. Decision register — technical disposition for this phase
 
-On 2026-11-26, the Managing Director authorised the AI Operations Director to make technical architecture decisions for this phase. The following technical dispositions are therefore selected for implementation, subject to independent security/database/QA review. This authority does not approve a vendor contract, spend, legal/data-processing terms, production hosting, external communications, or production deployment.
+On 2026-11-26, UTS selected the following technical dispositions for bounded implementation, subject to independent security, database and QA review. This authority does not approve a vendor contract, spend, legal/data-processing terms, production hosting, external communications, or production deployment.
 
 | ID | Decision needed | Why it matters / default constraint until decided |
 |---|---|---|
@@ -309,7 +311,7 @@ Technical residual: the API process will hold a narrowly scoped tenant DB creden
 - **MVP source status:** MVP scope and architecture are proposed documents; their requirements inform this plan, but this plan does not claim stakeholder validation, QA release closure, or architecture approval.
 - **No autonomous remediation:** identity capability does not expand the product's authority to execute infrastructure changes.
 
-**Current plan status:** Technical baseline selected and local/non-production implementation authorized by the delegated AI Operations Director. Implementation and independent acceptance evidence are still in progress; no protected-route activation, stakeholder validation, staging, production action, or release approval is claimed. R0.1 was declared complete and published by the MD (`02c5cb8` / `v0.1.0`); QA-001 records the independent QA gate OPEN / NOT APPROVED due to unverified browser behavior. The MD release decision is not represented as QA approval, and no historical evidence is changed.
+**Historical plan status (last reconciled in December 2026):** UTS selected the technical baseline and authorised bounded local/non-production implementation. This plan records the Release 0.2 workstream and its original acceptance boundaries; it is not the current product roadmap or release status. The current product baseline is MVP 3, merged to `main`; see the [MVP 3 acceptance report](../quality/MVP3-FINAL-AUTOMATED-ACCEPTANCE-2026-12-19.md) and [product scope](MVP-SCOPE.md). UTS declared Release 0.1 complete and published it at `02c5cb8` / `v0.1.0`; QA-001 records the separate independent QA gate as OPEN / NOT APPROVED because browser evidence was unverified at that time. A UTS release declaration is separate from QA approval. Historical evidence has not been changed or relabelled.
 
 ## 13. Initial independent review findings (historical; superseded by section 14 where noted)
 
@@ -372,13 +374,13 @@ Browser uses HTTPS same-origin web host and host-only cookie. Next.js/ingress pa
 
 Selected session defaults for this phase: CSPRNG 256-bit opaque ID; only its SHA-256 digest stored; 30-minute idle, 12-hour absolute expiry; rotate on login/renewal; current-session logout; revalidate account/membership/permission each request. Cookie `__Host-opspilot_session; Secure; HttpOnly; SameSite=Lax; Path=/; no Domain`. CSRF synchronizer token plus exact Origin on unsafe methods; missing Origin is rejected. Local development override must be explicit and loopback-only. These are technical defaults, not production service commitments.
 
-Global security and tenant audit streams are separate. Allowlisted events have DB timestamp, correlation UUID, event/outcome/reason enum, actor account where known, organization only after validation, opaque target ID and bounded metadata. No claims, passwords, tokens, codes, raw cookies/session IDs, or arbitrary client JSON. Runtime append-only. Sensitive state change and required audit insert commit atomically or both roll back. Retention, export and operational reader require security/legal/MD decisions.
+Global security and tenant audit streams are separate. Allowlisted events have DB timestamp, correlation UUID, event/outcome/reason enum, actor account where known, organization only after validation, opaque target ID and bounded metadata. No claims, passwords, tokens, codes, raw cookies/session IDs, or arbitrary client JSON. Runtime append-only. Sensitive state change and required audit insert commit atomically or both roll back. Retention, export and operational reader require security, legal and UTS management decisions.
 
 **Audit gap (verified 2026-11-26):** draft migration `0003` cannot satisfy QA-001 `AUD-01..03`. Its `global_audit_events.event_type` CHECK allows only `login_succeeded` and `session_revoked`, it creates no tenant audit writer, and it revokes `SELECT` plus all DML on `audit_events` from `opspilot_app`. T5 therefore depends on a separately reviewed audit migration; the gap is not closed by documentation.
 
 Recommend ZITADEL Cloud as first due-diligence candidate, not selected: public pricing currently lists Free 100 DAU and Pro starting $100/month with 25,000 DAU included. Auth0 Free lists up to 25,000 MAU and five orgs but feature packaging varies; Clerk Free includes bounded B2B organizations and Pro includes an enterprise connection, though its frontend/session defaults are less aligned with FastAPI ownership; Cognito has a 10,000 direct/social MAU Lite/Essentials free tier but 50 MAU for SAML/OIDC federation; WorkOS AuthKit is free up to 1M MAU with SSO/SCIM priced per connection; Keycloak has no software license fee but UTS owns operations. Recheck official pages and features before procurement. ZITADEL region, DPA, subprocessors, support/SLA, SSO/SCIM pricing and exit must be contractually checked. No registration, purchase, or dependency is authorized.
 
-MD decisions: provider and legal terms, region/residency, budget/usage forecast, bootstrap owner, permission matrix, invitation delivery, session durations/reauthentication, audit retention/export, MFA/SSO/org-creation release gates, and acceptance of the custom-GUC/application-compromise residual.
+UTS management decisions: provider and legal terms, region/residency, budget/usage forecast, bootstrap owner, permission matrix, invitation delivery, session durations/reauthentication, audit retention/export, MFA/SSO/org-creation release gates, and acceptance of the custom-GUC/application-compromise residual.
 
 ### Migration and legacy compatibility
 
@@ -396,7 +398,7 @@ The second independent Security, Backend/API, Database, and QA reviews were perf
 
 ## 15. Platform Control Plane minimum foundation — work packages
 
-The Managing Director has approved the UTS Platform Control Plane as a first-class Release 0.2 component ([ADR-006](../architecture/ADR-006-platform-control-plane.md), [platform architecture](../architecture/platform-control-plane-architecture.md)). Release 0.2 delivers only the **minimum foundation**; advanced commercial/MSP modules are later releases.
+UTS has approved the Platform Control Plane as a first-class Release 0.2 component ([ADR-006](../architecture/ADR-006-platform-control-plane.md), [platform architecture](../architecture/platform-control-plane-architecture.md)). Release 0.2 delivers only the **minimum foundation**; advanced commercial/MSP modules are later releases.
 
 **Status:** Not implemented. No platform schema, route, permission, or audit capability exists. The identity/session migrations `0003_identity_session_foundation.sql` and `0004_oidc_transaction_store.sql` are unapproved and contain no platform tables; the superseded draft `0003_identity_control_plane.sql` is archived unapproved. Every package below is a **future engineering task**, not a claim of work completed.
 

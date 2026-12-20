@@ -2,8 +2,8 @@
 
 **Date:** 19 December 2026
 **Repository:** Urodin-Tech-Systems/UTS-OpsPilot
-**Branch:** `feat/mvp3.5-customer-onboarding-readiness`
-**Code under test:** `5d42dae` plus the previously validated MVP3 implementation and the local platform-SMTP Compose wiring
+**Merged baseline:** `main` at `b64bdf7` (PR #13)
+**Code under test:** final MVP 3 feature head `72be9b0`, merged into `main`
 **Environment:** Local Windows development machine; isolated synthetic E2E PostgreSQL/API stack, existing local Keycloak demo realm, and a private ignored `.env.email` overlay for provider verification.
 
 ## Executive result
@@ -19,7 +19,7 @@ The current MVP3 feature branch has passed the complete GitHub Actions pipeline 
 | Backend unit/API tests | **439 passed** |
 | Backend Ruff | **Passed** |
 | PostgreSQL integration suites | **132 passed** |
-| PostgreSQL schema migrations | **23 shared migrations; tenant schema through 0011** |
+| PostgreSQL schema migrations | **24 shared migrations; tenant schema through 0012** |
 | Frontend unit tests | **97 passed** |
 | TypeScript typecheck | **Passed** |
 | ESLint | **Passed** |
@@ -119,14 +119,14 @@ Both existing local project configurations supplied SMTP credentials that succes
 - Gmail displayed the sender as a Brevo-managed shared-domain address with the configured UTS OpsPilot display name. This proves the shared Brevo relay can deliver a real message, but it does not establish a verified UTS-owned sender domain or a production-branded sender identity.
 - MOVA's configured sender is a personal Gmail address; AgriFlow's is a Resend test-domain address despite its Brevo SMTP backend. Neither is a production sender identity for OpsPilot. Before customer-facing production, configure a sender on a domain controlled by UTS or the deploying organisation and verify SPF, DKIM and DMARC with the provider.
 - This live check exercised the platform SMTP adapter directly. The outbox, routing, retries, and worker pipeline remain covered by automated integration tests; a live customer-like message traversing the full outbox-to-worker path was not separately exercised.
-- The existing persistent demo database predates the current email-provider schema (the `email_providers` table is absent). I did not migrate or alter that database, restart its services, or touch its Docker volumes. The new Compose wiring and ignored email overlay are ready for a current-schema test environment; they are not activated in the older persistent demo stack.
+- The existing persistent demo database predates the current email-provider schema (the `email_providers` table is absent). The acceptance exercise did not migrate or alter that database, restart its services, or modify its Docker volumes. The new Compose wiring and ignored email overlay are ready for a current-schema test environment; they are not activated in the older persistent demo stack.
 
 ## Operational limitations still open
 
 - **Transactional email:** real message delivery through the platform SMTP adapter to the owner's Gmail Inbox is verified. The shared Brevo sender identity is not a UTS-owned production identity; custom-domain sender verification, SPF/DKIM/DMARC, provider quota monitoring, and a live outbox-to-worker acceptance run remain before customer production. The Brevo/Resend API credentials currently available return authorization errors.
 - **Monitoring:** a real HTTP probe of Keycloak OIDC discovery and the OpsPilot authenticated ingestion path passed in the isolated acceptance stack, including healthy, controlled critical, duplicate replay, invalid-token rejection, incident lifecycle and recovery. MVP3 provides the secure ingestion contract; it does not ship a continuously running native HTTP/Prometheus/Zabbix collector. Select and validate the first production collector as an MVP4 capability.
 - **Visual acceptance:** automated responsive/browser and accessibility checks passed. A manual screenshot spot-check of the asset workspace was also performed. A full human review across all operational screens and target device sizes remains a pre-pilot sign-off item.
-- **Legacy demo environment drift:** a repeat read-only OIDC/inventory smoke test against the long-running persistent demo stack authenticated successfully and loaded the 25-asset inventory, but its legacy pagination assertion did not advance from the first 20 records after clicking Next. This stack predates the current email schema and is not the isolated current-code acceptance environment. I did not rebuild it, migrate its database, or alter its volumes. Current-branch browser E2E and CI remain green; refresh/diagnose the legacy demo stack separately before using it as a customer demo.
+- **Legacy demo environment drift:** a repeat read-only OIDC/inventory smoke test against the long-running persistent demo stack authenticated successfully and loaded the 25-asset inventory, but its legacy pagination assertion did not advance from the first 20 records after clicking Next. This stack predates the current email schema and is not the isolated current-code acceptance environment. The acceptance exercise did not rebuild it, migrate its database, or alter its volumes. Current-branch browser E2E and CI remain green; refresh/diagnose the legacy demo stack separately before using it as a customer demo.
 
 ## Test environment safety
 
@@ -134,7 +134,7 @@ Both existing local project configurations supplied SMTP credentials that succes
 - The real OIDC login smoke test used the existing demo application and Keycloak realm. It created a normal authentication session and read the seeded organisation/inventory; no business records were created, edited or deleted.
 - No database reset, Docker volume deletion, or persistent demo business-data cleanup was performed.
 - The existing demo stack and its volumes were left intact.
-- No merge or deployment was performed.
+- The acceptance test run itself did not deploy the application. PR #13 was subsequently merged into `main`; no production deployment was performed.
 
 ## Recommendation
 

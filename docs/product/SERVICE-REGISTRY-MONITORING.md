@@ -117,14 +117,11 @@ stale threshold is the `STALE_THRESHOLD` constant in `services_store.py`.
   `service_assets`, `monitoring_sources` and `monitoring_events` in
   FK-safe order with orphan checks and row-count reconciliation.
 
-## 4. Limitations / next steps
+## 4. Current limitations
 
-- No background worker, scheduler or alerting: events are applied
-  synchronously at ingestion (sufficient for this foundation slice).
-- No per-source rate limiting beyond the body-size cap and token binding;
-  add gateway/IP rate limits before production onboarding.
-- Event retention/pruning is not implemented.
-- No incident workflow, dashboards beyond the workspace timeline, or
-  external monitoring-system adapters (Prometheus/Zabbix/etc. remain
-  future integrations that would POST to the contract above).
-- MVP 2B has since added the incident lifecycle on this event foundation. External monitoring products can integrate through the documented ingestion contract or the generic webhook foundation; product-specific adapters remain future work.
+- The MVP 3 background worker processes outbound integrations, email and scheduled work. It is not a monitoring collector and does not independently poll infrastructure targets.
+- There is no product-specific Prometheus or Zabbix adapter in the current baseline. External systems can send events through the authenticated ingestion contract or generic webhook integration.
+- No per-source rate limit exists beyond body-size and token-binding controls; gateway-level limits and production traffic validation remain required.
+- Monitoring event retention/pruning is not implemented as a production lifecycle policy.
+- Incident management, notifications and reporting were added in MVP 2; see [notifications and reporting](NOTIFICATIONS-REPORTING.md) and [current product scope](MVP-SCOPE.md).
+- Central monitoring/alerting for the OpsPilot platform itself is not deployed.

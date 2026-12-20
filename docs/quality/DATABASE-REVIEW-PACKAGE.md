@@ -1,5 +1,7 @@
 # G-14 Independent database review package
 
+> **Independent review input, not an approval.** This package records evidence prepared for review. No signed independent database approval is implied.
+
 - **Date prepared:** 2026-12-14; **updated:** 2026-12-15 on consolidation into PR #3 · **Gate:** G-14 APPROVED TO PROCEED (MD, 2026-12-14)
 - **Status:** PACKAGE PREPARED — independent review NOT performed. Deferred until the product is sufficiently advanced. Item stays open until genuinely completed and findings resolved or formally accepted.
 - **Source baseline:** SEC-001 implementation commit `b16494b` (annotated milestone tag `v0.3.0-mvp1-internal.1`), consolidated to `main` via PR #3. ADR-010 is implemented (Option D), not merely proposed.

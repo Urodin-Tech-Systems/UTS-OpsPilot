@@ -1,5 +1,7 @@
 # OpsPilot MVP 1–3 Manual Acceptance Test Guide
 
+> **Manual procedure, not a result.** This guide is a checklist for a human operator. It must not be read as evidence that every listed step has been manually completed. Automated MVP 3 evidence is recorded separately in the [final acceptance report](MVP3-FINAL-AUTOMATED-ACCEPTANCE-2026-12-19.md).
+
 - **Purpose:** the guide through the current OpsPilot product after the last manual review, which covered MVP 1.
 - **Status:** manual exploratory acceptance; not production approval.
 - **Version under test:** **v0.4.0-mvp3-internal.1**.

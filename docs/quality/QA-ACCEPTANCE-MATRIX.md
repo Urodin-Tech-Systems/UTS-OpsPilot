@@ -1,5 +1,7 @@
 # QA acceptance matrix — Phase 1 MVP completion
 
+> **Historical Phase 1 acceptance matrix.** Test counts and gate statuses are tied to the earlier milestone. Current MVP 3 results are in the [final acceptance report](MVP3-FINAL-AUTOMATED-ACCEPTANCE-2026-12-19.md).
+
 - Branch: `feat/p1-mvp-completion` (based on `feat/p0.6-demo-documentation` @ `04c441b`)
 - Date: 2026-12-14
 - Status key: PASS = executed in this pass; CODE+TESTS = implemented with

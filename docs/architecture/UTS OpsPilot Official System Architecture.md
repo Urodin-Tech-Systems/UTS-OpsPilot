@@ -1,4 +1,7 @@
 # **UTS OpsPilot**
+
+> **Long-range product and architecture concept (23 November 2026).** This is an aspirational specification. It includes capabilities, commercial models and AI functions that are not part of the current implementation. Do not use it to claim shipped features. The implementation baseline is described in [the root README](../../README.md), [current architecture](README.md) and [product scope](../product/MVP-SCOPE.md).
+
 ## **Official System Architecture, Commercial Product Specification & End-to-End Development Implementation Guide**
 
 

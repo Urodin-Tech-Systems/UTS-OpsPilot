@@ -1,5 +1,7 @@
 # Tenant isolation migration plan (SEC-001, recommended Option D)
 
+> **Historical implementation plan.** The SEC-001 migration described here has since been implemented and merged. Use [ADR-010](ADR-010-tenant-database-isolation.md), the [tenant isolation runbook](../operations/TENANT-ISOLATION-RUNBOOK.md) and the [security overview](../security/README.md) for the current position.
+
 - **Date:** 2026-12-14
 - **Status:** IMPLEMENTED (stages 1–4, internally verified 2026-12-15 on
   `feat/sec001-tenant-isolation`); stages 5–7 partially/not done (see
