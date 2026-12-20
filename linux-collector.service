@@ -1,0 +1,47 @@
+[Unit]
+Description=OpsPilot Linux Monitoring Collector
+Wants=network-online.target
+After=network-online.target
+Documentation=https://github.com/Urodin-Tech-Systems/UTS-OpsPilot
+
+[Service]
+Type=simple
+User=collector
+Group=collector
+WorkingDirectory=/opt/opscollector
+ExecStart=/usr/bin/python3 /opt/opscollector/collector.py --config /etc/opscollector/collector.toml
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=2
+TimeoutStopSec=15
+MemoryMax=128M
+CPUQuota=20%
+TasksMax=32
+UMask=0077
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectProc=invisible
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/opscollector
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=opspilot-collector
+
+[Install]
+WantedBy=multi-user.target
